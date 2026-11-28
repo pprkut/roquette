@@ -48,6 +48,38 @@ DEFAULTS: dict[str, Any] = {
     # 50 MiB (docs/decisions/0003-library.md). Only those the config
     # enables are loaded.
     "beets_plugins": ["roquette", "types", "inline", "playlist", "smartplaylist"],
+    "ui": {
+        # The Slint renderer: femtovg (OpenGL), software, skia (on
+        # OpenGL) or skia-software (docs/decisions/0001-ui-toolkit.md).
+        "renderer": "femtovg",
+        # Which side of the window the live playlist is on; navigation is
+        # on the other. Takes effect at the next start.
+        "playlist_side": "left",
+    },
+    "audio": {
+        # The audio output: a GStreamer sink description, as
+        # `roquette --list-outputs` prints them; none for autoaudiosink's
+        # choice.
+        "output": None,
+        # The sink's buffer, and the size of the segments it writes, in
+        # milliseconds, where it has them and the output doesn't set them
+        # (docs/decisions/0004-playback-engine.md).
+        "buffer": 400,
+        "latency": 100,
+    },
+    "replaygain": {
+        # auto (album gain for tracks played next to others of their
+        # release), track, album or off.
+        "mode": "auto",
+        # The values of the beets database, or of the files' tags; files
+        # without values in beets use their tags either way.
+        "source": "beets",
+        # Added to the gain, in dB. The library's values are for beets'
+        # 89 dB reference (about -18 LUFS), which plays far quieter than
+        # other sources (about -14 LUFS); the peaks limit the gain of the
+        # loudest tracks (docs/PLAN.md, M4).
+        "preamp": 4.0,
+    },
 }
 
 # The rating, 0 to 1 in steps of 0.1 (half stars), as the FMPS_RATING tag
