@@ -47,6 +47,52 @@ while Roquette plays, switching the database to SQLite's WAL journal
 waiting for it; that changes the file for every program using it, so it's your
 choice, not Roquette's.
 
+Settings
+--------
+
+Roquette's settings are the ``roquette:`` section of the beets config, edited
+by hand for now. They're read at the start: a change takes effect at the next
+one. These are the defaults::
+
+    roquette:
+      ui:
+        # The Slint renderer: femtovg (OpenGL), software, skia (on OpenGL)
+        # or skia-software. $SLINT_BACKEND overrides it.
+        renderer: femtovg
+        # The live playlist on the left, navigation on the right, or the
+        # other way round.
+        playlist_side: left
+      audio:
+        # The audio output, as `roquette --list-outputs` prints them;
+        # none for GStreamer's choice.
+        output:
+        # The output's buffer, and the size of the segments it writes, in
+        # milliseconds (where it has them and the output doesn't set them).
+        buffer: 400
+        latency: 100
+      replaygain:
+        # auto: album gain for a track played next to others of its
+        # release, in their order, else track gain; or track, album, off.
+        mode: auto
+        # The ReplayGain values of the beets database, or of the files' tags;
+        # files without values in beets use their tags either way.
+        source: beets
+        # Added to the gain, in dB. beets' values are for an 89 dB reference
+        # (about -18 LUFS), quieter than most other sources; the peaks keep
+        # the loudest tracks from clipping.
+        preamp: 4.0
+
+Write ``mode: 'off'`` in quotes or not: YAML reads an unquoted ``off`` as
+false, which Roquette takes for ``off``. A value Roquette can't use stops it
+with the setting's name and what's wrong with it; names it doesn't know are
+reported, as they're likely typos. The playback options (``--audio-sink``,
+``--replaygain``, …; ``roquette --help``) set a setting for one run.
+
+What Roquette was left with is kept in ``$XDG_STATE_HOME/roquette/``
+(``~/.local/state/roquette/``): the live playlist (``playlist.m3u8``) and the
+window's state (``state.json``: the volume, repeat and shuffle, the module
+shown, the sizes of the window and its panes).
+
 Development
 -----------
 

@@ -127,3 +127,19 @@ def test_unknown_settings() -> None:
     )
     assert unknown_settings(view) == ["roquette.replaygain.pre_amp", "roquette.sidebar"]
     assert unknown_settings(section()) == []
+
+
+def test_the_readme_has_the_defaults() -> None:
+    """README.rst lists the settings with the plugin's defaults."""
+    readme = Path(__file__).resolve().parent.parent / "README.rst"
+    text = readme.read_text(encoding="utf-8")
+    block = text.split("These are the defaults::\n\n", 1)[1]
+    lines = []
+    for line in block.splitlines():
+        if line and not line.startswith(" "):
+            break
+        lines.append(line[4:])
+    root = confuse.RootView([])
+    root.set(confuse.yaml_util.load_yaml_string("\n".join(lines), "README"))
+    listed = root["roquette"].get()
+    assert listed == {key: DEFAULTS[key] for key in ("ui", "audio", "replaygain")}
