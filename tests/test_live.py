@@ -365,6 +365,31 @@ def test_removing_the_playing_entry() -> None:
     run(scenario)
 
 
+def test_removing_the_entry_on_its_way() -> None:
+    """The engine has the next entry's source already: it plays, followed
+    by what follows the current entry."""
+
+    async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
+        live.append([item(1), item(2), item(3), item(4)])
+        first = await started(live, player)
+        await live.settle()
+        second = live.next_source(first)
+        assert isinstance(second, QueuedSource)
+        live.remove([1])
+        await live.settle()
+        assert chain(live, first) == [3, 4]
+        player.start(second)
+        await live.settle()
+        assert live.playing is second and live.current is live.playlist[0]
+        assert chain(live, second) == [3, 4]
+        third = live.next_source(second)
+        assert third is not None
+        player.start(third)
+        assert live.current is live.playlist[1]
+
+    run(scenario)
+
+
 def test_removing_the_current_entry_while_stopped() -> None:
     async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
         live.append([item(1), item(2), item(3)])

@@ -378,7 +378,8 @@ class LivePlaylist:
         if entry in self.playlist:
             self.playlist.current = entry
         elif entry is not self.current:
-            # Removed from the playlist while it was on its way; plays on.
+            # Removed from the playlist while it was on its way; plays on,
+            # followed by what follows the current entry.
             log.info("an entry that was removed started playing")
         self._source = source
         self._update()
@@ -424,6 +425,14 @@ class LivePlaylist:
                 return candidate
             candidate = self.playlist.following(candidate, manual=manual)
         return None
+
+    def _anchor(self, entry: Entry) -> Entry | None:
+        """The entry what follows `entry` is worked out from: itself, or
+        for one removed while it was on its way to the engine (it isn't in
+        the playlist, nor the detached current entry), the current entry."""
+        if entry in self.playlist or entry is self.current:
+            return entry
+        return self.current
 
     def _mode(self, entry: Entry) -> Mode:
         if self.replaygain != "auto":
@@ -482,8 +491,8 @@ class LivePlaylist:
         if start is not None and start.entry is not None:
             kept.add(start.entry)
             entries: list[Entry] = []
-            entry: Entry | None = start.entry
-            if not self.playlist.stop_after:
+            entry: Entry | None = self._anchor(start.entry)
+            if entry is not None and not self.playlist.stop_after:
                 for _ in range(LOOKAHEAD):
                     entry = self._following(entry)
                     if entry is None:
