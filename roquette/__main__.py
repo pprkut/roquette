@@ -53,8 +53,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     playback.add_argument(
         "--play",
         metavar="QUERY",
-        help="play the tracks a beets query finds, in its order, once the library"
-        " is loaded, instead of the live playlist",
+        help="replace the live playlist (it's saved) with the tracks a beets query"
+        " finds, in its order, and play them once the library is loaded",
     )
     playback.add_argument(
         "--audio-sink",
