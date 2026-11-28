@@ -107,7 +107,8 @@ Initial picks, validated by the spikes in phase 1; pivots are recorded in
   through the `playlist` plugin's `playlist_dir`, smart playlists through
   the `smartplaylist` plugin's `playlists`.
 - **Files outside beets**, all regenerable or small:
-  - `$XDG_STATE_HOME/roquette/`: window layout, the live playlist (an
+  - `$XDG_STATE_HOME/roquette/`: the UI state (`state.json`: the
+    volume, repeat and shuffle, the window layout), the live playlist (an
     M3U8 file), the scrobble outbox (listens not yet submitted, one JSON
     line each).
   - `$XDG_CACHE_HOME/roquette/`: responses from MusicBrainz, Wikidata,
@@ -535,7 +536,9 @@ From here on every milestone ships with tests.
   Play then plays it from there. "Stop after the current track" is a
   flag on the queue that stops at the next track boundary instead of
   going on (cleared once it has stopped).
-- **M4 — Settings and state.** The `roquette:` config section with defaults
+- **M4 — Settings and state.** *(done: the settings read and checked
+  before the window, the options set them for one run, the UI state in
+  `state.json`, see `docs/decisions/0006-settings.md`)* The `roquette:` config section with defaults
   from the beets plugin and validation, the UI state file. The Slint
   renderer is a setting (FemtoVG by default, see
   `docs/decisions/0001-ui-toolkit.md`), read before Slint is imported. Settings are
