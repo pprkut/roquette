@@ -488,9 +488,12 @@ class MainWindow:
                 file=sys.stderr,
             )
             return
-        if not len(live.playlist):
-            live.restore(entries, current)
         self._restored = True
+        if len(live.playlist):
+            # Tracks were added while it was read: they're what is saved.
+            file.changed(live.playlist)
+        else:
+            live.restore(entries, current)
 
     def _add(
         self,

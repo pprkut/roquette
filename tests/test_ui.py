@@ -194,6 +194,31 @@ def test_the_live_playlist_is_kept(tmp_path: Path) -> None:
     ]
 
 
+def test_tracks_added_while_the_playlist_is_read_are_kept(tmp_path: Path) -> None:
+    """They're saved, not the playlist saved last time."""
+    path = tmp_path / "playlist.m3u8"
+    m3u.write(path, [Saved(b"/m/7.flac", 7)])
+
+    async def main() -> None:
+        window, library, _, inbox = window_with_playlist(
+            WindowOptions(playlist_file=path)
+        )
+        library.slow.set()
+        assert window.playlist_file is not None
+        window.playlist_file.delay = 60.0
+        window._add([9])
+        await settle(window)
+        await window.load_playlist()
+        live = window.live
+        assert live is not None
+        assert [e.item.id for e in live.playlist] == [9]
+        window.close()
+        inbox.close()
+
+    asyncio.run(main())
+    assert m3u.read(path) == [Saved(b"/m/9.flac", 9)]
+
+
 def test_a_playlist_that_cant_be_read_isnt_saved_over(tmp_path: Path) -> None:
     path = tmp_path / "playlist.m3u8"
     path.mkdir()
