@@ -10,6 +10,7 @@ output is compared with them.
 """
 
 import asyncio
+import faulthandler
 import random
 import time
 from array import array
@@ -33,6 +34,10 @@ RATE = 44100
 CHANNELS = 2
 # 32-bit floats carry a 16-bit sample times a gain exactly enough.
 TOLERANCE = 1e-6
+
+# How long after its timeout a test that's still running ends the test
+# run (see `run`).
+WATCHDOG_GRACE = 30.0
 
 
 class Audio:
@@ -145,7 +150,15 @@ Scenario = Callable[[Engine, Recorder], Awaitable[None]]
 def run(
     scenario: Scenario, sink: Any = None, timeout: float = 30, **options: Any
 ) -> Recorder:
-    """Run `scenario` with an engine on its own event loop."""
+    """Run `scenario` with an engine on its own event loop.
+
+    A test that times out fails; one that's still stuck `WATCHDOG_GRACE`
+    later ends the test run, with every thread's stack: playbin3 itself
+    can deadlock when the next file is opened while the one before is
+    being shut down (docs/decisions/0004-playback-engine.md), and the
+    event loop's thread may be the one that's stuck, or wait for it when
+    the engine closes.
+    """
     recorder: Recorder | None = None
 
     async def main() -> None:
@@ -161,7 +174,11 @@ def run(
         finally:
             engine.close()
 
-    asyncio.run(main())
+    faulthandler.dump_traceback_later(timeout + WATCHDOG_GRACE, exit=True)
+    try:
+        asyncio.run(main())
+    finally:
+        faulthandler.cancel_dump_traceback_later()
     assert recorder is not None
     return recorder
 
