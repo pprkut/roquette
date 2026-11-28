@@ -161,6 +161,7 @@ def run(args: argparse.Namespace) -> int:
     options = ui.WindowOptions(
         state=state.read(state_file),
         state_file=state_file,
+        playlist_left=settings.ui.playlist_side == "left",
         module=args.module,
         repeat=args.repeat,
         shuffle=args.shuffle,

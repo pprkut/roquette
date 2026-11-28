@@ -55,6 +55,9 @@ class WindowOptions:
     module: str | None = None
     repeat: str | None = None
     shuffle: str | None = None
+    # The live playlist on the left, navigation on the right, or the
+    # other way round (roquette.ui.playlist_side).
+    playlist_left: bool = True
     # Repeats the library this many times in the views.
     scale: int = 1
     color_scheme: str | None = None
@@ -108,6 +111,7 @@ class MainWindow:
         w = self.window
         if options.color_scheme:
             w.color_scheme_override = options.color_scheme
+        w.playlist_left = options.playlist_left
         state = dataclasses.replace(
             options.state,
             **{

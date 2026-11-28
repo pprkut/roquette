@@ -163,6 +163,8 @@ export component MainWindow inherits Window {
     pure callback cover-drag-data(index: int) -> data-transfer;
 
     // Playlist
+    // On the left of the window, or on the right; set before it's shown.
+    in property <bool> playlist-left: true;
     in property <[PlaylistRow]> playlist-rows;
     in property <int> playlist-current: -1;
     in-out property <length> playlist-width: 340px;
@@ -198,7 +200,38 @@ export component MainWindow inherits Window {
         HorizontalLayout {
             vertical-stretch: 1;
 
-            Navigation {
+            // The live playlist on one side, navigation on the other
+            // (roquette.ui.playlist_side), each in two places: Slint can't
+            // reorder a layout's children, and only one of them is made.
+            if root.playlist-left: PlaylistPane {
+                width: root.playlist-width;
+                rows: root.playlist-rows;
+                current: root.playlist-current;
+                select(row) => {
+                    root.playlist-select(row);
+                }
+                toggle(row) => {
+                    root.playlist-toggle(row);
+                }
+                choose(row) => {
+                    root.playlist-choose(row);
+                }
+                navigate(key) => {
+                    root.playlist-navigate(key);
+                }
+                dropped(data) => {
+                    root.playlist-dropped(data);
+                }
+            }
+
+            if root.playlist-left: Splitter {
+                width: 6px;
+                size <=> root.playlist-width;
+                min-size: 200px;
+                max-size: 700px;
+            }
+
+            if !root.playlist-left: Navigation {
                 width: root.nav-width;
                 modules: root.modules;
                 current: root.module;
@@ -209,7 +242,7 @@ export component MainWindow inherits Window {
                 }
             }
 
-            Splitter {
+            if !root.playlist-left: Splitter {
                 width: 6px;
                 size <=> root.nav-width;
                 min-size: 100px;
@@ -316,7 +349,26 @@ export component MainWindow inherits Window {
                 }
             }
 
-            Splitter {
+            if root.playlist-left: Splitter {
+                width: 6px;
+                resizes-next: true;
+                size <=> root.nav-width;
+                min-size: 100px;
+                max-size: 400px;
+            }
+
+            if root.playlist-left: Navigation {
+                width: root.nav-width;
+                modules: root.modules;
+                current: root.module;
+                status: root.status;
+                select(index) => {
+                    root.module = index;
+                    root.module-selected(index);
+                }
+            }
+
+            if !root.playlist-left: Splitter {
                 width: 6px;
                 resizes-next: true;
                 size <=> root.playlist-width;
@@ -324,7 +376,7 @@ export component MainWindow inherits Window {
                 max-size: 700px;
             }
 
-            PlaylistPane {
+            if !root.playlist-left: PlaylistPane {
                 width: root.playlist-width;
                 rows: root.playlist-rows;
                 current: root.playlist-current;

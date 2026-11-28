@@ -253,7 +253,11 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
 
     async def main() -> None:
         options = WindowOptions(
-            state=state.read(path), state_file=path, module="covers", shuffle="off"
+            state=state.read(path),
+            state_file=path,
+            module="covers",
+            shuffle="off",
+            playlist_left=False,
         )
         window, _, _, inbox = window_with_playlist(options)
         w = window.window
@@ -261,6 +265,7 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
         assert (w.initial_width, w.initial_height) == (1000.0, 700.0)
         assert (w.nav_width, w.playlist_width) == (150.0, 250.0)
         assert w.module == 1
+        assert not w.playlist_left
         # Shown: the window's size is its own.
         w.window_width, w.window_height = 1200, 900
         window._volume_changed(100)
