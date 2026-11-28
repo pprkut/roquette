@@ -237,6 +237,29 @@ software renderer.)
   case for keeping only the rows on screen.
 - The playing scenario needs the dev library's music, on the desktop.
 
+After the fixes that followed M3's review (playbin3's URI and volume set
+without the GIL among them), `SCENARIOS="startup idle playing"
+PLAY_QUERY="album_id:458" just measure femtovg software` on the desktop
+(dev library, 11,849 tracks; pulsesink through PipeWire), M3 as merged
+for review (`1f3470a`) and with the fixes, one after the other:
+
+| variant | what | M3 | with the fixes |
+|---|---|---|---|
+| femtovg | library loaded (ms) | 467.7 | 459.8 |
+| femtovg | idle RSS / PSS MiB | 197.9 / 171.0 | 197.8 / 170.5 |
+| femtovg | playing, shown: CPU %, wake-ups/s (all / main) | 2.5, 77.9 / 14.0 | 2.6, 78.1 / 13.9 |
+| femtovg | playing, hidden | 0.9, 71.6 / 9.9 | 0.9, 71.5 / 10.0 |
+| femtovg | playing RSS / PSS MiB | 211.4 / 182.0 | 211.5 / 181.6 |
+| software | library loaded (ms) | 532.2 | 522.5 |
+| software | idle RSS / PSS MiB | 149.7 / 121.9 | 149.8 / 121.9 |
+| software | playing, shown | 1.9, 72.0 / 10.0 | 1.8, 71.8 / 9.7 |
+| software | playing, hidden | 0.9, 72.1 / 10.1 | 0.8, 72.1 / 10.5 |
+| software | playing RSS / PSS MiB | 159.6 / 129.3 | 159.3 / 129.1 |
+
+The same within the runs' spread; so is the engine alone
+(`just measure-playback --sink "fakesink sync=true"`, three runs each:
+about 1 % CPU, 50 wake-ups/s, 2–2.5 on the main thread, 47 MiB RSS).
+
 ## Consequences
 
 - **M4**: repeat and shuffle in the state file; the ReplayGain settings
