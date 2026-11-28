@@ -251,6 +251,43 @@ def test_next_file_fails_after_it_passed_the_filter(tracks: list[Audio]) -> None
     assert (error.source, error.skipped_to) == (sources[1], sources[2])
 
 
+def test_an_error_of_the_audible_file_at_its_end(tracks: list[Audio]) -> None:
+    """Waiting on the bus at the end, it starts what follows: the end
+    doesn't start it again."""
+    from gi.repository import GLib, Gst
+
+    sources = sources_for(tracks)
+
+    async def scenario(engine: Engine, recorder: Recorder) -> None:
+        engine.upcoming = SourceList(tuple(sources))
+        engine.play(sources[0])
+        await until(lambda: recorder.started)
+        started: list[Source] = []
+        start = engine._start
+
+        def counted(source: Source, **options: Any) -> None:
+            started.append(source)
+            start(source, **options)
+
+        engine._start = counted  # type: ignore[method-assign]
+        # As a decode error of the audible file would be posted.
+        element: Any = Gst.ElementFactory.make("filesrc")
+        element.props.location = str(sources[0].path)
+        stream = Gst.StreamError
+        error: Any = GLib.Error.new_literal(
+            stream.quark(), "failed", int(stream.DECODE)
+        )
+        engine._bus.post(Gst.Message.new_error(element, error, "test"))
+        engine._ended()
+        assert started == [sources[1]]
+        assert [e.source for e in engine._entries] == [sources[1]]
+        engine.stop()
+
+    recorder = run(scenario, Capture(sync=True).sink)
+    [error] = recorder.errors
+    assert (error.source, error.skipped_to) == (sources[0], sources[1])
+
+
 def test_problems() -> None:
     from gi.repository import GLib, Gst
 

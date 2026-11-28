@@ -232,6 +232,8 @@ class Engine:
 
         # The event loop's.
         self._state = State.STOPPED
+        # Counts the starts (`_start`).
+        self._starts = 0
         # The state asked for, which the pipeline may not have reached yet.
         self._target = State.STOPPED
         self._current: _Entry | None = None
@@ -558,6 +560,7 @@ class Engine:
         position: float = 0.0,
         restart: bool = False,
     ) -> None:
+        self._starts += 1
         # READY stops the streaming threads; never while holding the lock,
         # which they take.
         self._playbin.set_state(Gst.State.READY)
@@ -739,9 +742,11 @@ class Engine:
         # A file queued after the audible one that failed as it was opened
         # may post its error after this end: that error comes first, or the
         # start of what follows would drop it unread.
+        starts = self._starts
         while (error := self._bus.pop_filtered(Gst.MessageType.ERROR)) is not None:
             self._error(error)
-        if self._target is State.STOPPED:
+        if self._target is State.STOPPED or self._starts != starts:
+            # Stopped, or started what follows (the audible file failed).
             return
         # One queued too late (a short file read to its end before the
         # pipeline had started, see `_settled`) never started: it plays.
