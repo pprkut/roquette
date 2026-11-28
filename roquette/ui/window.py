@@ -517,16 +517,19 @@ class MainWindow:
             # A later "replace" wins, wherever this one was held up.
             if live is None or not items or request != self._play_requests:
                 return
+            offset = None
+            if play is not None:
+                first = wanted[play]
+                offset = next((n for n, i in enumerate(items) if i.id == first), 0)
             if how == "replace":
-                live.replace(items, pinned=pinned)
+                # Shuffled, what plays comes first in the play order.
+                live.replace(items, pinned=pinned, first=offset)
                 start = 0
             elif how == "next":
                 start = live.play_next(items, pinned=pinned)
             else:
                 start = live.append(items, pinned=pinned)
-            if play is not None:
-                first = wanted[play]
-                offset = next((n for n, i in enumerate(items) if i.id == first), 0)
+            if offset is not None:
                 live.play(live.playlist[start + offset])
 
         self._spawn(add())

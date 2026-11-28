@@ -459,6 +459,25 @@ def test_shuffle() -> None:
     run(scenario)
 
 
+def test_shuffled_restore_and_replace() -> None:
+    """A playlist restored or replaced while shuffling plays all its
+    entries from the one that plays first."""
+
+    async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
+        from roquette.queue.playlist import Entry
+
+        live.shuffle = Shuffle.TRACKS
+        entries = [Entry(item(n)) for n in range(1, 21)]
+        live.restore(entries, 12)
+        assert live.playlist.order[0] is entries[12]
+        live.replace([item(n) for n in range(30, 50)], first=7)
+        assert live.playlist.order[0] is live.playlist[7]
+        played = await started(live, player)
+        assert played.entry is live.playlist[7]
+
+    run(scenario)
+
+
 def test_tracks_not_in_the_library() -> None:
     async def scenario(
         live: LivePlaylist, player: FakePlayer, library: FakeLibrary

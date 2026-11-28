@@ -208,18 +208,27 @@ class Playlist:
             self._order = None
             self._restore_ghost(anchor)
             return
-        # The current entry (and its release) first, the rest after it.
-        current = self._current if self._ghost is None else None
-        if mode is Shuffle.TRACKS:
-            rest = [e for e in self._entries if e is not current]
+        self.reshuffle()
+
+    def reshuffle(self, first: Entry | None = None) -> None:
+        """A new play order (while shuffling): `first` (by default the
+        current entry) and its release first, the rest after it in random
+        order. For a playlist that's new, whose entries were shuffled in
+        after nothing: what's played first comes first."""
+        if self._shuffle is Shuffle.OFF:
+            return
+        if first is None and self._ghost is None:
+            first = self._current
+        if self._shuffle is Shuffle.TRACKS:
+            rest = [e for e in self._entries if e is not first]
             self._random.shuffle(rest)
-            self._order = [current, *rest] if current is not None else rest
+            self._order = [first, *rest] if first is not None else rest
         else:
             blocks = runs(self._entries)
-            first = [b for b in blocks if current is not None and current in b]
-            others = [b for b in blocks if not first or b is not first[0]]
+            lead = [b for b in blocks if first is not None and first in b]
+            others = [b for b in blocks if not lead or b is not lead[0]]
             self._random.shuffle(others)
-            self._order = [e for block in first + others for e in block]
+            self._order = [e for block in lead + others for e in block]
         if self._ghost is not None:
             self._ghost = 0
 

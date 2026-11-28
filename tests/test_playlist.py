@@ -177,6 +177,29 @@ def test_shuffle_tracks() -> None:
     assert p.order is p.entries
 
 
+def test_reshuffle() -> None:
+    """A playlist made while shuffling: what plays first comes first."""
+    p = playlist(seed=1)
+    p.shuffle = Shuffle.TRACKS
+    entries = [entry(n) for n in range(1, 21)]
+    p.replace(entries)
+    p.reshuffle(entries[9])
+    assert ids(p.order)[0] == 10 and sorted(ids(p.order)) == list(range(1, 21))
+    p.current = entries[3]
+    p.reshuffle()
+    assert ids(p.order)[0] == 4
+    # Releases: the whole release first, in its order.
+    p.shuffle = Shuffle.RELEASES
+    album = [entry(30 + n, album=7, track=n) for n in range(1, 4)]
+    p.replace([*album, *(entry(n, album=n) for n in range(1, 6))])
+    p.reshuffle(album[1])
+    assert ids(p.order)[:3] == [31, 32, 33]
+    # Not shuffling: nothing to do.
+    p.shuffle = Shuffle.OFF
+    p.reshuffle(album[2])
+    assert p.order is p.entries
+
+
 def test_shuffle_without_a_current_entry() -> None:
     p = playlist(*(entry(n) for n in range(1, 11)), seed=3)
     p.shuffle = Shuffle.TRACKS

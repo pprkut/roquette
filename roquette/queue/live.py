@@ -226,8 +226,19 @@ class LivePlaylist:
     def clear(self) -> None:
         self.remove(range(len(self.playlist)))
 
-    def replace(self, items: Iterable[PlaylistItem], *, pinned: bool = False) -> None:
-        self.playlist.replace(self._entries(items, pinned))
+    def replace(
+        self,
+        items: Iterable[PlaylistItem],
+        *,
+        pinned: bool = False,
+        first: int | None = None,
+    ) -> None:
+        """The playlist becomes `items`; shuffled, the one at `first` (to
+        be played) comes first in the play order."""
+        entries = self._entries(items, pinned)
+        self.playlist.replace(entries)
+        if first is not None and 0 <= first < len(entries):
+            self.playlist.reshuffle(entries[first])
         self._changed()
 
     def restore(self, entries: Sequence[Entry], current: int | None) -> None:
@@ -236,6 +247,9 @@ class LivePlaylist:
         self.playlist.current = (
             entries[current] if current is not None and current < len(entries) else None
         )
+        # Shuffled, the play order wasn't saved: a new one from the current
+        # entry on, so that none comes before it.
+        self.playlist.reshuffle()
         self._changed()
 
     @staticmethod
