@@ -4,10 +4,11 @@
 """The library as the rest of roquette uses it, from the event loop.
 
 Everything blocking runs on the reader or the writer worker
-(`roquette.library.workers`) and is awaited: the config and the plugins
-are read on the reader before its library opens, the index is loaded
-there with the grouping and the recording index, queries and the text
-of the rows on screen are read there. Writes need
+(`roquette.library.workers`) and is awaited: the config is read before
+(`config.read_config`, at the start, as it holds settings the window
+needs), the plugins are loaded on the reader before its library opens,
+the index is loaded there with the grouping and the recording index,
+queries and the text of the rows on screen are read there. Writes need
 `roquette.library.writable`.
 
 Outside changes to the database arrive through the watch
@@ -24,7 +25,6 @@ import sqlite3
 from array import array
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import beets.library
@@ -80,12 +80,12 @@ def close_connections(library: beets.library.Library) -> None:
 
 
 class LibraryService:
-    def __init__(self, inbox: Inbox, config_file: Path | None = None) -> None:
+    def __init__(self, inbox: Inbox, settings: config.LibraryConfig) -> None:
+        """On the beets config `config.read_config` read."""
         self._inbox = inbox
-        self._config_file = config_file
         self._reader: Worker[database.ReadLibrary] = Worker("reader", inbox)
         self._writer: Worker[WriteLibrary] | None = None
-        self.settings: config.LibraryConfig | None = None
+        self.settings = settings
         self.plugins: list[str] = []
         self._watch: DatabaseWatch | None = None
         self._version = 0
@@ -97,8 +97,8 @@ class LibraryService:
         return self._writer is not None
 
     async def open(self) -> config.LibraryConfig:
-        """Read the config, load the plugins and open the libraries;
-        raises `LibraryError` with a message for the user.
+        """Load the plugins and open the libraries; raises `LibraryError`
+        with a message for the user.
 
         The index is loaded on the reader as soon as it's open, without
         a round trip through the event loop, which takes a while as the
@@ -108,7 +108,6 @@ class LibraryService:
 
         def open_libraries() -> database.ReadLibrary:
             nonlocal write_library
-            self.settings = config.read_config(self._config_file)
             self.plugins = config.load_plugins()
             # The write library first: opening it updates the database to
             # the installed beets' schema, as any `beet` command would,
@@ -129,7 +128,6 @@ class LibraryService:
             preloaded.cancel()
             raise
         self._preloaded = preloaded
-        assert self.settings is not None
         if write_library is not None:
             library = write_library
             writer: Worker[WriteLibrary] = Worker("writer", self._inbox)
@@ -227,7 +225,6 @@ class LibraryService:
 
     def watch(self, changed: Callable[[], None], delay: float = 1.0) -> None:
         """Call `changed` when another program changed the database."""
-        assert self.settings is not None
 
         def check(replaced: bool) -> None:
             task = asyncio.get_running_loop().create_task(

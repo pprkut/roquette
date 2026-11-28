@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from roquette import __version__
+from roquette import __version__, app
 from roquette.__main__ import main, parse_args
+from roquette.settings import AudioSettings, ReplayGainSettings, SettingsError
 
 
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -24,13 +25,12 @@ def test_defaults() -> None:
     assert args.autoscroll is None
     assert not args.measure
     assert args.play is None
+    # The settings'.
     assert args.audio_sink is None
-    assert args.replaygain == "auto"
-    assert args.replaygain_source == "beets"
-    assert args.preamp == 0.0
+    assert (args.replaygain, args.replaygain_source, args.preamp) == (None,) * 3
+    assert (args.audio_buffer, args.audio_latency) == (None, None)
     assert (args.repeat, args.shuffle) == ("off", "off")
     assert not args.list_outputs
-    assert (args.audio_buffer, args.audio_latency) == (400, 100)
 
 
 def test_beets_config() -> None:
@@ -77,15 +77,66 @@ def test_playback() -> None:
         ["--audio-latency", "nan"],
         ["--audio-latency", "inf"],
         ["--audio-latency", "ten"],
-        ["--audio-buffer", "50", "--audio-latency", "100"],
+        ["--preamp", "nan"],
+        ["--preamp", "loud"],
     ],
 )
-def test_audio_sizes_checked(
+def test_numbers_checked(
     options: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit):
         parse_args(options)
-    assert "--audio-" in capsys.readouterr().err
+    assert options[0] in capsys.readouterr().err
+
+
+def test_settings_for_a_run(beets_dir: Path) -> None:
+    """The command line's settings over the config's."""
+    (beets_dir / "config.yaml").write_text(
+        "roquette:\n"
+        "  audio: {output: pulsesink, buffer: 300}\n"
+        "  replaygain: {mode: track, preamp: 2}\n",
+        encoding="utf-8",
+    )
+    _, settings = app.read_settings(parse_args([]))
+    assert settings.audio == AudioSettings("pulsesink", 300.0, 100.0)
+    assert settings.replaygain == ReplayGainSettings("track", "beets", 2.0)
+    _, settings = app.read_settings(
+        parse_args(
+            [
+                *("--audio-sink", " ", "--audio-latency", "20"),
+                *("--replaygain", "off", "--replaygain-source", "tags"),
+                *("--preamp", "-1"),
+            ]
+        )
+    )
+    assert settings.audio == AudioSettings(None, 300.0, 20.0)
+    assert settings.replaygain == ReplayGainSettings("off", "tags", -1.0)
+    # The latency checked against the buffer, wherever each comes from.
+    with pytest.raises(SettingsError, match=r"latency \(400 ms\) .* buffer \(300"):
+        app.read_settings(parse_args(["--audio-latency", "400"]))
+
+
+def test_settings_checked_first(
+    beets_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A setting roquette can't use stops it before the window is made;
+    one it doesn't know is reported."""
+    (beets_dir / "config.yaml").write_text(
+        "roquette:\n  ui: {renderer: qt, sidebar: left}\n", encoding="utf-8"
+    )
+    assert main([]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "roquette: unknown setting roquette.ui.sidebar ignored",
+        "roquette: in the beets config, roquette.ui.renderer: must be one of"
+        " ['femtovg', 'software', 'skia', 'skia-software'], not 'qt'",
+    ]
+    (beets_dir / "config.yaml").write_text(
+        "roquette:\n  audio: {buffer: 10}\n", encoding="utf-8"
+    )
+    assert main([]) == 1
+    assert "roquette.audio.latency (100 ms) can't be larger than" in (
+        capsys.readouterr().err
+    )
 
 
 def test_list_outputs(

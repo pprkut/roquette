@@ -49,7 +49,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         metavar="MIB",
         help="memory for decoded covers (default: %(default)s MiB)",
     )
-    playback = parser.add_argument_group("playback (until the settings, M4)")
+    playback = parser.add_argument_group(
+        "playback",
+        "The options with a setting in brackets set that setting of the beets"
+        " config's roquette: section (README.rst) for this run.",
+    )
     playback.add_argument(
         "--play",
         metavar="QUERY",
@@ -57,46 +61,49 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         " finds, in its order, and play them once the library is loaded",
     )
     playback.add_argument(
-        "--audio-sink",
-        metavar="SINK",
-        help="the GStreamer audio sink: an element, or an element with properties"
-        " as --list-outputs shows them (default: autoaudiosink's choice)",
-    )
-    playback.add_argument(
         "--list-outputs",
         action="store_true",
         help="list the audio outputs, each with its --audio-sink, and quit",
     )
     playback.add_argument(
+        "--audio-sink",
+        metavar="SINK",
+        help="the GStreamer audio sink: an element, or an element with properties"
+        " as --list-outputs shows them, or '' for autoaudiosink's choice"
+        " (roquette.audio.output)",
+    )
+    playback.add_argument(
         "--audio-buffer",
         type=milliseconds,
-        default=400,
         metavar="MS",
         help="the audio sink's buffer, where it has one, unless --audio-sink sets"
-        " its buffer-time (default: %(default)s)",
+        " its buffer-time (roquette.audio.buffer)",
     )
     playback.add_argument(
         "--audio-latency",
         type=milliseconds,
-        default=100,
         metavar="MS",
         help="the size of the segments the audio sink writes, where it has them,"
         " unless --audio-sink sets its latency-time; larger ones wake it less"
-        " often (default: %(default)s)",
+        " often (roquette.audio.latency)",
     )
     playback.add_argument(
         "--replaygain",
         choices=["auto", "track", "album", "off"],
-        default="auto",
         help="album gain for tracks played next to others of their release"
-        " (auto), or always track or album gain, or none (default: %(default)s)",
+        " (auto), or always track or album gain, or none (roquette.replaygain.mode)",
     )
     playback.add_argument(
         "--replaygain-source",
         choices=["beets", "tags"],
-        default="beets",
         help="the ReplayGain values of the beets database, or of the files'"
-        " tags; without values in beets, the tags count (default: %(default)s)",
+        " tags; without values in beets, the tags count (roquette.replaygain.source)",
+    )
+    playback.add_argument(
+        "--preamp",
+        type=decibels,
+        metavar="DB",
+        help="added to the ReplayGain (roquette.replaygain.preamp)",
     )
     playback.add_argument(
         "--repeat",
@@ -110,13 +117,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="off",
         help="play the tracks, or the releases, of the playlist in a random"
         " order (default: %(default)s)",
-    )
-    playback.add_argument(
-        "--preamp",
-        type=float,
-        default=0.0,
-        metavar="DB",
-        help="added to the ReplayGain (default: %(default)s)",
     )
     measuring = parser.add_argument_group("measuring (scripts/measure.sh)")
     measuring.add_argument(
@@ -153,10 +153,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         metavar="SECONDS",
         help="time to wait after the scroll before quitting (default: %(default)s)",
     )
-    args = parser.parse_args(argv)
-    if args.audio_latency > args.audio_buffer:
-        parser.error("--audio-latency can't be larger than --audio-buffer")
-    return args
+    return parser.parse_args(argv)
 
 
 def milliseconds(text: str) -> float:
@@ -167,6 +164,16 @@ def milliseconds(text: str) -> float:
         raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
     if not (value > 0 and math.isfinite(value)):
         raise argparse.ArgumentTypeError(f"not a duration above 0 ms: {text!r}")
+    return value
+
+
+def decibels(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"not a number of dB: {text!r}")
     return value
 
 

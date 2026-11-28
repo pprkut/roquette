@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from roquette.library import LibraryError
+from roquette.library.config import read_config
 from roquette.library.query import QueryError, Stopped
 from roquette.library.search import Search
 from roquette.library.service import LibraryService, ReadOnlyError
@@ -156,7 +157,7 @@ def test_search_after_cancel() -> None:
 
 def test_service_reads(library: Library) -> None:
     async def main(inbox: Inbox) -> None:
-        service = LibraryService(inbox)
+        service = LibraryService(inbox, read_config())
         try:
             settings = await service.open()
             assert settings.writable is False
@@ -188,7 +189,7 @@ def test_service_reads(library: Library) -> None:
 @pytest.mark.usefixtures("beets_dir")
 def test_service_without_a_library() -> None:
     async def main(inbox: Inbox) -> None:
-        service = LibraryService(inbox)
+        service = LibraryService(inbox, read_config())
         try:
             with pytest.raises(LibraryError, match="no beets library"):
                 await service.open()
@@ -203,7 +204,7 @@ def test_service_with_a_config_file(library: Library, tmp_path: Path) -> None:
     other.write_text("library: /nowhere/library.db\n", encoding="utf-8")
 
     async def main(inbox: Inbox) -> None:
-        service = LibraryService(inbox, other)
+        service = LibraryService(inbox, read_config(other))
         try:
             with pytest.raises(LibraryError, match="/nowhere/library"):
                 await service.open()
@@ -221,7 +222,7 @@ def test_service_writes(library: Library, beets_dir: Path) -> None:
         return {"play_count": int(item.get("play_count", 0)) + 1}
 
     async def main(inbox: Inbox) -> int:
-        service = LibraryService(inbox)
+        service = LibraryService(inbox, read_config())
         try:
             await service.open()
             assert service.writable
@@ -241,7 +242,7 @@ def test_service_reports_outside_changes(library: Library, beets_dir: Path) -> N
     changes: list[int] = []
 
     async def main(inbox: Inbox) -> None:
-        service = LibraryService(inbox)
+        service = LibraryService(inbox, read_config())
         try:
             await service.open()
             service.watch(lambda: changes.append(1), delay=0.1)
@@ -266,7 +267,7 @@ def test_service_read_only_reports_outside_changes(library: Library) -> None:
     changes: list[int] = []
 
     async def main(inbox: Inbox) -> None:
-        service = LibraryService(inbox)
+        service = LibraryService(inbox, read_config())
         try:
             await service.open()
             service.watch(lambda: changes.append(1), delay=0.1)
@@ -299,7 +300,7 @@ def test_service_reads_a_replaced_database(
     copy = database.with_name("copy.blb")
 
     async def main(inbox: Inbox) -> None:
-        service = LibraryService(inbox)
+        service = LibraryService(inbox, read_config())
         try:
             await service.open()
             service.watch(lambda: changes.append(1), delay=0.1)
@@ -335,7 +336,7 @@ def test_service_updates_a_writable_library_first(
     connection.close()
 
     async def main(inbox: Inbox) -> int:
-        service = LibraryService(inbox)
+        service = LibraryService(inbox, read_config())
         try:
             await service.open()
             return len((await service.collection()).index.tracks)

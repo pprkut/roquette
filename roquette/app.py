@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 
 """Wiring: S1's window, M2's engine and M3's live playlist on M1's
-library layer."""
+library layer, with M4's settings."""
 
 import argparse
 import asyncio
+import dataclasses
 import os
 import shlex
 import sys
@@ -15,9 +16,11 @@ from typing import TYPE_CHECKING
 
 from roquette.library import LibraryError
 from roquette.measure import Stopwatch
+from roquette.settings import Settings, SettingsError
 from roquette.threads import Inbox
 
 if TYPE_CHECKING:
+    from roquette.library.config import LibraryConfig
     from roquette.playback.engine import Engine
 
 
@@ -32,15 +35,65 @@ def state_dir() -> Path:
     return Path(state) / "roquette"
 
 
-def make_engine(args: argparse.Namespace) -> "Engine":
+def with_arguments(settings: Settings, args: argparse.Namespace) -> Settings:
+    """The settings, with the command line's over them for this run."""
+
+    def given[T](value: T | None, setting: T) -> T:
+        return setting if value is None else value
+
+    audio = settings.audio
+    output = audio.output if args.audio_sink is None else args.audio_sink.strip()
+    audio = dataclasses.replace(
+        audio,
+        output=output or None,
+        buffer=given(args.audio_buffer, audio.buffer),
+        latency=given(args.audio_latency, audio.latency),
+    )
+    if audio.latency > audio.buffer:
+        raise SettingsError(
+            f"the audio latency ({audio.latency:g} ms) can't be larger than"
+            f" its buffer ({audio.buffer:g} ms)"
+        )
+    replaygain = settings.replaygain
+    replaygain = dataclasses.replace(
+        replaygain,
+        mode=given(args.replaygain, replaygain.mode),
+        source=given(args.replaygain_source, replaygain.source),
+        preamp=given(args.preamp, replaygain.preamp),
+    )
+    return dataclasses.replace(settings, audio=audio, replaygain=replaygain)
+
+
+def read_settings(args: argparse.Namespace) -> tuple["LibraryConfig", Settings]:
+    """The beets config and roquette's settings in it (with the command
+    line's); raises `LibraryError` or `SettingsError`. Imports beets."""
+    from beets import config as beets_config
+
+    from roquette.library import config
+    from roquette.settings import read_settings, unknown_settings
+
+    library = config.read_config(args.beets_config)
+    section = beets_config["roquette"]
+    # First: a typo may be why a setting is missing.
+    for name in unknown_settings(section):
+        print(f"roquette: unknown setting {name} ignored", file=sys.stderr)
+    try:
+        settings = read_settings(section)
+    except SettingsError as error:
+        raise SettingsError(f"in the beets config, {error}") from error
+    return library, with_arguments(settings, args)
+
+
+def make_engine(settings: Settings) -> "Engine":
     """Load GStreamer and create the engine; blocking, for a worker thread."""
     from roquette.playback.engine import Engine
 
+    audio = settings.audio
     return Engine(
-        args.audio_sink,
-        preamp=args.preamp,
-        buffer_time=args.audio_buffer / 1000,
-        latency_time=args.audio_latency / 1000,
+        audio.output,
+        preamp=settings.replaygain.preamp,
+        buffer_time=audio.buffer / 1000,
+        latency_time=audio.latency / 1000,
     )
 
 
@@ -60,9 +113,16 @@ def run(args: argparse.Namespace) -> int:
     if args.list_outputs:
         return list_outputs()
     stopwatch = Stopwatch(args.measure)
-    # The renderer of docs/decisions/0001-ui-toolkit.md; SLINT_BACKEND
-    # picks another until M4 makes it a setting.
-    os.environ.setdefault("SLINT_BACKEND", "winit-femtovg")
+    # Before Slint is imported, as the renderer is a setting.
+    try:
+        library_config, settings = read_settings(args)
+    except (LibraryError, SettingsError) as error:
+        print(f"roquette: {error}", file=sys.stderr)
+        return 1
+    stopwatch.mark("config read")
+    # SLINT_BACKEND overrides the setting (scripts/measure.sh).
+    os.environ.setdefault("SLINT_BACKEND", f"winit-{settings.ui.renderer}")
+    stopwatch.note(f"Slint backend: {os.environ['SLINT_BACKEND']}")
     import slint
 
     from roquette.library.query import QueryError
@@ -73,14 +133,14 @@ def run(args: argparse.Namespace) -> int:
 
     if args.floor:
         # Python, beets, Slint and GStreamer loaded, an empty window.
-        from roquette.library import config, database
+        from roquette.library import database
 
         try:
-            reader = database.open_reader(config.read_config(args.beets_config))
+            reader = database.open_reader(library_config)
         except LibraryError as error:
             print(f"roquette: {error}", file=sys.stderr)
             return 1
-        engine = make_engine(args)
+        engine = make_engine(settings)
         stopwatch.mark("library and gstreamer loaded")
         empty = ui.load_ui("empty_window").EmptyWindow()
         empty.show()
@@ -102,8 +162,8 @@ def run(args: argparse.Namespace) -> int:
         color_scheme=args.color_scheme,
         thumbnails=None if args.no_thumbnails else thumbnail_dir(),
         cover_cache_bytes=args.cover_cache << 20,
-        replaygain=args.replaygain,
-        replaygain_source=args.replaygain_source,
+        replaygain=settings.replaygain.mode,
+        replaygain_source=settings.replaygain.source,
         repeat=args.repeat,
         shuffle=args.shuffle,
         playlist_file=state_dir() / "playlist.m3u8",
@@ -122,17 +182,17 @@ def run(args: argparse.Namespace) -> int:
         window = ui.MainWindow(compiled, options, stopwatch, inbox)
         window.show()
         stopwatch.mark("window created")
-        library = LibraryService(inbox, args.beets_config)
+        library = LibraryService(inbox, library_config)
         try:
-            settings = await library.open()
+            opened = await library.open()
         except LibraryError as error:
             print(f"roquette: {error}", file=sys.stderr)
             status = 1
             slint.quit_event_loop()
             return
-        mode = "writable" if settings.writable else "read-only"
+        mode = "writable" if opened.writable else "read-only"
         stopwatch.note(
-            f"beets library {settings.database} ({mode}),"
+            f"beets library {opened.database} ({mode}),"
             f" plugins: {' '.join(library.plugins) or 'none'}"
         )
         stopwatch.mark("library opened")
@@ -141,7 +201,9 @@ def run(args: argparse.Namespace) -> int:
         playlist = asyncio.ensure_future(window.load_playlist())
         # GStreamer is loaded once the window is filled: loading it on
         # its thread meanwhile slowed the library's down (GIL).
-        gstreamer = asyncio.ensure_future(inbox.run(pool, lambda: make_engine(args)))
+        gstreamer = asyncio.ensure_future(
+            inbox.run(pool, lambda: make_engine(settings))
+        )
         index = collection.index
         stopwatch.mark(
             f"library loaded ({len(index.tracks)} tracks, "
