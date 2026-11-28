@@ -4,6 +4,7 @@
 """A small beets library with what the library layer has to handle
 (docs/PLAN.md, "Designing for testability"), and a beets config for it."""
 
+import gc
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -171,6 +172,18 @@ def build_library(path: Path, music: Path) -> Library:
 
 def item(music: Path, name: str, **fields: Any) -> beets.library.Item:
     return beets.library.Item(path=os.fsencode(music / f"{name}.flac"), **fields)
+
+
+@pytest.fixture(autouse=True)
+def collected() -> Iterator[None]:
+    """What a test leaves in reference cycles is collected on the main
+    thread when it ends. Slint's objects must be freed on the thread that
+    made them (pyo3 panics otherwise, and with slint 1.18.1b1 that aborts
+    the process), and Python's cyclic garbage collector runs on whichever
+    thread allocates: a worker thread of a later test (see
+    docs/decisions/0001-ui-toolkit.md)."""
+    yield
+    gc.collect()
 
 
 @pytest.fixture

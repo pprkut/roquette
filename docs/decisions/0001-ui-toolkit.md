@@ -124,7 +124,14 @@ Screenshots (Xvfb, fake library): `0001/tracks-light.webp`,
   queue their results and wake the loop through a pipe it watches
   (`roquette/threads.py`); the event loop alone talks to Slint. Worth
   reporting upstream. Python's cyclic garbage collector, which runs on
-  whichever thread allocates, could in theory do the same; not seen.
+  whichever thread allocates, does the same (seen after M3, in the
+  tests): Slint objects left in reference cycles by one UI test were
+  collected on a worker thread of a later one, and with slint 1.18.1b1
+  pyo3's panic aborted the process. The tests collect on the main
+  thread after each test (`tests/conftest.py`). The app hasn't been
+  seen to leave such cycles; if it does, collecting only on the event
+  loop (`gc.disable()` and a `gc.collect()` there now and then) would
+  keep the collector off the workers.
 - **The `.slint` files are compiled at every start**, as the Python
   bindings have no ahead-of-time compilation: about 90–100 ms, and about
   25 MiB of anonymous memory that stays as long as the window exists,
