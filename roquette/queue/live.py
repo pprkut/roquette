@@ -283,8 +283,8 @@ class LivePlaylist:
             return
 
         async def look_up() -> None:
-            await self._fetch([item.id])
-            if request == self._requests:
+            # After a failure nothing plays; Play asks again.
+            if await self._fetch([item.id]) and request == self._requests:
                 self._start(entry, paused, position)
 
         self._spawn(look_up())

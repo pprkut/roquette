@@ -502,6 +502,26 @@ def test_a_failed_look_up() -> None:
     run(scenario)
 
 
+def test_a_failed_look_up_for_play() -> None:
+    """Nothing plays; Play asks again."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.append([item(1), item(2)])
+        library.fail = True
+        live.play()
+        look_ups = set(live._tasks)
+        await live.settle()
+        assert all(t.exception() is None for t in look_ups)
+        assert player.played == [] and live.playing is None
+        library.fail = False
+        first = await started(live, player)
+        assert first.entry is live.playlist[0]
+
+    run(scenario)
+
+
 def test_the_latest_play_wins() -> None:
     async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
         live.append([item(1), item(2)])
