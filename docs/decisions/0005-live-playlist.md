@@ -62,7 +62,11 @@ entries.
   own, made once when shuffle is turned on: the current entry first (by
   releases: its release first), then the rest at random. By releases,
   the runs of entries of the same release (in the playlist's order) are
-  shuffled as blocks and keep their order inside.
+  shuffled as blocks and keep their order inside. A playlist restored or
+  replaced while shuffled gets a new order the same way, from the entry
+  that plays first (the saved current one, the one played on a
+  replace): its entries were shuffled in after nothing, and those that
+  landed before it wouldn't play (found after M3).
 - Entries added while shuffled go to random places after the current
   entry (by releases, between runs, not inside the current one's).
   Moving entries in the playlist doesn't change the shuffled order.
@@ -84,7 +88,10 @@ source):
   from its start.
 - **The end**: when the engine finishes (nothing after the last track,
   repeat off), there is no current entry; Play starts from the first
-  one.
+  one. When it finishes with more to come, it gave up (too many files
+  failed in a row): what would have played is current, and Play goes on
+  there. A next file whose look-up failed or hadn't finished in time
+  plays once it's known, after a gap (found after M3).
 - **"Stop after the current track"** ends the plan at the current
   entry, so the engine finishes at the next track boundary; the entry
   that would have played becomes current, and the flag is cleared. A
