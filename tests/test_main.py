@@ -20,7 +20,8 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
 def test_defaults() -> None:
     args = parse_args([])
     assert args.beets_config is None
-    assert args.module == "tracks"
+    # The UI state's.
+    assert args.module is None
     assert args.scale == 1
     assert args.autoscroll is None
     assert not args.measure
@@ -29,7 +30,7 @@ def test_defaults() -> None:
     assert args.audio_sink is None
     assert (args.replaygain, args.replaygain_source, args.preamp) == (None,) * 3
     assert (args.audio_buffer, args.audio_latency) == (None, None)
-    assert (args.repeat, args.shuffle) == ("off", "off")
+    assert (args.repeat, args.shuffle) == (None, None)
     assert not args.list_outputs
 
 

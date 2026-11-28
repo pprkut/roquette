@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""The UI state file."""
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from roquette.settings import state
+from roquette.settings.state import StateFile, UiState
+from roquette.threads import Inbox
+
+
+def test_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "state" / "state.json"
+    saved = UiState(0.5, "playlist", "releases", "covers", 1000.0, 700.5, 200.0, 300.0)
+    state.write(path, saved)
+    assert state.read(path) == saved
+    # The window's size isn't known until it was shown.
+    state.write(path, UiState())
+    assert "window_width" not in json.loads(path.read_text())
+    assert state.read(path) == UiState()
+
+
+def test_defaults(tmp_path: Path) -> None:
+    assert state.read(tmp_path / "none.json") == UiState()
+    defaults = UiState()
+    assert (defaults.volume, defaults.repeat, defaults.shuffle) == (1.0, "off", "off")
+
+
+def test_values_that_cant_be_used(caplog: pytest.LogCaptureFixture) -> None:
+    """They're the defaults; the rest counts."""
+    data = {
+        "volume": -1,
+        "repeat": "album",
+        "shuffle": "releases",
+        "module": None,
+        "window_width": 900,
+        "window_height": True,
+        "navigation_width": float("nan"),
+        "playlist_width": "wide",
+        "from_a_later_version": 1,
+    }
+    assert state.from_json(data) == UiState(
+        shuffle="releases", window_width=900.0, window_height=None
+    )
+    assert "the UI state's volume isn't usable: -1" in caplog.text
+    assert "playlist_width isn't usable: 'wide'" in caplog.text
+    assert state.from_json({"volume": 0}).volume == 0.0
+    assert state.from_json([1, 2]) == UiState()
+
+
+@pytest.mark.parametrize("content", [b"{", b"\xff\xfe", b"[]"])
+def test_a_file_that_cant_be_read(
+    tmp_path: Path, content: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "state.json"
+    path.write_bytes(content)
+    assert state.read(path) == UiState()
+    assert "UI state" in caplog.text
+
+
+def test_only_changes_are_written(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    saved = UiState(volume=0.5)
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        file = StateFile(path, inbox, saved, delay=0.0)
+        file.changed(UiState(volume=0.5))
+        await asyncio.sleep(0.05)
+        assert not path.exists()
+        file.changed(UiState(volume=0.25))
+        file.delay = 10
+        file.changed(UiState(volume=0.125))
+        file.close()
+        inbox.close()
+
+    asyncio.run(main())
+    assert state.read(path) == UiState(volume=0.125)

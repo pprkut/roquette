@@ -96,9 +96,29 @@ component Navigation inherits FocusScope {
 
 export component MainWindow inherits Window {
     title: "Roquette";
-    preferred-width: 1280px;
-    preferred-height: 800px;
+    // The size of the last time (the UI state), and the size now.
+    in property <length> initial-width: 1280px;
+    in property <length> initial-height: 800px;
+    out property <length> window-width: self.width;
+    out property <length> window-height: self.height;
+    preferred-width: root.initial-width;
+    preferred-height: root.initial-height;
     background: Palette.background;
+
+    // The window's or a pane's size changed, by the user.
+    callback layout-changed();
+    changed width => {
+        root.layout-changed();
+    }
+    changed height => {
+        root.layout-changed();
+    }
+    changed nav-width => {
+        root.layout-changed();
+    }
+    changed playlist-width => {
+        root.layout-changed();
+    }
 
     // "light" or "dark" overrides the desktop's colour scheme.
     in property <string> color-scheme-override;

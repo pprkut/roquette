@@ -29,8 +29,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--module",
         choices=["tracks", "covers"],
-        default="tracks",
-        help="the module shown first",
+        help="the module shown first (default: the one shown last time)",
     )
     parser.add_argument(
         "--color-scheme",
@@ -108,15 +107,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     playback.add_argument(
         "--repeat",
         choices=["off", "track", "playlist"],
-        default="off",
-        help="repeat the current track or the playlist (default: %(default)s)",
+        help="repeat the current track or the playlist; kept for the next start"
+        " (default: as last time, off the first time)",
     )
     playback.add_argument(
         "--shuffle",
         choices=["off", "tracks", "releases"],
-        default="off",
         help="play the tracks, or the releases, of the playlist in a random"
-        " order (default: %(default)s)",
+        " order; kept for the next start (default: as last time, off the first"
+        " time)",
     )
     measuring = parser.add_argument_group("measuring (scripts/measure.sh)")
     measuring.add_argument(

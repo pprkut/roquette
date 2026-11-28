@@ -4,6 +4,7 @@
 """The main window: the Slint component wired to the view models."""
 
 import asyncio
+import dataclasses
 import sqlite3
 import sys
 from collections.abc import Callable, Coroutine, Sequence
@@ -27,6 +28,8 @@ from roquette.queue.live import LivePlaylist, QueuedSource
 from roquette.queue.m3u import PlaylistFile
 from roquette.queue.pane import PlaylistPane, groups_for
 from roquette.queue.playlist import Repeat, Shuffle
+from roquette.saving import StateThread
+from roquette.settings.state import MODULES, StateFile, UiState
 from roquette.threads import Inbox
 from roquette.ui.models import CoverModel, PlaylistModel, TrackModel
 
@@ -36,8 +39,6 @@ if TYPE_CHECKING:
 
 UI_DIR = Path(__file__).resolve().parent
 
-MODULES = ("tracks", "covers")
-
 
 def load_ui(name: str = "main_window") -> SimpleNamespace:
     return slint.load_file(UI_DIR / f"{name}.slint")
@@ -45,7 +46,15 @@ def load_ui(name: str = "main_window") -> SimpleNamespace:
 
 @dataclass(frozen=True, slots=True)
 class WindowOptions:
-    module: str = "tracks"
+    # The UI state of the last time (`roquette.settings.state`), and
+    # where it's kept, or None not to keep it.
+    state: UiState = dataclasses.field(default_factory=UiState)
+    state_file: Path | None = None
+    # The module shown, repeat and shuffle, as `Repeat` and `Shuffle`
+    # have them, over the state's; kept as if changed in the window.
+    module: str | None = None
+    repeat: str | None = None
+    shuffle: str | None = None
     # Repeats the library this many times in the views.
     scale: int = 1
     color_scheme: str | None = None
@@ -55,9 +64,6 @@ class WindowOptions:
     # ReplayGain: "auto", "track", "album" or "off"; from "beets" or "tags".
     replaygain: str = "auto"
     replaygain_source: str = "beets"
-    # Repeat and shuffle, as `Repeat` and `Shuffle` have them.
-    repeat: str = "off"
-    shuffle: str = "off"
     # Where the live playlist is kept, or None not to keep it.
     playlist_file: Path | None = None
 
@@ -81,6 +87,12 @@ def volume_factor(percent: float) -> float:
     return float((min(max(percent, 0.0), 100.0) / 100) ** 3)
 
 
+def volume_percent(factor: float) -> float:
+    """A linear factor on the volume slider; above 1.0 (until the volume
+    control goes above 100 %, M5) at its end."""
+    return float(min(max(factor, 0.0), 1.0) ** (1 / 3) * 100)
+
+
 class MainWindow:
     def __init__(
         self,
@@ -96,6 +108,24 @@ class MainWindow:
         w = self.window
         if options.color_scheme:
             w.color_scheme_override = options.color_scheme
+        state = dataclasses.replace(
+            options.state,
+            **{
+                name: value
+                for name in ("module", "repeat", "shuffle")
+                if (value := getattr(options, name)) is not None
+            },
+        )
+        # Until the live playlist has them.
+        self._repeat, self._shuffle = state.repeat, state.shuffle
+        # The engine's volume, a linear factor; the slider shows it.
+        self._volume = min(state.volume, 1.0)
+        w.volume = volume_percent(self._volume)
+        if state.window_width is not None and state.window_height is not None:
+            w.initial_width = state.window_width
+            w.initial_height = state.window_height
+        w.nav_width = state.navigation_width
+        w.playlist_width = state.playlist_width
 
         self.collection: Collection | None = None
         self.track_list: TrackList | None = None
@@ -120,9 +150,18 @@ class MainWindow:
         self.engine: Engine | None = None
         self.library: LibraryService | None = None
         self.live: LivePlaylist | None = None
+        # The live playlist's file and the UI state's are written on it.
+        self._state_thread = StateThread()
         self.playlist_file = (
-            PlaylistFile(options.playlist_file, inbox)
+            PlaylistFile(options.playlist_file, inbox, thread=self._state_thread)
             if options.playlist_file is not None
+            else None
+        )
+        self.state_file = (
+            StateFile(
+                options.state_file, inbox, options.state, thread=self._state_thread
+            )
+            if options.state_file is not None
             else None
         )
         # The live playlist is saved once the saved one is restored.
@@ -139,7 +178,7 @@ class MainWindow:
 
         self.on_autoscroll_finished: Callable[[], None] | None = None
 
-        w.module = MODULES.index(options.module)
+        w.module = MODULES.index(state.module)
         w.status = "Loading the library…"
         w.module_selected = self._module_selected
         w.track_select = self._track_select
@@ -164,6 +203,7 @@ class MainWindow:
         w.next = self._next
         w.seek = self._seek
         w.volume_changed = self._volume_changed
+        w.layout_changed = self._save_state
         w.autoscroll_finished = self._autoscroll_finished
 
     def show(self) -> None:
@@ -184,6 +224,10 @@ class MainWindow:
             self.live.close()
         if self.playlist_file is not None:
             self.playlist_file.close()
+        if self.state_file is not None:
+            self._save_state()
+            self.state_file.close()
+        self._state_thread.close()
         if self.engine is not None:
             self.engine.close()
 
@@ -195,7 +239,7 @@ class MainWindow:
             self.live.attach(engine)
         engine.on_state_changed = self._state_changed
         engine.on_error = self._error
-        engine.volume = volume_factor(self.window.volume)
+        engine.volume = self._volume
 
     def set_library(self, library: LibraryService, collection: Collection) -> None:
         """The library, opened, and its index."""
@@ -206,8 +250,8 @@ class MainWindow:
             replaygain=options.replaygain,
             gain_source=options.replaygain_source,
         )
-        live.playlist.repeat = Repeat(options.repeat)
-        live.playlist.shuffle = Shuffle(options.shuffle)
+        live.playlist.repeat = Repeat(self._repeat)
+        live.playlist.shuffle = Shuffle(self._shuffle)
         live.on_started = self._started
         live.on_changed = self._playlist_changed
         if self.engine is not None:
@@ -270,6 +314,31 @@ class MainWindow:
             self._texts.clear()
             self._spawn(self.live.reload())
 
+    def ui_state(self) -> UiState:
+        """The state to keep for the next start."""
+        w = self.window
+        live = self.live
+        if live is not None:
+            self._repeat = live.playlist.repeat.value
+            self._shuffle = live.playlist.shuffle.value
+        width, height = w.window_width, w.window_height
+        # Not shown (yet), or minimised.
+        shown = width > 0 and height > 0
+        return UiState(
+            volume=round(self._volume, 6),
+            repeat=self._repeat,
+            shuffle=self._shuffle,
+            module=MODULES[w.module],
+            window_width=float(width) if shown else self.options.state.window_width,
+            window_height=float(height) if shown else self.options.state.window_height,
+            navigation_width=float(w.nav_width),
+            playlist_width=float(w.playlist_width),
+        )
+
+    def _save_state(self) -> None:
+        if self.state_file is not None:
+            self.state_file.changed(self.ui_state())
+
     def _spawn(self, coroutine: Coroutine[Any, Any, Any]) -> None:
         task = asyncio.get_running_loop().create_task(coroutine)
         self._tasks.add(task)
@@ -306,6 +375,7 @@ class MainWindow:
     # Navigation
 
     def _module_selected(self, index: int) -> None:
+        self._save_state()
         if MODULES[index] == "covers":
             if self.cover_model is None and self.cover_grid is not None:
                 size = round(self.window.Theme.cover_size * self.window.scale_factor)
@@ -537,6 +607,8 @@ class MainWindow:
     def _playlist_changed(self) -> None:
         if self.live is not None and self.playlist_file is not None and self._restored:
             self.playlist_file.changed(self.live.playlist)
+        # Repeat or shuffle may have changed.
+        self._save_state()
         self._refresh_pane()
 
     def _refresh_pane(self) -> None:
@@ -697,5 +769,7 @@ class MainWindow:
             self._show_position(position)
 
     def _volume_changed(self, percent: float) -> None:
+        self._volume = volume_factor(percent)
         if self.engine is not None:
-            self.engine.volume = volume_factor(percent)
+            self.engine.volume = self._volume
+        self._save_state()

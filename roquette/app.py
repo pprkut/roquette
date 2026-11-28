@@ -127,6 +127,7 @@ def run(args: argparse.Namespace) -> int:
 
     from roquette.library.query import QueryError
     from roquette.library.service import LibraryService
+    from roquette.settings import state
     from roquette.ui import window as ui
 
     stopwatch.mark("imports done")
@@ -156,16 +157,19 @@ def run(args: argparse.Namespace) -> int:
 
     compiled = ui.load_ui()
     stopwatch.mark("ui compiled")
+    state_file = state_dir() / state.FILE_NAME
     options = ui.WindowOptions(
+        state=state.read(state_file),
+        state_file=state_file,
         module=args.module,
+        repeat=args.repeat,
+        shuffle=args.shuffle,
         scale=args.scale,
         color_scheme=args.color_scheme,
         thumbnails=None if args.no_thumbnails else thumbnail_dir(),
         cover_cache_bytes=args.cover_cache << 20,
         replaygain=settings.replaygain.mode,
         replaygain_source=settings.replaygain.source,
-        repeat=args.repeat,
-        shuffle=args.shuffle,
         playlist_file=state_dir() / "playlist.m3u8",
     )
     window: ui.MainWindow | None = None

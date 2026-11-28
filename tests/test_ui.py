@@ -28,9 +28,11 @@ from roquette.playback.gain import ReplayGain
 from roquette.queue import m3u
 from roquette.queue.live import LivePlaylist
 from roquette.queue.m3u import Saved
+from roquette.settings import state
+from roquette.settings.state import UiState
 from roquette.threads import Inbox
 from roquette.ui import window as ui
-from roquette.ui.window import WindowOptions, load_ui, volume_factor
+from roquette.ui.window import WindowOptions, load_ui, volume_factor, volume_percent
 from tests.test_live import FakePlayer
 
 
@@ -47,6 +49,10 @@ def test_volume_factor() -> None:
     assert volume_factor(100) == 1.0
     assert volume_factor(50) == 0.125
     assert volume_factor(150) == 1.0
+    assert volume_percent(0.125) == pytest.approx(50)
+    assert volume_percent(1.0) == 100.0
+    assert volume_percent(2.0) == 100.0
+    assert volume_percent(-1) == 0.0
 
 
 class FakeLibrary:
@@ -86,7 +92,7 @@ def text(n: int) -> TrackText:
 
 
 COMPILED = SimpleNamespace(
-    MainWindow=lambda: SimpleNamespace(volume=80.0),
+    MainWindow=lambda: SimpleNamespace(volume=80.0, window_width=0, window_height=0),
     PlaylistRowKind=Enum("PlaylistRowKind", "release track version"),
 )
 
@@ -238,6 +244,54 @@ def test_a_playlist_that_cant_be_read_isnt_saved_over(tmp_path: Path) -> None:
     assert path.is_dir()
 
 
+def test_the_ui_state_is_kept(tmp_path: Path) -> None:
+    """The window starts as it was left, with the command line's module,
+    repeat and shuffle, which are kept too."""
+    path = tmp_path / "state.json"
+    saved = UiState(0.125, "track", "tracks", "tracks", 1000.0, 700.0, 150.0, 250.0)
+    state.write(path, saved)
+
+    async def main() -> None:
+        options = WindowOptions(
+            state=state.read(path), state_file=path, module="covers", shuffle="off"
+        )
+        window, _, _, inbox = window_with_playlist(options)
+        w = window.window
+        assert w.volume == pytest.approx(50)
+        assert (w.initial_width, w.initial_height) == (1000.0, 700.0)
+        assert (w.nav_width, w.playlist_width) == (150.0, 250.0)
+        assert w.module == 1
+        # Shown: the window's size is its own.
+        w.window_width, w.window_height = 1200, 900
+        window._volume_changed(100)
+        assert window.engine is None
+        window.close()
+        inbox.close()
+
+    asyncio.run(main())
+    # The live playlist of `window_with_playlist` has its own repeat.
+    assert state.read(path) == UiState(
+        1.0, "off", "off", "covers", 1200.0, 900.0, 150.0, 250.0
+    )
+
+
+def test_an_unchanged_ui_state_isnt_written(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        window = ui.MainWindow(
+            COMPILED, WindowOptions(state_file=path), Stopwatch(False), inbox
+        )
+        # Not shown: the size stays unknown.
+        assert window.ui_state() == UiState()
+        window.close()
+        inbox.close()
+
+    asyncio.run(main())
+    assert not path.exists()
+
+
 class LockedLibrary:
     """The library service's `query`, failing while another program
     holds the lock."""
@@ -253,14 +307,10 @@ class LockedLibrary:
 
 def test_a_failed_sort_keeps_the_header() -> None:
     """The header shows the order of the rows, not of a failed sort."""
-    compiled = SimpleNamespace(
-        MainWindow=lambda: SimpleNamespace(volume=80.0),
-        PlaylistRowKind=Enum("PlaylistRowKind", "release track version"),
-    )
 
     async def main() -> None:
         inbox = Inbox(asyncio.get_running_loop())
-        window = ui.MainWindow(compiled, WindowOptions(), Stopwatch(False), inbox)
+        window = ui.MainWindow(COMPILED, WindowOptions(), Stopwatch(False), inbox)
         library = LockedLibrary()
         tracks = TrackList(
             array("q", [1, 2, 3]), lambda ids: asyncio.sleep(0, {}), lambda rows: None
@@ -286,14 +336,9 @@ def test_a_failed_sort_keeps_the_header() -> None:
 
 
 def test_release_of_track() -> None:
-    compiled = SimpleNamespace(
-        MainWindow=lambda: SimpleNamespace(volume=80.0),
-        PlaylistRowKind=Enum("PlaylistRowKind", "release track version"),
-    )
-
     async def main() -> None:
         inbox = Inbox(asyncio.get_running_loop())
-        window = ui.MainWindow(compiled, WindowOptions(), Stopwatch(False), inbox)
+        window = ui.MainWindow(COMPILED, WindowOptions(), Stopwatch(False), inbox)
         # A release of tracks 5 and 6, and a singleton, 7.
         groups = Groups(array("I", [0, 2, 3]), array("q", [9, 0]), array("I", [1, 1]))
         tracks = SimpleNamespace(ids=array("q", [5, 6, 7]))
