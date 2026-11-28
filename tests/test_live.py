@@ -566,6 +566,28 @@ def test_the_latest_play_wins() -> None:
     run(scenario)
 
 
+def test_next_and_previous_while_play_looks_up() -> None:
+    """They go from the entry on its way, which doesn't play then."""
+
+    async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
+        live.append([item(n) for n in range(1, 8)])
+        live.play()
+        live.next()
+        live.next()
+        await live.settle()
+        assert len(player.played) == 1 and playing(player).entry is live.playlist[2]
+        assert live.current is live.playlist[2]
+        # Not a restart of the track playing.
+        player.at = RESTART_AFTER + 1
+        live.play(live.playlist[6])
+        live.previous()
+        await live.settle()
+        assert player.calls == []
+        assert playing(player).entry is live.playlist[5]
+
+    run(scenario)
+
+
 def test_restore() -> None:
     async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
         from roquette.queue.playlist import Entry

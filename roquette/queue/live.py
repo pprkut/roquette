@@ -128,6 +128,9 @@ class LivePlaylist:
         self._loading: asyncio.Task[None] | None = None
         # Counts the calls of `play`: only the latest one's look-up plays.
         self._requests = 0
+        # The entry of the play whose look-up is on its way, and whether
+        # it starts paused.
+        self._pending: tuple[Entry, bool] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
 
     def attach(self, player: Player) -> None:
@@ -277,14 +280,21 @@ class LivePlaylist:
             return
         self._requests += 1
         request = self._requests
+        self._pending = None
         item = self.playlist.version(entry)
         if item.id in self._playables:
             self._start(entry, paused, position)
             return
+        self._pending = (entry, paused)
 
         async def look_up() -> None:
+            try:
+                found = await self._fetch([item.id])
+            finally:
+                if request == self._requests:
+                    self._pending = None
             # After a failure nothing plays; Play asks again.
-            if await self._fetch([item.id]) and request == self._requests:
+            if found and request == self._requests:
                 self._start(entry, paused, position)
 
         self._spawn(look_up())
@@ -329,6 +339,7 @@ class LivePlaylist:
     def stop(self) -> None:
         """Stop; the current entry stays, Play plays it from its start."""
         self._requests += 1
+        self._pending = None
         if self.player is not None:
             self.player.stop()
         self._source = None
@@ -336,7 +347,7 @@ class LivePlaylist:
         self._changed()
 
     def next(self) -> None:
-        current = self.current
+        current = self._aimed()
         entry = self._following(current, manual=True)
         if entry is None or entry is current:
             return
@@ -345,11 +356,14 @@ class LivePlaylist:
     def previous(self) -> None:
         """The entry before, or the start of the track after a few
         seconds of it (or at the start of the playlist)."""
-        current = self.current
+        current = self._aimed()
         if current is None:
             return
         player = self.player
-        active = self._source is not None and player is not None
+        # Not the playing track's start if another one is on its way.
+        active = (
+            self._source is not None and player is not None and self._pending is None
+        )
         if active and player is not None and (player.position() or 0.0) > RESTART_AFTER:
             player.seek(0.0)
             return
@@ -360,9 +374,21 @@ class LivePlaylist:
             return
         self._go(entry)
 
+    def _aimed(self) -> Entry | None:
+        """The entry Next and Previous go from: the one Play's look-up is
+        for while it's on its way (and in the playlist), else the current
+        one."""
+        if self._pending is not None and self._pending[0] in self.playlist:
+            return self._pending[0]
+        return self.current
+
     def _go(self, entry: Entry) -> None:
-        """Make `entry` current: playing it if something plays."""
+        """Make `entry` current: playing it if something plays, or is
+        about to."""
         player = self.player
+        if self._pending is not None:
+            self.play(entry, paused=self._pending[1])
+            return
         if self._source is None or player is None or player.target is State.STOPPED:
             self.playlist.current = entry
             self._changed()
