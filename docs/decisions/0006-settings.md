@@ -94,7 +94,7 @@ Slint is imported, so the config is read first, on the main thread:
 `read_config` (the library's part) and `read_settings`. M1 read it on
 the reader thread while the window was shown. beets was imported before
 the window either way (the library layer's imports); what's new on the
-way to the window is reading and checking the YAML, about 5 ms on the
+way to the window is reading and checking the YAML, about 6 ms on the
 fake library's config (see "Measurements"). The library service now
 gets the config read (`LibraryService(inbox, config)`) and only loads
 the plugins and opens the library on its reader; reading the config
@@ -190,7 +190,35 @@ writes what changed since, as before.
 
 ## Measurements
 
-To follow: `just measure` against M3, in the container.
+`SCENARIOS="startup idle" just measure femtovg software` under Xvfb on
+the fake library, M3 (`master`, 7b125d3) and M4, one after the other in
+the same container (startup the median of 5 runs, in ms from starting
+`python3`; idle after 5 s, for 30 s):
+
+| variant | what | window created | library loaded | RSS MiB | PSS MiB | threads | CPU % |
+|---|---|---|---|---|---|---|---|
+| femtovg | M3 | 236.9 | 356.0 | 235.3 | 212.5 | 17 | 0.0 |
+| femtovg | M4 | 236.9 | 338.0 | 233.1 | 210.3 | 17 | 0.0 |
+| femtovg | M3, 10× | 250.1 | 371.1 | 237.2 | 214.3 | 17 | 0.0 |
+| femtovg | M4, 10× | 246.7 | 346.9 | 235.2 | 212.3 | 17 | 0.0 |
+| software | M3 | 247.1 | 343.7 | 117.1 | 111.9 | 8 | 0.0 |
+| software | M4 | 242.2 | 314.9 | 117.5 | 112.3 | 8 | 0.0 |
+| software | M3, 10× | 226.1 | 315.3 | 119.0 | 113.7 | 8 | 0.0 |
+| software | M4, 10× | 239.6 | 313.0 | 119.2 | 113.9 | 8 | 0.0 |
+
+(The floors: 182.0 / 182.1 MiB RSS with FemtoVG, 85.7 / 85.8 with the
+software renderer.)
+
+- Memory, threads and idle CPU are M3's within the runs' spread. The
+  state file adds no thread: it's written on the live playlist's.
+- The window is created when it was: beets was imported before it in
+  M3 too, and reading and checking the config takes about 6 ms
+  (`read_config`, `read_settings` and `unknown_settings` on the fake
+  library's config, the median of 20). The library is loaded up to 30 ms
+  sooner, as its reader no longer reads the config first.
+- The playing scenario needs the dev library's music, on the desktop.
+  M4 doesn't change the engine; the +4 dB pre-amp only changes the
+  factor of the `volume` element.
 
 ## Consequences
 
