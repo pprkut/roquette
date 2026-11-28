@@ -420,7 +420,6 @@ class LivePlaylist:
         following = self._following(current) if current is not None else None
         if self.playlist.stop_after:
             self.playlist.stop_after = False
-            self.playlist.current = following if following in self.playlist else None
         elif (
             following is not None
             and self.playlist.version(following).id not in self._playables
@@ -431,8 +430,10 @@ class LivePlaylist:
             self._changed()
             self.play(following)
             return
-        else:
-            self.playlist.current = None
+        # What would have played is current: after "stop after the current
+        # track", or when the engine gave up (too many files failed in a
+        # row), Play goes on there. At the end, Play starts from the first.
+        self.playlist.current = following if following in self.playlist else None
         self._changed()
 
     # The plan

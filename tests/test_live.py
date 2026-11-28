@@ -216,6 +216,22 @@ def test_the_end() -> None:
     run(scenario)
 
 
+def test_the_engine_gave_up() -> None:
+    """It finished although the plan had more (too many files failed):
+    what would have played is current."""
+
+    async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
+        live.append([item(1), item(2), item(3)])
+        first = await started(live, player)
+        await live.settle()
+        assert chain(live, first) == [2, 3]
+        player.finish()
+        assert live.current is live.playlist[1] and live.playing is None
+        assert len(player.played) == 1
+
+    run(scenario)
+
+
 def test_repeat() -> None:
     async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
         live.append([item(1), item(2)])
