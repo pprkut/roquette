@@ -4,6 +4,7 @@
 """The live playlist's M3U8 file."""
 
 import asyncio
+import os
 from collections.abc import Callable, Coroutine, Sequence
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,24 @@ def test_other_players_files(tmp_path: Path) -> None:
         Saved(bytes(tmp_path / "relative/b.flac")),
         Saved(b"/m/c.flac"),
     ]
+
+
+def test_a_file_that_cant_be_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its descriptor is closed and the file removed."""
+    opened: list[int] = []
+
+    def fail(descriptor: int, *args: object, **kwargs: object) -> None:
+        opened.append(descriptor)
+        raise OSError("no")
+
+    monkeypatch.setattr(os, "fdopen", fail)
+    with pytest.raises(OSError):
+        m3u.write(tmp_path / "playlist.m3u8", [Saved(b"/m/a.flac")])
+    with pytest.raises(OSError):
+        os.fstat(opened[0])
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_no_file(tmp_path: Path) -> None:

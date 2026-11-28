@@ -101,16 +101,25 @@ def parse(text: str, directory: Path) -> list[Saved]:
 
 
 def write(path: Path, rows: Iterable[Saved]) -> None:
-    """Write the file atomically; blocking."""
+    """Write the file atomically, on disk before it replaces the one
+    before; blocking."""
     text = dumps(rows)
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     written = Path(temporary)
     try:
-        with os.fdopen(
-            descriptor, "w", encoding="utf-8", errors="surrogateescape"
-        ) as file:
+        try:
+            file = os.fdopen(
+                descriptor, "w", encoding="utf-8", errors="surrogateescape"
+            )
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with file:
             file.write(text)
+            file.flush()
+            # Or after a crash the name may be the new file's, empty.
+            os.fsync(file.fileno())
         written.replace(path)
     except BaseException:
         written.unlink()
