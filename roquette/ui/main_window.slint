@@ -250,9 +250,11 @@ export component MainWindow inherits Window {
             }
 
             // Only the module shown exists; the other one is created when
-            // it's selected.
+            // it's selected. What's wider than the space it has (the track
+            // table's header) doesn't cover the panes beside it.
             Rectangle {
                 horizontal-stretch: 1;
+                clip: true;
 
                 if root.module == 0: Rectangle {
                     tracks := TrackTable {
