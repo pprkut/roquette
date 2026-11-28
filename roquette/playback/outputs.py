@@ -4,7 +4,7 @@
 """The audio outputs GStreamer knows of, as sink descriptions.
 
 An output is chosen by its description, which `Engine` and `--audio-sink`
-(and the settings, M4) take: the sink element and the properties that
+(and the setting roquette.audio.output) take: the sink element and the properties that
 pick the device, e.g. "pulsesink device=alsa_output.…" or "pipewiresink
 target-object=alsa_output.…" (the node's name). Listing them
 asks GStreamer's device providers, which connect to the sound server:

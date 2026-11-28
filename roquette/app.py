@@ -98,14 +98,26 @@ def make_engine(settings: Settings) -> "Engine":
 
 
 def list_outputs() -> int:
+    """Print the outputs, each as the setting and the option that pick it."""
     from roquette.playback.outputs import list_outputs
 
     outputs = list_outputs()
     if not outputs:
         print("No audio outputs found.")
+        return 0
     for output in outputs:
         default = " (default)" if output.default else ""
-        print(f"{output.name}{default}\n    --audio-sink {shlex.quote(output.sink)}")
+        # A YAML string in single quotes, inside which they're doubled.
+        setting = "'" + output.sink.replace("'", "''") + "'"
+        print(
+            f"{output.name}{default}\n"
+            f"    output: {setting}\n"
+            f"    --audio-sink {shlex.quote(output.sink)}"
+        )
+    print(
+        "\nAn output: line goes in the audio: part of the beets config's"
+        " roquette: section."
+    )
     return 0
 
 

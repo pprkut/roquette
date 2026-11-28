@@ -3,6 +3,7 @@
 
 from pathlib import Path
 
+import confuse
 import pytest
 
 from roquette import __version__, app
@@ -148,15 +149,31 @@ def test_list_outputs(
     found = [
         outputs.Output("Speakers", "pulsesink device=speakers", True),
         outputs.Output("USB DAC", 'pulsesink device="usb dac"'),
+        outputs.Output("Kim's", "alsasink device='kim'"),
     ]
     monkeypatch.setattr(outputs, "list_outputs", lambda: found)
     assert main(["--list-outputs"]) == 0
-    assert capsys.readouterr().out == (
+    printed = capsys.readouterr().out
+    assert printed == (
         "Speakers (default)\n"
+        "    output: 'pulsesink device=speakers'\n"
         "    --audio-sink 'pulsesink device=speakers'\n"
         "USB DAC\n"
+        "    output: 'pulsesink device=\"usb dac\"'\n"
         "    --audio-sink 'pulsesink device=\"usb dac\"'\n"
+        "Kim's\n"
+        "    output: 'alsasink device=''kim'''\n"
+        "    --audio-sink 'alsasink device='\"'\"'kim'\"'\"''\n"
+        "\n"
+        "An output: line goes in the audio: part of the beets config's"
+        " roquette: section.\n"
     )
+    # Each output: line is the setting, as YAML reads it.
+    settings = [line for line in printed.splitlines() if "output: '" in line]
+    for line, output in zip(settings, found, strict=True):
+        root = confuse.RootView([])
+        root.set(confuse.yaml_util.load_yaml_string(line.strip(), "test"))
+        assert root["output"].get() == output.sink
     monkeypatch.setattr(outputs, "list_outputs", lambda: [])
     assert main(["--list-outputs"]) == 0
     assert capsys.readouterr().out == "No audio outputs found.\n"
