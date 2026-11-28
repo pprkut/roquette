@@ -727,12 +727,22 @@ class Engine:
                 self._report(self._current)
         elif kind == Gst.MessageType.EOS:
             if self._target is not State.STOPPED:
-                self._switch(self._tail())
+                self._ended()
         elif kind == Gst.MessageType.ERROR:
             self._error(message)
         elif kind == Gst.MessageType.WARNING:
             warning, debug = message.parse_warning()
             log.warning("%s (%s)", warning.message, debug)
+
+    def _ended(self) -> None:
+        """The end of the last stream: what follows it plays."""
+        # A file queued after the audible one that failed as it was opened
+        # may post its error after this end: that error comes first, or the
+        # start of what follows would drop it unread.
+        while (error := self._bus.pop_filtered(Gst.MessageType.ERROR)) is not None:
+            self._error(error)
+        if self._target is not State.STOPPED:
+            self._switch(self._tail())
 
     def _stream_audible(self, message: Any) -> None:
         ok, group = message.parse_group_id()
