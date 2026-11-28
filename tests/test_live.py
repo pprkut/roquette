@@ -623,6 +623,34 @@ def test_next_and_previous_while_play_looks_up() -> None:
     run(scenario)
 
 
+def test_play_pause_while_play_looks_up() -> None:
+    """It pauses or resumes the start on its way, not what plays."""
+
+    async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
+        live.append([item(n) for n in range(1, 8)])
+        # Nothing plays: the entry asked for starts, paused.
+        live.play(live.playlist[3])
+        live.play_pause()
+        await live.settle()
+        assert player.played[-1][0].entry is live.playlist[3]  # type: ignore[attr-defined]
+        assert player.played[-1][1] and player.calls == []
+        player.resume()
+        # Something plays: it plays on, the next one starts paused, or
+        # pressed twice, playing.
+        live.play(live.playlist[0])
+        live.play_pause()
+        await live.settle()
+        assert player.played[-1][1] and "pause" not in player.calls
+        live.play(live.playlist[6])
+        live.play_pause()
+        live.play_pause()
+        await live.settle()
+        assert player.played[-1][0].entry is live.playlist[6]  # type: ignore[attr-defined]
+        assert not player.played[-1][1] and "pause" not in player.calls
+
+    run(scenario)
+
+
 def test_restore() -> None:
     async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
         from roquette.queue.playlist import Entry

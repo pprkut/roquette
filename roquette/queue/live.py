@@ -302,14 +302,17 @@ class LivePlaylist:
         self._pending = (entry, paused)
 
         async def look_up() -> None:
+            starts_paused = paused
             try:
                 found = await self._fetch([item.id])
             finally:
-                if request == self._requests:
+                if request == self._requests and self._pending is not None:
+                    # Play/Pause may have changed it meanwhile.
+                    starts_paused = self._pending[1]
                     self._pending = None
             # After a failure nothing plays; Play asks again.
             if found and request == self._requests:
-                self._start(entry, paused, position)
+                self._start(entry, starts_paused, position)
 
         self._spawn(look_up())
 
@@ -341,6 +344,11 @@ class LivePlaylist:
     def play_pause(self) -> None:
         player = self.player
         if player is None:
+            return
+        if self._pending is not None:
+            # A play's look-up is on its way: it starts paused, or not.
+            entry, paused = self._pending
+            self._pending = (entry, not paused)
             return
         # The state asked for: a start on its way is paused or resumed too.
         if player.target is State.PLAYING:
