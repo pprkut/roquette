@@ -522,6 +522,38 @@ def test_a_failed_look_up_for_play() -> None:
     run(scenario)
 
 
+def test_the_next_file_not_known_in_time() -> None:
+    """If the library fails again, it's current; else playback goes on
+    with it once it's known, after a gap."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.append([item(1)])
+        first = await started(live, player)
+        library.fail = True
+        live.append([item(2)])
+        await live.settle()
+        assert live.next_source(first) is None
+        player.finish()
+        await live.settle()
+        assert playing(player) is first and live.current is live.playlist[1]
+        library.fail = False
+        second = await started(live, player)
+        assert second.entry is live.playlist[1]
+        library.fail = True
+        live.append([item(3)])
+        await live.settle()
+        assert live.next_source(second) is None
+        library.fail = False
+        player.finish()
+        await live.settle()
+        third = playing(player)
+        assert third.entry is live.playlist[2] and live.current is third.entry
+
+    run(scenario)
+
+
 def test_the_latest_play_wins() -> None:
     async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
         live.append([item(1), item(2)])

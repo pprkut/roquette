@@ -391,10 +391,20 @@ class LivePlaylist:
         """The engine stopped at the end of what it had."""
         current = self.current
         self._source = None
+        following = self._following(current) if current is not None else None
         if self.playlist.stop_after:
             self.playlist.stop_after = False
-            following = self._following(current) if current is not None else None
             self.playlist.current = following if following in self.playlist else None
+        elif (
+            following is not None
+            and self.playlist.version(following).id not in self._playables
+        ):
+            # Its file wasn't known in time (the look-up failed or hadn't
+            # finished): it plays once it is, after a gap.
+            self.playlist.current = following
+            self._changed()
+            self.play(following)
+            return
         else:
             self.playlist.current = None
         self._changed()
