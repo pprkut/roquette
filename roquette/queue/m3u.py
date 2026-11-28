@@ -76,14 +76,15 @@ def parse(text: str, directory: Path) -> list[Saved]:
     rows = []
     words: list[str] = []
     for line in text.splitlines():
-        line = line.strip()
-        if not line:
+        stripped = line.strip()
+        if not stripped:
             continue
-        if line.startswith(TAG):
-            words = line[len(TAG) :].split()
+        if stripped.startswith(TAG):
+            words = stripped[len(TAG) :].split()
             continue
-        if line.startswith("#"):
+        if stripped.startswith("#"):
             continue
+        # As it is: a file's name may start or end with a space.
         path = Path(line)
         if not path.is_absolute():
             path = directory / path

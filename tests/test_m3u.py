@@ -26,6 +26,8 @@ def test_round_trip(tmp_path: Path) -> None:
         Saved(b"/m/a.flac", 1),
         Saved(b"/m/b \xff.flac", 2, pinned=True, current=True),
         Saved(b"/m/c.flac"),
+        # A space at the end of a file's name is the name's.
+        Saved(b"/m/Intro ", 3),
     ]
     path = tmp_path / "state" / "playlist.m3u8"
     m3u.write(path, rows)
@@ -33,7 +35,7 @@ def test_round_trip(tmp_path: Path) -> None:
     text = path.read_bytes()
     assert text.startswith(b"#EXTM3U\n#ROQUETTE:item=1\n/m/a.flac\n")
     assert b"#ROQUETTE:item=2 pinned current\n/m/b \xff.flac\n" in text
-    assert text.endswith(b"/m/b \xff.flac\n/m/c.flac\n")
+    assert text.endswith(b"/m/c.flac\n#ROQUETTE:item=3\n/m/Intro \n")
     # Nothing left behind.
     assert [p.name for p in path.parent.iterdir()] == ["playlist.m3u8"]
 
@@ -41,7 +43,7 @@ def test_round_trip(tmp_path: Path) -> None:
 def test_other_players_files(tmp_path: Path) -> None:
     text = (
         "#EXTM3U\r\n#EXTINF:123,Artist - Title\r\n/m/a.flac\r\n\r\n"
-        "relative/b.flac\n#ROQUETTE:item=x unknown\n/m/c.flac\n"
+        "relative/b.flac\n  \t\n#ROQUETTE:item=x unknown\n/m/c.flac\n"
     )
     assert m3u.parse(text, tmp_path) == [
         Saved(b"/m/a.flac"),
