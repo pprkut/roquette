@@ -818,7 +818,7 @@ class Engine:
         if self._target is State.STOPPED:
             return
         entry = self._error_entry(message.src)
-        problem = _problem(error)
+        problem = _problem(error, message.src)
         if entry is None:
             self.stop()
             self._fail(PlaybackError(None, problem, error.message))
@@ -1179,7 +1179,8 @@ def configure_sink(
     return True
 
 
-def _problem(error: Any) -> Problem:
+def _problem(error: Any, element: Any) -> Problem:
+    """What the error from `element` says about the file."""
     resource, stream = Gst.ResourceError, Gst.StreamError
     if error.matches(resource.quark(), resource.NOT_FOUND):
         return Problem.MISSING
@@ -1197,6 +1198,13 @@ def _problem(error: Any) -> Problem:
     ):
         if error.matches(stream.quark(), code):
             return Problem.UNSUPPORTED
+    if error.matches(stream.quark(), stream.FAILED) and (
+        _factory_name(element) == "parsebin"
+    ):
+        # parsebin made no stream of the file. The parser's error that says
+        # why comes first, unless parsebin drops it: it drops the errors of
+        # the elements it's still trying, which ones depends on timing.
+        return Problem.UNSUPPORTED
     return Problem.OTHER
 
 

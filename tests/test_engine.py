@@ -257,13 +257,18 @@ def test_problems() -> None:
     def error(domain: Any, code: Any) -> Any:
         return GLib.Error.new_literal(domain.quark(), "", int(code))
 
-    problem = engine_module._problem
+    def problem(error: Any, factory: str = "filesrc") -> Problem:
+        return engine_module._problem(error, Gst.ElementFactory.make(factory))
+
     resource, stream = Gst.ResourceError, Gst.StreamError
     assert problem(error(resource, resource.NOT_FOUND)) is Problem.MISSING
     assert problem(error(resource, resource.OPEN_READ)) is Problem.UNREADABLE
     assert problem(error(stream, stream.DECODE)) is Problem.DECODE
     assert problem(error(stream, stream.CODEC_NOT_FOUND)) is Problem.UNSUPPORTED
     assert problem(error(Gst.CoreError, Gst.CoreError.FAILED)) is Problem.OTHER
+    # parsebin made no stream of the file (the parser's error may be lost).
+    assert problem(error(stream, stream.FAILED), "parsebin") is Problem.UNSUPPORTED
+    assert problem(error(stream, stream.FAILED), "queue") is Problem.OTHER
 
 
 # The next source changes
