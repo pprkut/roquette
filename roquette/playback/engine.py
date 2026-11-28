@@ -741,7 +741,19 @@ class Engine:
         # start of what follows would drop it unread.
         while (error := self._bus.pop_filtered(Gst.MessageType.ERROR)) is not None:
             self._error(error)
-        if self._target is not State.STOPPED:
+        if self._target is State.STOPPED:
+            return
+        # One queued too late (a short file read to its end before the
+        # pipeline had started, see `_settled`) never started: it plays.
+        with self._lock:
+            waiting = [
+                e
+                for e in self._entries
+                if e is not self._current and not (e.started or e.failed or e.stale)
+            ]
+        if waiting:
+            self._start(waiting[0].source)
+        else:
             self._switch(self._tail())
 
     def _stream_audible(self, message: Any) -> None:
