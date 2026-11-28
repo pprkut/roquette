@@ -89,6 +89,30 @@ short file; with no Python callbacks at all too, so it's GStreamer's.
 Without load, 160 starts in a row never did. GStreamer 1.28 hasn't been
 tried under load.
 
+### A track change that never finishes
+
+Found after M3, with **GStreamer 1.28.9**; not reported upstream yet.
+playbin3 can deadlock in a gapless track change when the next file is
+opened while the one before is still being shut down: a thread of
+GStreamer's pool changes an element's state (holding its state lock)
+and, stopping typefind's task (`gst_pad_pause_task`), waits for
+typefind's stream lock; typefind's streaming thread holds that lock and,
+in its `have-type` signal, waits in `gst_element_sync_state_with_parent`
+for the state lock. No Python runs on either thread, and nothing is
+posted: playback just stops. A sink that doesn't sync to the clock
+(the tests') makes it likely, within a few to a few dozen track changes
+of 0.9 s files, without load; in real time, 40 changes never did. A
+related hang under load: `stop()` at the end (NULL) waits for a pad's
+stream lock while a decodebin3 probe on the multiqueue's output holds it
+and waits for a lock of libgstplayback's. (Without debug symbols the
+functions in libgstplayback aren't named.)
+
+`scripts/gst-gapless-deadlock.py` reproduces the first without roquette
+(plain playbin3, `about-to-finish`, a fakesink): run it again with a
+newer GStreamer, and with it in hand report it upstream. Until then the
+engine's tests that hit it end the test run after their timeout,
+printing every thread's stack (`tests/audio.py`), rather than hang.
+
 ### Memory per track
 
 A bare playbin3 (no roquette, no Python callbacks) grows by about
