@@ -133,6 +133,23 @@ ReplayGain source and mechanism, and the engine's threading model.
 - **The lock** shared with the streaming threads is never held while the
   pipeline changes state: going to READY waits for the streaming threads,
   which may be waiting for the lock.
+- **No GIL while playbin3 may wait** (found after M3): `element-setup`,
+  which sets the sink's sizes (0004), is Python on the streaming threads
+  too, once per element playbin3 adds, and decodebin3 and playsink emit
+  it with their locks held. PyGObject's `set_property` holds the GIL
+  while GStreamer runs, so setting playbin3's `uri` or `volume` could
+  wait for such a lock while that thread waited for the GIL: a deadlock,
+  most often under load. They're set with `gst_util_set_object_arg`
+  instead, a function from the introspection data, which PyGObject calls
+  without the GIL (as it does `set_state`). The GIL used to keep orders
+  the engine relied on, which it now doesn't count on: the error of a
+  file queued after the audible one may come after the audible one's
+  end (errors waiting on the bus are handled before what follows
+  starts); parsebin may drop the parser's error that says why a file
+  isn't audio (parsebin's own general error then counts as
+  unsupported); and a short first file may end before the next one,
+  left by `about-to-finish` until the pipeline started, was taken (it
+  starts after the end).
 
 ### Wake-ups and the position display
 

@@ -492,7 +492,7 @@ class Engine:
 
     @volume.setter
     def volume(self, value: float) -> None:
-        self._playbin.set_property("volume", min(max(value, 0.0), MAX_VOLUME))
+        set_unblocked(self._playbin, "volume", repr(min(max(value, 0.0), MAX_VOLUME)))
 
     def set_sink(self, sink: Any) -> None:
         """Play through another sink: an element, a description (see
@@ -569,7 +569,7 @@ class Engine:
             uri = self._enqueue(source, restart)
         self._target = State.PAUSED if paused else State.PLAYING
         self._seek_to = position if position > 0 else None
-        self._playbin.set_property("uri", uri)
+        set_unblocked(self._playbin, "uri", uri)
         # A seek needs the pipeline paused first.
         prerolled = paused or self._seek_to is not None
         self._playbin.set_state(Gst.State.PAUSED if prerolled else Gst.State.PLAYING)
@@ -628,7 +628,7 @@ class Engine:
                 return True
             uri = self._enqueue(source)
             self._exhausted = False
-        self._playbin.set_property("uri", uri)
+        set_unblocked(self._playbin, "uri", uri)
         return True
 
     def _switch(self, after: Source | None) -> None:
@@ -1030,7 +1030,7 @@ class Engine:
                 self._exhausted = True
                 return
             uri = self._enqueue(candidate)
-        playbin.set_property("uri", uri)
+        set_unblocked(playbin, "uri", uri)
 
     def _element_setup(self, playbin: Any, element: Any) -> None:
         configure_sink(
@@ -1182,6 +1182,19 @@ def sizes_set(sink: Any) -> frozenset[str]:
         return frozenset()
     found = re.findall(r"(?<![\w-])(buffer|latency)[-_]time\s*=", sink)
     return frozenset(f"{name}-time" for name in found)
+
+
+def set_unblocked(element: Any, name: str, value: str) -> None:
+    """Set a property of the playing pipeline without holding the GIL.
+
+    PyGObject's `set_property` holds it while GStreamer runs, and setting
+    playbin3's `uri` or `volume` may wait for a lock that a streaming
+    thread holds while it waits for the GIL: decodebin3 and playsink emit
+    `element-setup`, a Python callback, with their locks held. A function
+    from the introspection data (`gst_util_set_object_arg`, which takes
+    the value as a string) lets go of the GIL while it runs.
+    """
+    Gst.util_set_object_arg(element, name, value)
 
 
 def configure_sink(
