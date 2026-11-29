@@ -146,7 +146,8 @@ def write(path: Path, state: UiState) -> None:
 
 class StateFile(LaterFile[UiState, UiState]):
     """The UI state's file: written a little after it changed, unless
-    it's what was read or written last."""
+    it's what was handed on last; as it closes, unless it's what was read
+    or written last (a write that failed is tried again)."""
 
     def __init__(
         self,
@@ -160,13 +161,20 @@ class StateFile(LaterFile[UiState, UiState]):
         super().__init__(
             path,
             inbox,
-            write,
+            self._write_state,
             lambda state: state,
             what="the UI state",
             thread=thread,
             delay=delay,
         )
+        # The last handed on to be written, and the last on disk.
         self._last = saved
+        self._written = saved
+
+    def _write_state(self, path: Path, state: UiState) -> None:
+        # On the state thread; raises if it isn't written.
+        write(path, state)
+        self._written = state
 
     def changed(self, value: UiState) -> None:
         if value == self._last:
@@ -175,6 +183,14 @@ class StateFile(LaterFile[UiState, UiState]):
         super().changed(value)
 
     def close(self, value: UiState | None = None) -> None:
-        if value == self._last:
-            value = None
+        if value is not None and not self._closed:
+            if self._pending is not None:
+                # What's on disk once the write on its way finished.
+                self._pending.result()
+                self._pending = None
+            if value == self._written:
+                # The last state is on disk: what changed in between is
+                # no longer.
+                value = None
+                self._dirty = False
         super().close(value)

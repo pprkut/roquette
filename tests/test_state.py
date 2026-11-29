@@ -131,3 +131,26 @@ def test_pane_limits_are_the_splitters() -> None:
     assert len(found) == 4
     for pane, low, high in found:
         assert state._LIMITS[names[pane]] == (float(low), float(high))
+
+
+def test_a_failed_write_is_tried_again_as_it_closes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "state.json"
+    saved, changed = UiState(), UiState(volume=0.25)
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        file = StateFile(path, inbox, saved, delay=0.0)
+        # A directory where the file goes: it can't be written.
+        path.mkdir()
+        file.changed(changed)
+        async with asyncio.timeout(5):
+            while "couldn't save the UI state" not in caplog.text:
+                await asyncio.sleep(0.01)
+        path.rmdir()
+        file.close(changed)
+        inbox.close()
+
+    asyncio.run(main())
+    assert state.read(path) == changed
