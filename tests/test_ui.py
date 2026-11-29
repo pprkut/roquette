@@ -373,3 +373,16 @@ def test_a_failed_sort_keeps_the_header() -> None:
         inbox.close()
 
     asyncio.run(main())
+
+
+def test_the_modules_are_known_everywhere() -> None:
+    """The registry's modules are the ones the UI state keeps and the
+    command line takes."""
+    from roquette.__main__ import parse_args
+    from roquette.ui.modules import MODULES
+
+    ids = tuple(entry.id for entry in MODULES)
+    assert ids == state.MODULES
+    for module in ids:
+        args = parse_args(["--module", module, "--autoscroll", module])
+        assert args.module == args.autoscroll == module
