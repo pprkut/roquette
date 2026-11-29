@@ -437,4 +437,8 @@ def test_rows_on_screen_that_cant_be_converted_go_to_the_reader(
     reader = screen.ScreenReader(read_config(None))
     assert reader.track_text([library.items["Xtal"]]) is None
     assert reader.busy == 1
+    # Not tried again for a while: those go to the reader, too.
+    monkeypatch.undo()
+    assert reader.track_text([library.items["Xtal"]]) is None
+    assert reader.busy == 2
     reader.close()

@@ -83,6 +83,25 @@ def test_the_latest_replace_wins() -> None:
     asyncio.run(main())
 
 
+def test_closed_while_looking_up() -> None:
+    """A look-up still running is cancelled: nothing is added."""
+
+    async def main() -> None:
+        library = SlowLibrary()
+        live = LivePlaylist(library)
+        actions = PlaylistActions(lambda: library, lambda: live)
+        actions.append([1])
+        await asyncio.sleep(0.01)
+        assert actions.busy
+        actions.close()
+        await asyncio.sleep(0.01)
+        assert not actions.busy
+        assert len(live.playlist) == 0
+        live.close()
+
+    asyncio.run(main())
+
+
 def test_nothing_without_a_library() -> None:
     async def main() -> None:
         actions = PlaylistActions(lambda: None, lambda: None)

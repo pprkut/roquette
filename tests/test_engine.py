@@ -873,6 +873,12 @@ def test_output_delay(tracks: list[Audio]) -> None:
 
     engine = Engine(Gst.ElementFactory.make("fakesink"))
     assert engine.output_delay() == 0.0
+    assert engine.sink_name() == "fakesink"
+    engine.close()
+    # In a bin, the sink in it.
+    engine = Engine("queue ! fakesink sync=true")
+    assert engine.sink_name() == "fakesink"
+    assert engine.output_delay() == 0.0
     engine.close()
     if Gst.ElementFactory.find("alsasink") is None:
         pytest.skip("no alsasink")

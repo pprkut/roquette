@@ -315,9 +315,12 @@ def test_rows_are_read_right_away() -> None:
         # Its block, read at once; 4 isn't in the library.
         assert now.asked == [[1, 2, 3, 4]]
         assert tracks.row(3) == EMPTY_ROW
+        # Read at once on its own, not in the library either.
+        assert tracks.text.get(5) is None
+        assert now.asked[-1] == [5]
         await asyncio.sleep(0.01)
         assert reader.asked == []
-        assert tracks.text.reads_now == 1
+        assert tracks.text.reads_now == 2
         tracks.close()
 
     run(main)
