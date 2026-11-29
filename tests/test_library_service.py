@@ -421,3 +421,20 @@ def test_rows_on_screen_are_read_in_one_transaction(
     assert texts is not None
     assert [texts[i].title for i in ids] == ["Come Together", "Xtal"]
     reader.close()
+
+
+def test_rows_on_screen_that_cant_be_converted_go_to_the_reader(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read runs inside a view's model: an error of the conversion
+    isn't raised there, the reader reads the rows and reports it."""
+    from roquette.library import screen
+
+    def broken(connection: sqlite3.Connection, ids: Sequence[int]) -> None:
+        raise ValueError("can't convert")
+
+    monkeypatch.setattr(screen, "read_track_text", broken)
+    reader = screen.ScreenReader(read_config(None))
+    assert reader.track_text([library.items["Xtal"]]) is None
+    assert reader.busy == 1
+    reader.close()

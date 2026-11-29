@@ -92,8 +92,10 @@ class ScreenReader:
                 finally:
                     # Read only: nothing to keep.
                     connection.rollback()
-        except sqlite3.Error as error:
-            # Locked or busy, mostly; anything else the reader reports.
+        except Exception as error:
+            # Locked or busy, mostly; anything else (an error of SQLite's,
+            # or a value beets can't convert) the reader reports. Not
+            # raised here: this runs inside a view's model, for Slint.
             self.busy += 1
             self._retry_at = time.monotonic() + BACK_OFF
             log.debug("the rows' text from the reader: %s", error)
