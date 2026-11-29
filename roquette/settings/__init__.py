@@ -91,11 +91,8 @@ def read_settings(section: confuse.ConfigView) -> Settings:
         )
     except confuse.ConfigError as error:
         raise SettingsError(str(error)) from error
-    if settings.audio.latency > settings.audio.buffer:
-        raise SettingsError(
-            f"{audio['latency'].name} ({settings.audio.latency:g} ms) can't be"
-            f" larger than {audio['buffer'].name} ({settings.audio.buffer:g} ms)"
-        )
+    # That the latency isn't larger than the buffer is checked with the
+    # command line's values (`roquette.app.with_arguments`).
     return settings
 
 

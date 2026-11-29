@@ -104,11 +104,6 @@ def test_no_output(output: str) -> None:
             r"roquette.audio.buffer: must be above 0 \(milliseconds\), not 0",
         ),
         ("audio: {latency: -10}", "roquette.audio.latency: must be above 0"),
-        (
-            "audio: {buffer: 50}",
-            r"roquette.audio.latency \(100 ms\) can't be larger than"
-            r" roquette.audio.buffer \(50 ms\)",
-        ),
         ("ui: left", "roquette.ui"),
     ],
 )

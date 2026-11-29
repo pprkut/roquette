@@ -50,6 +50,11 @@ def with_arguments(settings: Settings, args: argparse.Namespace) -> Settings:
         latency=given(args.audio_latency, audio.latency),
     )
     if audio.latency > audio.buffer:
+        if args.audio_buffer is None and args.audio_latency is None:
+            raise SettingsError(
+                f"in the beets config, roquette.audio.latency ({audio.latency:g} ms)"
+                f" can't be larger than roquette.audio.buffer ({audio.buffer:g} ms)"
+            )
         raise SettingsError(
             f"the audio latency ({audio.latency:g} ms) can't be larger than"
             f" its buffer ({audio.buffer:g} ms)"

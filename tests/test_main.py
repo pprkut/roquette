@@ -116,6 +116,12 @@ def test_settings_for_a_run(beets_dir: Path) -> None:
     # The latency checked against the buffer, wherever each comes from.
     with pytest.raises(SettingsError, match=r"latency \(400 ms\) .* buffer \(300"):
         app.read_settings(parse_args(["--audio-latency", "400"]))
+    # A config whose latency is too large, rescued for one run.
+    (beets_dir / "config.yaml").write_text(
+        "roquette:\n  audio: {buffer: 50}\n", encoding="utf-8"
+    )
+    _, settings = app.read_settings(parse_args(["--audio-buffer", "400"]))
+    assert settings.audio == AudioSettings(None, 400.0, 100.0)
 
 
 def test_settings_checked_first(
