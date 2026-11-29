@@ -305,12 +305,12 @@ export component TransportBar inherits Rectangle {
                     shuffle-menu.show(position);
                 }
 
-                // Shuffling releases: a record at the corner.
+                // Shuffling releases: a record below the crossing.
                 if Transport.shuffle == "releases": Icon {
-                    x: parent.width - self.width - 2px;
-                    y: parent.height - self.height - 2px;
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.height;
                     shape: Icons.disc;
-                    size: 12px;
+                    size: 10px;
                     color: Palette.accent-background;
                 }
 
