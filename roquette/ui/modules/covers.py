@@ -172,11 +172,13 @@ class CoversModule(Module):
         self.collection = collection
         ids = collection.index.releases.ids
         if self.grid is None:
+            library = self.services.library
             self.grid = CoverGrid(
                 ids,
-                self.services.library.release_text,
+                library.release_text,
                 self._cells_loaded,
                 self.ui.scale,
+                library.release_text_now,
             )
             return
         grid = self.grid

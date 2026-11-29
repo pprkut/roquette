@@ -55,11 +55,13 @@ class TracksModule(Module):
         self.collection = collection
         ids = collection.index.tracks.ids
         if self.tracks is None:
+            library = self.services.library
             self.tracks = TrackList(
                 ids,
-                self.services.library.track_text,
+                library.track_text,
                 self.model.rows_loaded,
                 self.ui.scale,
+                library.track_text_now,
             )
         tracks = self.tracks
         tracks.text.refresh()
@@ -82,8 +84,13 @@ class TracksModule(Module):
             self.tracks.close()
 
     def measurements(self) -> str:
-        texts = self.tracks.text.reads if self.tracks is not None else 0
-        return f"track rows read: {self.model.reads}, text reads: {texts}"
+        text = self.tracks.text if self.tracks is not None else None
+        reads = text.reads if text is not None else 0
+        now = text.reads_now if text is not None else 0
+        return (
+            f"track rows read: {self.model.reads}, text reads: {now} right away,"
+            f" {reads} through the reader"
+        )
 
     def _spawn(self, coroutine: Coroutine[Any, Any, Any]) -> None:
         task = asyncio.get_running_loop().create_task(coroutine)

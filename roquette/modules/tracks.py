@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from roquette.library.index import TrackText
-from roquette.modules.rows import Ahead, Load, RowText
+from roquette.modules.rows import Ahead, Load, ReadNow, RowText
 
 
 class TrackRowText(NamedTuple):
@@ -70,10 +70,13 @@ class TrackList:
         load: Load[TrackText],
         rows_loaded: Callable[[list[int]], None],
         scale: int = 1,
+        read_now: ReadNow[TrackText] | None = None,
     ) -> None:
         self._ids = ids
         self._scale = scale
-        self.text: RowText[TrackText] = RowText(load, self._text_loaded)
+        self.text: RowText[TrackText] = RowText(
+            load, self._text_loaded, read_now=read_now
+        )
         self._ahead = Ahead(self.text)
         self._rows_loaded = rows_loaded
         # Rows shown without their text, by id.
@@ -93,8 +96,9 @@ class TrackList:
         library changed), then `rows_loaded` is called with the rows to
         show again."""
         item_id = self.id(row)
-        text = self.text.get(item_id)
+        # The block around it first: with `read_now` it's read right away.
         self._ahead.shown(row, len(self), self.id)
+        text = self.text.get(item_id)
         if text is None or self.text.is_stale(item_id):
             self._waiting.setdefault(item_id, set()).add(row)
         return EMPTY_ROW if text is None else row_text(text)

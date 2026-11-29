@@ -21,6 +21,12 @@ instead of 60 fps on the desktop) and showed the rows coming into view
 empty. `Ahead` reads the text in blocks of rows instead: the block of a
 row shown and the blocks on either side, so that the rows have their
 text before they come into view.
+
+With `read_now` (M5), the text is read right away, on the event loop's
+thread, without waiting (`roquette.library.screen`): a row has its text
+when it's first shown, and no round trip costs frames. When that read
+can't be made (another program holds a lock), the text comes from the
+reader as above.
 """
 
 import asyncio
@@ -28,6 +34,8 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable
 
 type Load[T] = Callable[[list[int]], Awaitable[dict[int, T]]]
+# Reads the text without waiting; None when it can't now.
+type ReadNow[T] = Callable[[list[int]], dict[int, T] | None]
 
 
 class RowText[T]:
@@ -36,9 +44,11 @@ class RowText[T]:
         load: Load[T],
         loaded: Callable[[list[int]], None],
         limit: int = 2048,
+        read_now: ReadNow[T] | None = None,
     ) -> None:
         self._load = load
         self._loaded = loaded
+        self._read_now = read_now
         self._limit = limit
         self._text: OrderedDict[int, T] = OrderedDict()
         self._wanted: set[int] = set()
@@ -50,8 +60,10 @@ class RowText[T]:
         self._tasks: set[asyncio.Task[None]] = set()
         # Text read before a `clear()` is dropped when it arrives.
         self._generation = 0
-        # How many reads, for the measurements.
+        # How many reads through the reader and right away, for the
+        # measurements.
         self.reads = 0
+        self.reads_now = 0
 
     def __len__(self) -> int:
         return len(self._text)
@@ -67,6 +79,12 @@ class RowText[T]:
         elif item_id in self._loading or item_id in self._missing:
             return None
         self._wanted.add(item_id)
+        if self._now():
+            fresh = self._text.get(item_id)
+            if fresh is not None:
+                return fresh
+            if item_id in self._missing:
+                return None
         if self._flush is None:
             self._flush = asyncio.get_running_loop().call_soon(self._read)
         return text
@@ -89,7 +107,7 @@ class RowText[T]:
                     continue
             if item_id not in self._loading and item_id not in self._missing:
                 wanted.add(item_id)
-        if wanted and self._flush is None:
+        if wanted and not self._now() and self._flush is None:
             self._flush = asyncio.get_running_loop().call_soon(self._read)
 
     def clear(self) -> None:
@@ -118,6 +136,19 @@ class RowText[T]:
         for task in self._tasks:
             task.cancel()
 
+    def _now(self) -> bool:
+        """Read what's wanted right away; whether that worked."""
+        if self._read_now is None or not self._wanted:
+            return False
+        ids = sorted(self._wanted)
+        found = self._read_now(ids)
+        if found is None:
+            return False
+        self.reads_now += 1
+        self._wanted.clear()
+        self._found(ids, found)
+        return True
+
     def _read(self) -> None:
         self._flush = None
         if not self._wanted:
@@ -140,6 +171,9 @@ class RowText[T]:
                 self._loading.difference_update(ids)
         if generation != self._generation:
             return
+        self._found(ids, found)
+
+    def _found(self, ids: list[int], found: dict[int, T]) -> None:
         self._store(found.items())
         for item_id in ids:
             if item_id not in found:
@@ -147,7 +181,12 @@ class RowText[T]:
                 # Deleted meanwhile: its text from before is no use.
                 self._text.pop(item_id, None)
                 self._stale.discard(item_id)
-        self._loaded([i for i in ids if i in found])
+        arrived = [i for i in ids if i in found]
+        if self._read_now is None:
+            self._loaded(arrived)
+        elif arrived:
+            # Read while a view asks for its rows: it hears of them after.
+            asyncio.get_running_loop().call_soon(self._loaded, arrived)
 
     def _store(self, found: Iterable[tuple[int, T]]) -> None:
         for item_id, text in found:

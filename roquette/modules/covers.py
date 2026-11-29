@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from roquette.library.index import ReleaseText
-from roquette.modules.rows import Ahead, Load, RowText
+from roquette.modules.rows import Ahead, Load, ReadNow, RowText
 
 
 class CoverText(NamedTuple):
@@ -35,10 +35,13 @@ class CoverGrid:
         load: Load[ReleaseText],
         cells_loaded: Callable[[list[int]], None],
         scale: int = 1,
+        read_now: ReadNow[ReleaseText] | None = None,
     ) -> None:
         self._ids = ids
         self._scale = scale
-        self.text: RowText[ReleaseText] = RowText(load, self._text_loaded)
+        self.text: RowText[ReleaseText] = RowText(
+            load, self._text_loaded, read_now=read_now
+        )
         self._ahead = Ahead(self.text)
         self._cells_loaded = cells_loaded
         self._waiting: dict[int, set[int]] = {}
@@ -60,8 +63,9 @@ class CoverGrid:
         the library changed), then `cells_loaded` is called with the
         cells to show again."""
         release_id = self.id(index)
-        text = self.text.get(release_id)
+        # The block around it first: with `read_now` it's read right away.
         self._ahead.shown(index, len(self), self.id)
+        text = self.text.get(release_id)
         if text is None or self.text.is_stale(release_id):
             self._waiting.setdefault(release_id, set()).add(index)
         return text

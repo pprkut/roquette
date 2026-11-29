@@ -279,3 +279,77 @@ def test_refresh_shows_the_old_text_until_the_new_arrives() -> None:
         assert tracks.row(2) == EMPTY_ROW
 
     run(main)
+
+
+class ReadNow:
+    """The library's `track_text_now`: None while `locked`."""
+
+    def __init__(self) -> None:
+        self.asked: list[list[int]] = []
+        self.locked = False
+
+    def __call__(self, ids: list[int]) -> dict[int, TrackText] | None:
+        if self.locked:
+            return None
+        self.asked.append(ids)
+        return {i: TRACKS[i] for i in ids if i in TRACKS}
+
+
+def test_rows_are_read_right_away() -> None:
+    """With `read_now`, a row has its text when it's first shown; the
+    reader isn't asked."""
+
+    async def main() -> None:
+        reader, now = Reader(), ReadNow()
+        loaded: list[list[int]] = []
+        tracks = TrackList(array("q", [1, 2, 3, 4]), reader, loaded.append, 1, now)
+        assert tracks.row(0).title == "Speak to Me"
+        assert tracks.row(2).title == "avril 14th"
+        # Its block, read at once; 4 isn't in the library.
+        assert now.asked == [[1, 2, 3, 4]]
+        assert tracks.row(3) == EMPTY_ROW
+        await asyncio.sleep(0.01)
+        assert reader.asked == []
+        assert tracks.text.reads_now == 1
+        tracks.close()
+
+    run(main)
+
+
+def test_rows_from_the_reader_while_locked() -> None:
+    async def main() -> None:
+        reader, now = Reader(), ReadNow()
+        now.locked = True
+        loaded: list[list[int]] = []
+        tracks = TrackList(array("q", [1, 2, 3]), reader, loaded.append, 1, now)
+        assert tracks.row(0) == EMPTY_ROW
+        await asyncio.sleep(0.01)
+        assert reader.asked == [[1, 2, 3]]
+        assert loaded == [[0]]
+        assert tracks.row(0).title == "Speak to Me"
+        # After a change of the library, it's read right away again, the
+        # text from before shown meanwhile.
+        now.locked = False
+        tracks.text.refresh()
+        assert tracks.row(1).title == "Breathe"
+        # The block was read before: only the row shown.
+        assert now.asked == [[2]]
+        tracks.close()
+
+    run(main)
+
+
+def test_cells_are_read_right_away() -> None:
+    async def main() -> None:
+        release = ReleaseText("Drukqs", "Aphex Twin", 2001, None)
+
+        async def load(ids: list[int]) -> dict[int, ReleaseText]:
+            raise AssertionError("read through the reader")
+
+        grid = CoverGrid(
+            array("q", [7]), load, lambda cells: None, 1, lambda ids: {7: release}
+        )
+        assert grid.release(0) == release
+        grid.close()
+
+    run(main)
