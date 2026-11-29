@@ -217,7 +217,8 @@ def test_the_volume() -> None:
 def test_a_cover_that_cant_be_had_isnt_shown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A broken image is no cover; a locked database is tried again."""
+    """A broken image is no cover; a release whose text can't be read
+    (a locked database, mostly) is tried again."""
     import sqlite3
     from concurrent.futures import ThreadPoolExecutor
 
@@ -230,13 +231,17 @@ def test_a_cover_that_cant_be_had_isnt_shown(
 
     monkeypatch.setattr(cover_files, "load_cover", broken_image)
     broken = tmp_path / "cover.jpg"
-    locked = True
+    # What the reads of the release's text raise, in turn; then it's read.
+    failures: list[Exception] = [
+        sqlite3.OperationalError("database is locked"),
+        RuntimeError("the worker's library isn't open"),
+    ]
     reads: list[int] = []
 
     async def release_text(ids: list[int]) -> dict[int, ReleaseText]:
         reads.extend(ids)
-        if locked:
-            raise sqlite3.OperationalError("database is locked")
+        if failures:
+            raise failures.pop(0)
         return {i: ReleaseText("Album", "Artist", 2026, broken) for i in ids}
 
     async def main() -> None:
@@ -245,15 +250,16 @@ def test_a_cover_that_cant_be_had_isnt_shown(
         with ThreadPoolExecutor(1) as covers:
             controls = TransportControls(window, PlayState, inbox, covers=covers)
             controls.release_text = release_text
-            for _ in range(2):
+            for _ in range(3):
                 controls._show_cover(7)
                 [task] = controls._tasks
                 async with asyncio.timeout(10):
                     await task
                 assert not controls.view.has_cover
-                nonlocal locked
-                locked = False
-            assert reads == [7, 7]
+            assert reads == [7, 7, 7]
+            # Read, so not again: the broken image is no cover.
+            controls._show_cover(7)
+            assert not controls._tasks
             controls.close()
         inbox.close()
 

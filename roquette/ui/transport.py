@@ -12,7 +12,6 @@ waits for it. The position ticks once a second, only while playing.
 """
 
 import asyncio
-import sqlite3
 import sys
 from collections.abc import Callable
 from concurrent.futures import Executor
@@ -296,9 +295,9 @@ class TransportControls:
 
             try:
                 found: dict[int, ReleaseText] = await load_text([album_id])
-            except sqlite3.Error as error:
-                # Another program holds the lock: tried again with the
-                # next track of the release.
+            except Exception as error:
+                # Another program holds the lock, mostly: tried again with
+                # the next track of the release.
                 print(f"roquette: reading the cover's path: {error}", file=sys.stderr)
                 if self._cover_for == album_id:
                     self._cover_for = None
