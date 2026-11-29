@@ -33,6 +33,8 @@ class FakeEngine(FakePlayer):
         self.delay = delay
         self.volume = 1.0
         self.current: Source | None = None
+        # Track changes follow gapless unless a test says otherwise.
+        self.followed = True
 
     def output_delay(self) -> float:
         return self.delay
@@ -120,6 +122,22 @@ def test_a_track_change_is_shown_once_its_heard() -> None:
         assert shown == ["1.flac", "2.flac"]
 
     run(scenario, delay=0.05)
+
+
+def test_a_track_change_that_flushes_is_shown_at_once() -> None:
+    """Next, Previous or a click start the track anew: heard at once."""
+
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        view = controls.view
+        controls.started(source(1), GAIN)
+        controls.state_changed(State.PLAYING)
+        engine.followed = False
+        controls.started(source(2), GAIN)
+        assert view.title == "Track 2"
+
+    run(scenario, delay=10.0)
 
 
 def test_the_controls() -> None:

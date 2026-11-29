@@ -347,6 +347,13 @@ class Engine:
         return self._shown.source if self._shown is not None else None
 
     @property
+    def followed(self) -> bool:
+        """`current` became audible after another source, gapless: heard
+        `output_delay` after it was reported. False after a start (from
+        Stop, or a jump that flushes the pipeline), which is heard at once."""
+        return self._shown is not None and self._shown.follows
+
+    @property
     def gain(self) -> AppliedGain | None:
         """The ReplayGain applied to the audible source, once it's known."""
         shown = self._shown

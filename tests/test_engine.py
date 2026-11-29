@@ -499,6 +499,8 @@ def test_states(tracks: list[Audio]) -> None:
         engine.pause()
         await until(lambda: engine.current is sources[1])
         await until(lambda: engine.state is State.PAUSED)
+        # Started, not a gapless change.
+        assert not engine.followed
         engine.stop()
         assert engine.current is None
         engine.resume()
@@ -543,12 +545,14 @@ def test_a_track_change_while_paused(tracks: list[Audio]) -> None:
         engine._stream_audible(SinkMessage(entries[1].group))
         assert recorder.indices(sources) == [0]
         assert engine.current is sources[0]
+        assert not engine.followed
         assert engine.position() == position
         assert engine.gain is not None
         assert engine.gain.factor == pytest.approx(gain_of(0))
         engine.resume()
         assert recorder.indices(sources) == [0, 1]
         assert engine.current is sources[1]
+        assert engine.followed
         await recorder.finished
 
     recorder = run(scenario, capture.sink)

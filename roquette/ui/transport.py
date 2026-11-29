@@ -6,7 +6,7 @@ live playlist: now playing, Play/Pause, Stop and "stop after the
 current track", Previous and Next, repeat and shuffle, the seek bar,
 the volume with the playing track's ReplayGain.
 
-A track change while playing is reported about the sink's buffer
+A gapless track change while playing is reported about the sink's buffer
 before it's heard (`Engine.output_delay`); the now-playing display
 waits for it. The position ticks once a second, only while playing.
 """
@@ -132,8 +132,8 @@ class TransportControls:
     # From the live playlist and the engine
 
     def started(self, source: QueuedSource, gain: AppliedGain) -> None:
-        """A track started: shown at once if nothing was playing, else
-        once it's heard."""
+        """A track started: shown once it's heard, which is at once
+        unless it follows the one playing gapless."""
         if self._pending is not None:
             self._pending.cancel()
             self._pending = None
@@ -142,6 +142,7 @@ class TransportControls:
             self._playing is not None
             and self._state is State.PLAYING
             and self.engine is not None
+            and self.engine.followed
         ):
             delay = self.engine.output_delay()
         if delay > 0:
