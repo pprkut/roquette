@@ -33,6 +33,7 @@ from roquette.saving import StateThread
 from roquette.settings.state import StateFile, UiState
 from roquette.threads import Inbox
 from roquette.ui import modules
+from roquette.ui.checked import checked
 from roquette.ui.models import PlaylistModel
 from roquette.ui.modules import DraggedTracks, ModuleUi
 from roquette.ui.transport import TransportControls
@@ -88,7 +89,7 @@ class MainWindow:
         self.options = options
         self.inbox = inbox
         self.stopwatch = stopwatch
-        self.window: Any = ui.MainWindow()
+        self.window: Any = checked(ui.MainWindow())
         w = self.window
         if options.color_scheme:
             w.color_scheme_override = options.color_scheme
