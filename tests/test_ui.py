@@ -471,6 +471,76 @@ def test_the_cover_grid_takes_the_columns_of_a_view_made_before_it() -> None:
     asyncio.run(main())
 
 
+def test_the_window_with_the_library_and_the_engine(
+    library: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As roquette starts: the library and the engine are attached once
+    they're there; the library changes, a module is chosen, tracks are
+    dropped on the playlist, the autoscroll runs."""
+    import slint
+
+    from roquette.library.config import read_config
+    from roquette.library.service import LibraryService
+    from roquette.ui.modules import DraggedTracks
+    from tests.test_transport import FakeEngine
+
+    class Engine(FakeEngine):
+        def attach(self, loop: asyncio.AbstractEventLoop) -> None:
+            self.loop = loop
+
+        def close(self) -> None:
+            self.calls.append("close")
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        service = LibraryService(inbox, read_config())
+        window = ui.MainWindow(COMPILED, WindowOptions(), Stopwatch(True), inbox)
+        try:
+            await service.open()
+            engine = Engine()
+            window.set_engine(cast(Any, engine))
+            assert engine.loop is asyncio.get_running_loop()
+            assert cast(Any, window.transport.engine) is engine
+            window.set_library(service, await service.collection())
+            live = window.live
+            assert live is not None
+            assert live.player is engine
+            tracks = len(library.items)
+            releases = len(library.albums)
+            assert window.window.status == f"{tracks} tracks\n{releases} releases"
+            assert window.host.current == "tracks"
+            window.set_collection(await service.collection())
+            await settle(window)
+            window._module_selected(1)
+            assert (window.window.module, window.window.module_id) == (1, "covers")
+            data = slint.DataTransfer()
+            xtal = library.items["Xtal"]
+            data.user_data = DraggedTracks((xtal,))
+            window._playlist_dropped(data)
+            # Anything else dropped is no track.
+            window._playlist_dropped(slint.DataTransfer())
+            await settle(window)
+            assert [e.item.id for e in live.playlist] == [xtal]
+            finished: list[bool] = []
+            window.on_autoscroll_finished = lambda: finished.append(True)
+            window.start_autoscroll("tracks", 4000.0)
+            autoscroll = window.window.Autoscroll
+            assert (autoscroll.speed, autoscroll.running) == (4000.0, True)
+            assert window.host.current == "tracks"
+            window._autoscroll_finished()
+            assert finished == [True]
+            window.close()
+            assert engine.calls[-1] == "close"
+        finally:
+            service.close()
+            inbox.close()
+
+    asyncio.run(main())
+    notes = capsys.readouterr().err
+    assert "roquette: autoscroll started (tracks, 4000 px/s)" in notes
+    assert "roquette: autoscroll over; track rows read: 0 (0 empty)" in notes
+
+
 def test_the_modules_are_known_everywhere() -> None:
     """The registry's modules are the ones the UI state keeps and the
     command line takes."""

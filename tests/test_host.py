@@ -186,5 +186,28 @@ def test_unknown_modules() -> None:
         host.show("c")
     with pytest.raises(RuntimeError, match="isn't open"):
         _ = host.library
+    with pytest.raises(RuntimeError, match="isn't loaded"):
+        _ = host.collection
     with pytest.raises(ValueError, match="no modules"):
         ModuleHost([], NoActions())
+
+
+def test_what_a_module_gets_from_the_host() -> None:
+    """Its services: the library and its collection, the actions, and
+    following and pinning its own context."""
+    host, logs, _ = make_host()
+    assert host.module("a") is None
+    host.open(LIBRARY, cast(Any, "first"))
+    module = host.module("a")
+    assert isinstance(module, Recorder)
+    assert host.shown is module
+    services = module.services
+    assert services.library is LIBRARY
+    assert cast(Any, services.collection) == "first"
+    assert isinstance(services.actions, NoActions)
+    host.playing(Context(track=5))
+    services.follow(Follow.PLAYBACK)
+    assert logs["a"][-1] == ("context", Context(track=5))
+    services.pin(Context(release=9))
+    assert logs["a"][-1] == ("context", Context(release=9))
+    host.close()
