@@ -122,6 +122,8 @@ def test_unknown_settings() -> None:
     )
     assert unknown_settings(view) == ["roquette.replaygain.pre_amp", "roquette.sidebar"]
     assert unknown_settings(section()) == []
+    # A section that isn't a mapping is reported when it's read.
+    assert unknown_settings(section("roquette: right\n")) == []
 
 
 def test_the_readme_has_the_defaults() -> None:

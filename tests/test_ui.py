@@ -306,8 +306,11 @@ def test_a_volume_above_100_percent_is_kept() -> None:
         window = ui.MainWindow(COMPILED, options, Stopwatch(False), inbox)
         assert window.window.volume == 100.0
         assert window.ui_state().volume == 1.5
+        window.engine = cast(Any, SimpleNamespace(volume=1.0))
         window._volume_changed(50)
         assert window.ui_state().volume == 0.125
+        assert window.engine.volume == 0.125
+        window.engine = None
         window.close()
         inbox.close()
 
