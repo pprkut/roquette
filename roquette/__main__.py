@@ -120,7 +120,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     measuring = parser.add_argument_group("measuring (scripts/measure.sh)")
     measuring.add_argument(
-        "--measure", action="store_true", help="print startup timings to stderr"
+        "--measure",
+        action="store_true",
+        help="print startup timings to stderr (the UI state isn't read or kept)",
     )
     measuring.add_argument(
         "--floor",
@@ -137,7 +139,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     measuring.add_argument(
         "--autoscroll",
         choices=["tracks", "covers"],
-        help="scroll the module from top to bottom, then quit",
+        help="scroll the module from top to bottom, then quit (the UI state"
+        " isn't read or kept)",
     )
     measuring.add_argument(
         "--autoscroll-speed",

@@ -190,3 +190,16 @@ def test_measuring() -> None:
     assert args.measure
     assert args.autoscroll == "covers"
     assert args.scale == 10
+
+
+def test_measured_runs_leave_the_ui_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from roquette.settings import state
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    path = tmp_path / "roquette" / state.FILE_NAME
+    state.write(path, state.UiState(module="covers"))
+    assert app.read_ui_state(parse_args([])) == (state.UiState(module="covers"), path)
+    for args in (["--measure"], ["--autoscroll", "tracks"]):
+        assert app.read_ui_state(parse_args(args)) == (state.UiState(), None)

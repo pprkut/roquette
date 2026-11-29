@@ -22,6 +22,7 @@ from roquette.threads import Inbox
 if TYPE_CHECKING:
     from roquette.library.config import LibraryConfig
     from roquette.playback.engine import Engine
+    from roquette.settings.state import UiState
 
 
 def thumbnail_dir() -> Path:
@@ -33,6 +34,17 @@ def state_dir() -> Path:
     """roquette's in `$XDG_STATE_HOME` (docs/PLAN.md, "What lives where")."""
     state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
     return Path(state) / "roquette"
+
+
+def read_ui_state(args: argparse.Namespace) -> tuple["UiState", Path | None]:
+    """The UI state to start with, and its file, or None not to keep it:
+    measured runs start from the defaults and leave the user's as it was."""
+    from roquette.settings import state
+
+    if args.measure or args.autoscroll is not None:
+        return state.UiState(), None
+    path = state_dir() / state.FILE_NAME
+    return state.read(path), path
 
 
 def with_arguments(settings: Settings, args: argparse.Namespace) -> Settings:
@@ -144,7 +156,6 @@ def run(args: argparse.Namespace) -> int:
 
     from roquette.library.query import QueryError
     from roquette.library.service import LibraryService
-    from roquette.settings import state
     from roquette.ui import window as ui
 
     stopwatch.mark("imports done")
@@ -174,9 +185,9 @@ def run(args: argparse.Namespace) -> int:
 
     compiled = ui.load_ui()
     stopwatch.mark("ui compiled")
-    state_file = state_dir() / state.FILE_NAME
+    ui_state, state_file = read_ui_state(args)
     options = ui.WindowOptions(
-        state=state.read(state_file),
+        state=ui_state,
         state_file=state_file,
         playlist_left=settings.ui.playlist_side == "left",
         module=args.module,

@@ -92,7 +92,8 @@ now() { date +%s.%N; }
 
 # Starts roquette in the background with variant $1, the rest as its
 # arguments, stderr to log file $LOG; sets $pid. Each run starts without
-# the UI state the one before left (the module shown, the window's size).
+# the UI state the one before left (the module shown, the window's size):
+# --measure doesn't keep it, and one left by an older roquette is removed.
 start() {
     local variant=$1
     shift
