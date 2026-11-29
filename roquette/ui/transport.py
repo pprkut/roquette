@@ -85,8 +85,12 @@ class TransportControls:
         self._playing: QueuedSource | None = None
         self._state = State.STOPPED
         self._ticker: asyncio.Task[None] | None = None
-        # A track change waiting to be heard.
-        self._pending: asyncio.TimerHandle | None = None
+        # A track change waiting to be heard: what shows it, its timer
+        # (None while paused), and the time left of the delay.
+        self._pending: Callable[[], None] | None = None
+        self._pending_timer: asyncio.TimerHandle | None = None
+        self._pending_left = 0.0
+        self._pending_due = 0.0
         self._cover_for: int | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -126,18 +130,14 @@ class TransportControls:
         if self._ticker is not None:
             self._ticker.cancel()
             self._ticker = None
-        if self._pending is not None:
-            self._pending.cancel()
-            self._pending = None
+        self._drop_pending()
 
     # From the live playlist and the engine
 
     def started(self, source: QueuedSource, gain: AppliedGain) -> None:
         """A track started: shown once it's heard, which is at once
         unless it follows the one playing gapless."""
-        if self._pending is not None:
-            self._pending.cancel()
-            self._pending = None
+        self._drop_pending()
         delay = 0.0
         if (
             self._playing is not None
@@ -147,12 +147,9 @@ class TransportControls:
         ):
             delay = self.engine.output_delay()
         if delay > 0:
-
-            def show() -> None:
-                self._pending = None
-                self._show_started(source, gain)
-
-            self._pending = asyncio.get_running_loop().call_later(delay, show)
+            self._pending = lambda: self._show_started(source, gain)
+            self._pending_left = delay
+            self._run_pending()
         else:
             self._show_started(source, gain)
 
@@ -167,12 +164,45 @@ class TransportControls:
             self._ticker.cancel()
             self._ticker = None
         if state is State.STOPPED:
-            if self._pending is not None:
-                self._pending.cancel()
-                self._pending = None
+            self._drop_pending()
             self._clear_now_playing()
-        elif self.engine is not None and self._pending is None:
+        elif self._pending is not None:
+            # Paused, the rest of the track before stays in the sink's
+            # buffer: the delay waits, too.
+            if playing:
+                self._run_pending()
+            else:
+                self._hold_pending()
+        elif self.engine is not None:
             self._show_position(self.engine.position() or 0.0)
+
+    def _run_pending(self) -> None:
+        if self._pending_timer is None:
+            loop = asyncio.get_running_loop()
+            self._pending_due = loop.time() + self._pending_left
+            self._pending_timer = loop.call_later(
+                self._pending_left, self._show_pending
+            )
+
+    def _hold_pending(self) -> None:
+        if self._pending_timer is not None:
+            self._pending_timer.cancel()
+            self._pending_timer = None
+            left = self._pending_due - asyncio.get_running_loop().time()
+            self._pending_left = max(0.0, left)
+
+    def _show_pending(self) -> None:
+        """The track change waiting is shown now."""
+        show = self._pending
+        self._drop_pending()
+        if show is not None:
+            show()
+
+    def _drop_pending(self) -> None:
+        if self._pending_timer is not None:
+            self._pending_timer.cancel()
+            self._pending_timer = None
+        self._pending = None
 
     def playlist_changed(self) -> None:
         """Repeat, shuffle or "stop after the current track" may have
@@ -343,6 +373,8 @@ class TransportControls:
     def _seek(self, position: float) -> None:
         if self.engine is not None and self.engine.current is not None:
             self.engine.seek(position)
+            # The seek flushes the sink: a track change waiting is heard.
+            self._show_pending()
             self._show_position(position)
 
     def _set_repeat(self, mode: str) -> None:

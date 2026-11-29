@@ -124,6 +124,35 @@ def test_a_track_change_is_shown_once_its_heard() -> None:
     run(scenario, delay=0.05)
 
 
+def test_a_track_change_waiting_waits_while_paused_and_not_for_a_seek() -> None:
+    """Paused, the rest of the track before stays in the sink's buffer; a
+    seek flushes it."""
+
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        view = controls.view
+        controls.started(source(1), GAIN)
+        controls.state_changed(State.PLAYING)
+        controls.started(source(2), GAIN)
+        controls.state_changed(State.PAUSED)
+        await asyncio.sleep(0.1)
+        assert view.title == "Track 1"
+        controls.state_changed(State.PLAYING)
+        assert view.title == "Track 1"
+        await asyncio.sleep(0.1)
+        assert view.title == "Track 2"
+        controls.started(source(3), GAIN)
+        engine.current = source(3)
+        view.seek(30.0)
+        assert view.title == "Track 3"
+        assert view.position == 30.0
+        await asyncio.sleep(0.1)
+        assert view.title == "Track 3"
+
+    run(scenario, delay=0.05)
+
+
 def test_a_track_change_that_flushes_is_shown_at_once() -> None:
     """Next, Previous or a click start the track anew: heard at once."""
 
