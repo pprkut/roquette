@@ -5,17 +5,20 @@
 
 import asyncio
 import sqlite3
+from array import array
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from roquette.library import LibraryError
 from roquette.library.config import read_config
+from roquette.library.grouping import Groups
 from roquette.library.query import QueryError, Stopped
 from roquette.library.search import Search
-from roquette.library.service import LibraryService, ReadOnlyError
+from roquette.library.service import Collection, LibraryService, ReadOnlyError
 from roquette.threads import Inbox
 from tests.conftest import Library
 
@@ -344,3 +347,20 @@ def test_service_updates_a_writable_library_first(
             service.close()
 
     assert run(main) == len(library.items)
+
+
+def test_tracks_of_a_release() -> None:
+    # A release of tracks 5 and 6, and a singleton, 7.
+    groups = Groups(array("I", [0, 2, 3]), array("q", [9, 0]), array("I", [1, 1]))
+    tracks = SimpleNamespace(ids=array("q", [5, 6, 7]), artists=array("I", [0, 0, 1]))
+    index = SimpleNamespace(tracks=tracks, artists=["A", "B"])
+    collection = Collection(cast(Any, index), groups, {})
+    assert collection.release_of_track(6) == [5, 6]
+    assert collection.release_of_track(6, 1) == [5, 6]
+    assert collection.release_of_track(7) == [7]
+    assert collection.release_of_track(8) == [8]
+    assert collection.album_tracks(9) == [5, 6]
+    assert collection.album_tracks(1) == []
+    assert collection.position(7) == 2
+    assert collection.position(8) is None
+    assert collection.album_artist(2) == "B"

@@ -63,6 +63,39 @@ class Collection:
     # Each track of a recording with versions to its versions, best first.
     versions: dict[int, tuple[int, ...]]
 
+    def position(self, item_id: int) -> int | None:
+        """A track's position in the index, if it's there."""
+        try:
+            return self.index.tracks.ids.index(item_id)
+        except ValueError:
+            return None
+
+    def album_tracks(self, album_id: int) -> list[int]:
+        """The ids of a release's tracks, in its order."""
+        group = self.groups.of_album(album_id)
+        return [] if group is None else self._group_tracks(group)
+
+    def release_of_track(self, item_id: int, position: int | None = None) -> list[int]:
+        """The ids of the tracks of a track's release; the track alone if
+        it's a singleton. `position` is the track's in the index, if
+        known; otherwise it's looked up."""
+        if position is None:
+            position = self.position(item_id)
+            if position is None:
+                return [item_id]
+        group = self.groups.of_track(position)
+        return self._group_tracks(group) if self.groups.album_ids[group] else [item_id]
+
+    def album_artist(self, position: int) -> str:
+        """The album artist of the track at `position` (a singleton's
+        artist when it has none)."""
+        tracks = self.index.tracks
+        return self.index.artists[tracks.artists[position]]
+
+    def _group_tracks(self, group: int) -> list[int]:
+        span = self.groups.tracks(group)
+        return self.index.tracks.ids[span.start : span.stop].tolist()
+
 
 def load_collection(library: beets.library.Library) -> Collection:
     index = load_index(library)
