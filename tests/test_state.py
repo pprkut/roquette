@@ -51,6 +51,7 @@ def test_values_that_cant_be_used(caplog: pytest.LogCaptureFixture) -> None:
     assert "the UI state's volume isn't usable: -1" in caplog.text
     assert "playlist_width isn't usable: 'wide'" in caplog.text
     assert state.from_json({"volume": 0}).volume == 0.0
+    assert state.from_json({"volume": False}).volume == 1.0
     # Sizes are held in.
     assert state.from_json(
         {

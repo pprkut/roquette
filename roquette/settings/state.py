@@ -65,7 +65,7 @@ def _size(value: Any) -> bool:
 
 
 def _volume(value: Any) -> bool:
-    return _size(value) or value == 0
+    return _size(value) or (value == 0 and not isinstance(value, bool))
 
 
 _CHECKS: dict[str, Callable[[Any], bool]] = {
