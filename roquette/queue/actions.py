@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""What the modules do to the live playlist (`roquette.modules.host.Actions`).
+
+Tracks are added by id: their items are looked up on the library's
+reader first, then added. A later "replace" wins over one whose look-up
+was slower, wherever it was held up.
+"""
+
+import asyncio
+from collections.abc import Callable, Coroutine, Sequence
+from typing import Any, Protocol
+
+from roquette.library.index import PlaylistItem
+from roquette.queue.live import LivePlaylist
+
+
+class Library(Protocol):
+    async def playlist_items(self, ids: Sequence[int]) -> list[PlaylistItem]: ...
+
+
+class PlaylistActions:
+    """On the event loop; `library` and `live` give the library and the
+    live playlist on it, once they're there."""
+
+    def __init__(
+        self,
+        library: Callable[[], Library | None],
+        live: Callable[[], LivePlaylist | None],
+    ) -> None:
+        self._library = library
+        self._live = live
+        # Counts the replaces: only the latest one's look-up plays.
+        self._replaces = 0
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def busy(self) -> bool:
+        """Whether look-ups are on their way (for the tests)."""
+        return bool(self._tasks)
+
+    def append(
+        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = None
+    ) -> None:
+        self._add(ids, "append", pinned, play)
+
+    def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
+        self._add(ids, "next", pinned, None)
+
+    def replace(
+        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = 0
+    ) -> None:
+        self._add(ids, "replace", pinned, play)
+
+    def close(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+
+    def _add(
+        self, ids: Sequence[int], how: str, pinned: bool, play: int | None
+    ) -> None:
+        library = self._library()
+        if not ids or library is None:
+            return
+        wanted = list(ids)
+        self._replaces += how == "replace"
+        request = self._replaces
+
+        async def add() -> None:
+            items = await library.playlist_items(wanted)
+            live = self._live()
+            if live is None or not items or request != self._replaces:
+                return
+            offset = None
+            if play is not None and 0 <= play < len(wanted):
+                first = wanted[play]
+                offset = next((n for n, i in enumerate(items) if i.id == first), 0)
+            if how == "replace":
+                # Shuffled, what plays comes first in the play order.
+                live.replace(items, pinned=pinned, first=offset)
+                start = 0
+            elif how == "next":
+                start = live.play_next(items, pinned=pinned)
+            else:
+                start = live.append(items, pinned=pinned)
+            if offset is not None:
+                live.play(live.playlist[start + offset])
+
+        self._spawn(add())
+
+    def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.get_running_loop().create_task(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
