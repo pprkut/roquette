@@ -375,6 +375,38 @@ def test_a_failed_sort_keeps_the_header() -> None:
     asyncio.run(main())
 
 
+def test_the_cover_grid_shown_is_made_again_when_the_releases_change() -> None:
+    """The host doesn't call `shown` again for a library change."""
+    from roquette.ui.modules.covers import CoverModel, CoversModule
+
+    def collection(ids: list[int]) -> Any:
+        releases = SimpleNamespace(ids=array("q", ids))
+        return SimpleNamespace(index=SimpleNamespace(releases=releases))
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        library = SimpleNamespace(
+            release_text=lambda ids: asyncio.sleep(0, {}),
+            release_text_now=lambda ids: {},
+        )
+        services = SimpleNamespace(library=library, select=lambda context: None)
+        module = CoversModule(
+            cast(Any, services), ModuleUi(stub_window(), inbox, Stopwatch(False))
+        )
+        module.collection_changed(collection([1, 2]))
+        module.shown()
+        first = module.model
+        assert first is not None
+        module.collection_changed(collection([1, 2, 3]))
+        assert module.model is not None and module.model is not first
+        assert isinstance(module.view.rows, CoverModel)
+        assert module.model.row_count() == 3
+        module.close()
+        inbox.close()
+
+    asyncio.run(main())
+
+
 def test_the_modules_are_known_everywhere() -> None:
     """The registry's modules are the ones the UI state keeps and the
     command line takes."""

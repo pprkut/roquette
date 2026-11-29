@@ -186,8 +186,13 @@ class CoversModule(Module):
         if grid.ids != ids:
             grid.set_ids(ids)
             self.view.current = -1
-            # Covers are cached by cell.
+            # Covers are cached by cell. The host calls this on the module
+            # shown, and calls `shown` again only when it's shown anew:
+            # a model there was is made again now.
+            had_model = self.model is not None
             self._drop_model()
+            if had_model:
+                self.shown()
         elif self.model is not None:
             self.model.reset(self.model.row_count())
 
