@@ -15,7 +15,7 @@ import pytest
 
 from roquette.library.index import Playable, TrackText
 from roquette.playback.gain import ReplayGain
-from roquette.playback.source import Source, State
+from roquette.playback.source import PlaybackError, Problem, Source, State
 from roquette.queue.live import LivePlaylist, QueuedSource
 from roquette.queue.playlist import Repeat, Shuffle
 from roquette.threads import Inbox
@@ -192,8 +192,138 @@ def test_the_controls() -> None:
         view.seek(10.0)
         assert engine.calls[-1] == "seek 10.0"
         assert view.position_text == "0:10"
+        # With nothing in the playlist, these do nothing.
+        for control in (view.play_pause, view.previous, view.next):
+            control()
+        assert engine.calls[-1] == "seek 10.0"
 
     run(scenario)
+
+
+def test_the_controls_before_the_live_playlist() -> None:
+    """Made with the window, before the library is loaded."""
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        window = SimpleNamespace(Transport=SimpleNamespace(), scale_factor=1.0)
+        controls = TransportControls(window, PlayState, inbox)
+        view = controls.view
+        controls.playlist_changed()
+        for control in (
+            view.play_pause,
+            view.stop,
+            view.previous,
+            view.next,
+            lambda: view.seek(1.0),
+            lambda: view.set_stop_after(True),
+            lambda: view.set_repeat("track"),
+            lambda: view.set_shuffle("tracks"),
+        ):
+            control()
+        assert not hasattr(view, "repeat")
+        # Something without a track to show isn't shown.
+        controls.started(QueuedSource(Path("/m/x.flac")), GAIN)
+        assert view.title == ""
+        controls.close()
+        inbox.close()
+
+    asyncio.run(main())
+
+
+def test_a_playback_error_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        missing = source(1)
+        controls.error(PlaybackError(missing, Problem.MISSING, "not found", source(2)))
+        controls.error(PlaybackError(None, Problem.UNSUPPORTED, "no decoder"))
+
+    run(scenario)
+    assert capsys.readouterr().err.splitlines() == [
+        "roquette: can't play /m/1.flac (missing: not found); skipped",
+        "roquette: can't play ? (unsupported: no decoder); stopped",
+    ]
+
+
+def test_the_position_ticks_while_playing() -> None:
+    """Shortly after each second; not while a track change waits."""
+
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        view = controls.view
+        controls.started(source(1), GAIN)
+        engine.at = 0.5
+        controls.state_changed(State.PLAYING)
+        await asyncio.sleep(0.01)
+        assert view.position == 0.5
+        engine.at = 1.25
+        await asyncio.sleep(0.6)
+        assert view.position == 1.25
+        controls.started(source(2), GAIN)
+        engine.at = 61.0
+        await asyncio.sleep(1.1)
+        # The change waits: neither track's position is shown meanwhile.
+        assert view.position == 1.25
+        controls.state_changed(State.PAUSED)
+
+    run(scenario, delay=10.0)
+
+
+def test_the_cover_of_the_track_playing(tmp_path: Path) -> None:
+    """Decoded off the event loop at the size it's shown at; a cover that
+    arrives after the next release's was asked for isn't shown."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from PIL import Image
+
+    from roquette.library.index import ReleaseText
+
+    cover = tmp_path / "cover.png"
+    Image.new("RGB", (300, 200), "blue").save(cover)
+    covers_of = {7: cover, 8: None}
+
+    async def release_text(ids: list[int]) -> dict[int, ReleaseText]:
+        return {i: ReleaseText("Album", "Artist", 2026, covers_of[i]) for i in ids}
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        window = SimpleNamespace(Transport=SimpleNamespace(), scale_factor=2.0)
+        with ThreadPoolExecutor(1) as covers:
+            controls = TransportControls(window, PlayState, inbox, covers=covers)
+            view = controls.view
+            # Without a reader, none.
+            controls._show_cover(7)
+            assert not view.has_cover and not controls._tasks
+            controls._cover_for = None
+            controls.release_text = release_text
+            controls._show_cover(7)
+            [task] = controls._tasks
+            await task
+            assert view.has_cover
+            assert (view.cover.width, view.cover.height) == (96, 64)
+            # The same release again: nothing to do.
+            controls._show_cover(7)
+            assert not controls._tasks
+            # A release without a cover.
+            controls._show_cover(8)
+            await asyncio.gather(*controls._tasks)
+            assert not view.has_cover
+            # Overtaken by the next release.
+            controls._show_cover(7)
+            [task] = controls._tasks
+            controls._show_cover(0)
+            await task
+            assert not view.has_cover
+            # Closed while it loads.
+            controls._show_cover(7)
+            [task] = controls._tasks
+            controls.close()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        inbox.close()
+
+    asyncio.run(main())
 
 
 def test_the_volume() -> None:
