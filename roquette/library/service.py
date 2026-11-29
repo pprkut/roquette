@@ -44,6 +44,7 @@ from roquette.library.index import (
     track_text,
 )
 from roquette.library.query import Query, Stopped, parse, query_ids
+from roquette.library.screen import ScreenReader
 from roquette.library.watch import DatabaseWatch
 from roquette.library.workers import Worker
 from roquette.library.writes import WriteLibrary, store_fields
@@ -124,6 +125,8 @@ class LibraryService:
         self._version = 0
         self._checks: set[asyncio.Task[None]] = set()
         self._preloaded: asyncio.Future[Collection] | None = None
+        # The rows on screen, read on the event loop's thread.
+        self.screen = ScreenReader(settings)
 
     @property
     def writable(self) -> bool:
@@ -182,6 +185,7 @@ class LibraryService:
         if self._preloaded is not None:
             self._preloaded.cancel()
             self._preloaded = None
+        self.screen.close()
         self._reader.close()
         if self._writer is not None:
             self._writer.close()
@@ -220,6 +224,14 @@ class LibraryService:
     async def release_text(self, ids: Iterable[int]) -> dict[int, ReleaseText]:
         wanted = list(ids)
         return await self._reader.run(lambda library: release_text(library, wanted))
+
+    def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
+        """`track_text` on the event loop's thread, without waiting: None
+        while another program holds a lock (`roquette.library.screen`)."""
+        return self.screen.track_text(ids)
+
+    def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
+        return self.screen.release_text(ids)
 
     async def playables(self, ids: Sequence[int]) -> list[Playable]:
         wanted = list(ids)
@@ -272,6 +284,7 @@ class LibraryService:
         if replaced:
             # Connections opened before still read the old file: beets
             # opens new ones as they're needed.
+            self.screen.close()
             await self._reader.run(close_connections)
             if self._writer is not None:
                 await self._writer.run(close_connections)

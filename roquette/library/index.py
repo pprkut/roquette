@@ -15,6 +15,7 @@ tree. Both are read with narrow SQL, never through Items
 """
 
 import os
+import sqlite3
 from array import array
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -165,8 +166,16 @@ def _by_id(
     library: beets.library.Library, sql: str, ids: Sequence[int]
 ) -> Iterator[tuple[Any, ...]]:
     with library.music_dir_context(), library.transaction():
-        for chunk in chunks(ids):
-            yield from rows(library, sql.format(", ".join("?" * len(chunk))), chunk)
+        yield from _rows_by_id(library._connection(), sql, ids)
+
+
+def _rows_by_id(
+    connection: sqlite3.Connection, sql: str, ids: Sequence[int]
+) -> Iterator[tuple[Any, ...]]:
+    for chunk in chunks(ids):
+        cursor = connection.execute(sql.format(", ".join("?" * len(chunk))), chunk)
+        cursor.row_factory = None
+        yield from cursor
 
 
 def track_text(
@@ -174,19 +183,39 @@ def track_text(
 ) -> dict[int, TrackText]:
     """The text of the tracks `ids` shows; ids not in the library are
     left out. Blocking, for the reader worker."""
-    sql = f"SELECT id, {_TEXT} FROM items WHERE id IN ({{}})"
-    return {_int(row[0]): _text(row, 1) for row in _by_id(library, sql, list(ids))}
+    with library.music_dir_context(), library.transaction():
+        return read_track_text(library._connection(), ids)
 
 
 def release_text(
     library: beets.library.Library, ids: Iterable[int]
 ) -> dict[int, ReleaseText]:
     """The text and cover of the releases `ids`, as `track_text`."""
+    with library.music_dir_context(), library.transaction():
+        return read_release_text(library._connection(), ids)
+
+
+def read_track_text(
+    connection: sqlite3.Connection, ids: Iterable[int]
+) -> dict[int, TrackText]:
+    """`track_text` through a connection of the caller's."""
+    sql = f"SELECT id, {_TEXT} FROM items WHERE id IN ({{}})"
+    return {
+        _int(row[0]): _text(row, 1)
+        for row in _rows_by_id(connection, sql, list(ids))
+    }
+
+
+def read_release_text(
+    connection: sqlite3.Connection, ids: Iterable[int]
+) -> dict[int, ReleaseText]:
+    """`release_text` through a connection of the caller's, within
+    beets' music directory context (`beets.context.music_dir`)."""
     sql = "SELECT id, album, albumartist, year, artpath FROM albums WHERE id IN ({})"
     artpath = beets.library.Album._fields["artpath"]
     found = {}
     # Paths are stored relative to the music directory.
-    for row in _by_id(library, sql, list(ids)):
+    for row in _rows_by_id(connection, sql, list(ids)):
         cover = artpath.from_sql(row[4])
         found[_int(row[0])] = ReleaseText(
             _str(row[1]),

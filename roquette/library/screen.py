@@ -1,0 +1,94 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""The text of the rows on screen, read on the event loop's thread.
+
+Reading it through the reader worker hands the GIL back and forth with
+the main thread for every row, which costs the views frames, and the
+rows come into view empty when they scroll faster than the round trip
+(docs/PLAN.md, M5: 49 fps on the desktop, 28 at ten times the speed).
+A block of rows by id takes well under a millisecond, so the views read
+them right where they're shown, through a read-only connection of their
+own whose busy timeout is 0: it never waits. While another program
+holds a lock that keeps readers out (`beet` committing; a journal that
+isn't WAL), the read fails at once and the views fall back to the
+reader worker, which waits for the lock as before
+(docs/decisions/0007-main-window.md, amending 0003).
+
+No beets `Library` here: a beets transaction takes a lock shared by the
+library's threads, which the reader may hold while it waits for the
+database.
+"""
+
+import logging
+import os
+import sqlite3
+import time
+from collections.abc import Callable, Iterable
+
+from beets import context
+
+from roquette.library.config import LibraryConfig
+from roquette.library.index import (
+    ReleaseText,
+    TrackText,
+    read_release_text,
+    read_track_text,
+)
+
+log = logging.getLogger(__name__)
+
+# After a read that failed, the reads go to the reader this long without
+# trying: `beet` may hold the lock for a while.
+BACK_OFF = 0.5
+
+
+class ScreenReader:
+    """On the event loop's thread only."""
+
+    def __init__(self, settings: LibraryConfig) -> None:
+        self._path = settings.database
+        self._directory = os.fsencode(settings.directory)
+        self._connection: sqlite3.Connection | None = None
+        self._retry_at = 0.0
+        # Reads that fell back to the reader, for the measurements.
+        self.busy = 0
+
+    def track_text(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
+        """The text of the tracks `ids`, or None if it can't be read now."""
+        wanted = list(ids)
+        return self._read(lambda connection: read_track_text(connection, wanted))
+
+    def release_text(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
+        wanted = list(ids)
+        return self._read(lambda connection: read_release_text(connection, wanted))
+
+    def close(self) -> None:
+        """Close the connection; the next read opens another (the
+        database may have been replaced)."""
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+
+    def _read[T](self, job: Callable[[sqlite3.Connection], T]) -> T | None:
+        if time.monotonic() < self._retry_at:
+            self.busy += 1
+            return None
+        try:
+            if self._connection is None:
+                self._connection = sqlite3.connect(
+                    f"{self._path.absolute().as_uri()}?mode=ro",
+                    uri=True,
+                    timeout=0,
+                )
+            with context.music_dir(self._directory):
+                # One statement: SQLite reads it in one transaction.
+                return job(self._connection)
+        except sqlite3.Error as error:
+            # Locked or busy, mostly; anything else the reader reports.
+            self.busy += 1
+            self._retry_at = time.monotonic() + BACK_OFF
+            log.debug("the rows' text from the reader: %s", error)
+            if not isinstance(error, sqlite3.OperationalError):
+                self.close()
+            return None

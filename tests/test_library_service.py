@@ -364,3 +364,31 @@ def test_tracks_of_a_release() -> None:
     assert collection.position(7) == 2
     assert collection.position(8) is None
     assert collection.album_artist(2) == "B"
+
+
+def test_rows_on_screen_read_right_away(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the event loop's thread, without waiting: None while another
+    program holds a lock, then again once it's gone."""
+    from roquette.library import screen
+
+    monkeypatch.setattr(screen, "BACK_OFF", 0.0)
+    reader = screen.ScreenReader(read_config(None))
+    ids = [library.items["Come Together"], library.items["Xtal"]]
+    texts = reader.track_text(ids)
+    assert texts is not None
+    assert [texts[i].title for i in ids] == ["Come Together", "Xtal"]
+    album = library.albums[("Abbey Road", "album")]
+    releases = reader.release_text([album, 9999])
+    assert releases is not None
+    assert list(releases) == [album]
+    assert releases[album].cover == library.music / "Abbey Road" / "cover.jpg"
+    locker = sqlite3.connect(library.path)
+    locker.execute("BEGIN EXCLUSIVE")
+    assert reader.track_text(ids) is None
+    assert reader.busy == 1
+    locker.rollback()
+    locker.close()
+    assert reader.track_text(ids) is not None
+    reader.close()
