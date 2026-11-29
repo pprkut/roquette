@@ -4,9 +4,10 @@
 """The search and the library service."""
 
 import asyncio
+import contextlib
 import sqlite3
 from array import array
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -391,4 +392,32 @@ def test_rows_on_screen_read_right_away(
     locker.rollback()
     locker.close()
     assert reader.track_text(ids) is not None
+    reader.close()
+
+
+def test_rows_on_screen_are_read_in_one_transaction(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A commit between the statements of a read (more ids than fit in
+    one) isn't seen by the rest of it."""
+    from roquette.library import index, screen
+
+    ids = [library.items["Come Together"], library.items["Xtal"]]
+
+    def one_by_one(wanted: Sequence[int], size: int = 1) -> Iterator[list[int]]:
+        for i, item_id in enumerate(wanted):
+            if i:
+                # Doesn't get its lock while the read holds its own (a
+                # rollback journal); else committed, but not seen.
+                writer = sqlite3.connect(library.path, timeout=0)
+                with contextlib.suppress(sqlite3.OperationalError), writer:
+                    writer.execute("UPDATE items SET title = 'New'")
+                writer.close()
+            yield [item_id]
+
+    monkeypatch.setattr(index, "chunks", one_by_one)
+    reader = screen.ScreenReader(read_config(None))
+    texts = reader.track_text(ids)
+    assert texts is not None
+    assert [texts[i].title for i in ids] == ["Come Together", "Xtal"]
     reader.close()

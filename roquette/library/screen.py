@@ -81,9 +81,17 @@ class ScreenReader:
                     uri=True,
                     timeout=0,
                 )
+            connection = self._connection
             with context.music_dir(self._directory):
-                # One statement: SQLite reads it in one transaction.
-                return job(self._connection)
+                # More ids than fit in one statement take several: one
+                # transaction, so that a commit between them doesn't mix
+                # the text of two states of the library.
+                connection.execute("BEGIN")
+                try:
+                    return job(connection)
+                finally:
+                    # Read only: nothing to keep.
+                    connection.rollback()
         except sqlite3.Error as error:
             # Locked or busy, mostly; anything else the reader reports.
             self.busy += 1
