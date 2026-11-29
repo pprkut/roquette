@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { CoverCell, CoverGrid, CoverRow } from "cover_grid.slint";
+import { AutoscrollTimer } from "autoscroll.slint";
+
+export { CoverCell, CoverRow }
+
+// The Covers module's interface to roquette/ui/modules/covers.py.
+export global CoversModule {
+    in property <[CoverRow]> rows;
+    in property <int> current: -1;
+    callback columns-changed(columns: int);
+    callback cells-shown-changed(cells: int);
+    callback select(index: int);
+    callback activate(index: int);
+    callback navigate(key: string, columns: int);
+    pure callback drag-data(index: int) -> data-transfer;
+}
+
+// Every release of the library with its cover.
+export component CoversView inherits Rectangle {
+    covers := CoverGrid {
+        rows: CoversModule.rows;
+        current: CoversModule.current;
+        init => {
+            self.focus();
+            CoversModule.columns-changed(self.columns);
+            CoversModule.cells-shown-changed(self.cells-shown);
+        }
+        columns-changed(columns) => {
+            CoversModule.columns-changed(columns);
+        }
+        cells-shown-changed(cells) => {
+            CoversModule.cells-shown-changed(cells);
+        }
+        select(index) => {
+            CoversModule.select(index);
+        }
+        activate(index) => {
+            CoversModule.activate(index);
+        }
+        navigate(key, columns) => {
+            CoversModule.navigate(key, columns);
+        }
+        drag-data(index) => {
+            return CoversModule.drag-data(index);
+        }
+    }
+
+    AutoscrollTimer {
+        scroll-range: covers.scroll-range;
+        content-y <=> covers.content-y;
+    }
+}

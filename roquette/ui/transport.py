@@ -1,0 +1,342 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""The transport bar (`transport_bar.slint`) wired to the engine and the
+live playlist: now playing, Play/Pause, Stop and "stop after the
+current track", Previous and Next, repeat and shuffle, the seek bar,
+the volume with the playing track's ReplayGain.
+
+A track change while playing is reported about the sink's buffer
+before it's heard (`Engine.output_delay`); the now-playing display
+waits for it. The position ticks once a second, only while playing.
+"""
+
+import asyncio
+import sys
+from collections.abc import Callable
+from concurrent.futures import Executor
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import slint
+
+from roquette.library.index import ReleaseText
+from roquette.modules.tracks import format_length
+from roquette.playback import volume as volumes
+from roquette.playback.gain import AppliedGain
+from roquette.playback.source import PlaybackError, State
+from roquette.queue.live import LivePlaylist, QueuedSource
+from roquette.queue.playlist import Repeat, Shuffle
+from roquette.threads import Inbox
+
+if TYPE_CHECKING:
+    from roquette.covers import Pixels
+    from roquette.playback.engine import Engine
+
+# The position display ticks once a second, this long after each second
+# of the track starts, so the text changes on every tick and only then.
+TICK_DELAY = 0.02
+
+# The now-playing cover, in logical pixels.
+COVER_SIZE = 48
+
+
+class TransportControls:
+    """On the event loop. The engine and the live playlist come later
+    (`attach`, `set_live`), each when it's loaded."""
+
+    def __init__(
+        self,
+        window: Any,
+        play_states: Any,
+        inbox: Inbox,
+        *,
+        volume: float = 1.0,
+        thumbnails: Path | None = None,
+        covers: Executor | None = None,
+        on_volume_changed: Callable[[], None] | None = None,
+    ) -> None:
+        self.window = window
+        self.view: Any = window.Transport
+        # The Slint enum PlayState, by the engine's states.
+        self._states = {
+            State.STOPPED: play_states.stopped,
+            State.PLAYING: play_states.playing,
+            State.PAUSED: play_states.paused,
+        }
+        self.inbox = inbox
+        self.engine: Engine | None = None
+        self.live: LivePlaylist | None = None
+        self.thumbnails = thumbnails
+        # Decodes the now-playing cover; without one, there's none.
+        self.covers = covers
+        self.on_volume_changed = on_volume_changed
+        # Called with what started, once it's heard (the window's marks).
+        self.on_shown: Callable[[QueuedSource], None] | None = None
+        # Gets the text and cover of a release (the library's reader).
+        self.release_text: Callable[[list[int]], Any] | None = None
+        # The engine's volume, a linear factor; the control shows it.
+        self.volume = min(volume, volumes.factor(volumes.MAX_PERCENT))
+        # The factor saved is kept until the control moves (one above
+        # its end, from an edited state file).
+        self.saved_volume: float | None = volume
+        self.gain: AppliedGain | None = None
+        self._playing: QueuedSource | None = None
+        self._state = State.STOPPED
+        self._ticker: asyncio.Task[None] | None = None
+        # A track change waiting to be heard.
+        self._pending: asyncio.TimerHandle | None = None
+        self._cover_for: int | None = None
+        self._tasks: set[asyncio.Task[Any]] = set()
+
+        v = self.view
+        v.volume = volumes.percent(self.volume)
+        v.max_volume = volumes.MAX_PERCENT
+        v.play_pause = self._play_pause
+        v.stop = self._stop
+        v.set_stop_after = self._set_stop_after
+        v.previous = self._previous
+        v.next = self._next
+        v.seek = self._seek
+        v.set_repeat = self._set_repeat
+        v.set_shuffle = self._set_shuffle
+        v.volume_changed = self._volume_changed
+        self._clear_now_playing()
+        self._show_level()
+
+    @property
+    def saved(self) -> float:
+        """The volume to keep for the next start."""
+        if self.saved_volume is not None:
+            return self.saved_volume
+        return round(self.volume, 6)
+
+    def attach(self, engine: "Engine") -> None:
+        self.engine = engine
+        engine.volume = self.volume
+
+    def set_live(self, live: LivePlaylist) -> None:
+        self.live = live
+        self.playlist_changed()
+
+    def close(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        if self._ticker is not None:
+            self._ticker.cancel()
+            self._ticker = None
+        if self._pending is not None:
+            self._pending.cancel()
+            self._pending = None
+
+    # From the live playlist and the engine
+
+    def started(self, source: QueuedSource, gain: AppliedGain) -> None:
+        """A track started: shown at once if nothing was playing, else
+        once it's heard."""
+        if self._pending is not None:
+            self._pending.cancel()
+            self._pending = None
+        delay = 0.0
+        if (
+            self._playing is not None
+            and self._state is State.PLAYING
+            and self.engine is not None
+        ):
+            delay = self.engine.output_delay()
+        if delay > 0:
+
+            def show() -> None:
+                self._pending = None
+                self._show_started(source, gain)
+
+            self._pending = asyncio.get_running_loop().call_later(delay, show)
+        else:
+            self._show_started(source, gain)
+
+    def state_changed(self, state: State) -> None:
+        self._state = state
+        v = self.view
+        playing = state is State.PLAYING
+        v.state = self._states[state]
+        if playing and self._ticker is None:
+            self._ticker = asyncio.get_running_loop().create_task(self._tick())
+        elif not playing and self._ticker is not None:
+            self._ticker.cancel()
+            self._ticker = None
+        if state is State.STOPPED:
+            if self._pending is not None:
+                self._pending.cancel()
+                self._pending = None
+            self._clear_now_playing()
+        elif self.engine is not None and self._pending is None:
+            self._show_position(self.engine.position() or 0.0)
+
+    def playlist_changed(self) -> None:
+        """Repeat, shuffle or "stop after the current track" may have
+        changed."""
+        live = self.live
+        if live is None:
+            return
+        v = self.view
+        v.repeat = live.repeat.value
+        v.shuffle = live.shuffle.value
+        v.stop_after = live.stop_after
+
+    def error(self, error: PlaybackError) -> None:
+        name = error.source.path if error.source is not None else "?"
+        then = "skipped" if error.skipped_to is not None else "stopped"
+        print(
+            f"roquette: can't play {name} ({error.problem.value}: {error.message});"
+            f" {then}",
+            file=sys.stderr,
+        )
+
+    # Now playing
+
+    def _show_started(self, source: QueuedSource, gain: AppliedGain) -> None:
+        playable = source.playable
+        if playable is None:
+            return
+        self._playing = source
+        self.gain = gain
+        track = playable.text
+        v = self.view
+        v.title = track.title
+        v.artist = f"{track.artist} · {track.album}" if track.album else track.artist
+        v.rating = ""
+        v.duration = source.length or track.length
+        v.duration_text = format_length(v.duration)
+        self._show_position(
+            (self.engine.position() or 0.0) if self.engine is not None else 0.0
+        )
+        self._show_level()
+        self._show_cover(playable.album_id)
+        if self.on_shown is not None:
+            self.on_shown(source)
+
+    def _clear_now_playing(self) -> None:
+        self._playing = None
+        self.gain = None
+        v = self.view
+        v.title = ""
+        v.artist = ""
+        v.rating = ""
+        v.duration = 0.0
+        v.duration_text = format_length(0)
+        v.has_cover = False
+        self._cover_for = None
+        self._show_position(0.0)
+        self._show_level()
+
+    def _show_position(self, position: float) -> None:
+        self.view.position = position
+        self.view.position_text = format_length(position)
+
+    async def _tick(self) -> None:
+        # Only while playing; paused or stopped, nothing wakes up. Every
+        # change of the display costs a few frames, so it changes once a
+        # second, when the text does.
+        while True:
+            position = self.engine.position() if self.engine is not None else None
+            if position is None or self._pending is not None:
+                await asyncio.sleep(1.0)
+                continue
+            self._show_position(position)
+            await asyncio.sleep(1.0 - position % 1.0 + TICK_DELAY)
+
+    def _show_cover(self, album_id: int) -> None:
+        """The release's cover, decoded off the event loop at the size
+        it's shown at."""
+        if album_id == self._cover_for:
+            return
+        self._cover_for = album_id
+        self.view.has_cover = False
+        if not album_id or self.covers is None or self.release_text is None:
+            return
+        load_text = self.release_text
+        size = round(COVER_SIZE * self.window.scale_factor)
+        covers = self.covers
+        thumbnails = self.thumbnails
+
+        async def load() -> None:
+            from roquette.covers import load_cover
+
+            found: dict[int, ReleaseText] = await load_text([album_id])
+            text = found.get(album_id)
+            if text is None or text.cover is None:
+                return
+            path = text.cover
+            try:
+                pixels: Pixels = await self.inbox.run(
+                    covers, lambda: load_cover(path, size, thumbnails)
+                )
+            except OSError:
+                return
+            if self._cover_for != album_id:
+                return
+            shape = (pixels.height, pixels.width, 3)
+            self.view.cover = slint.Image.load_from_array(
+                memoryview(pixels.data).cast("B", shape)
+            )
+            self.view.has_cover = True
+
+        task = asyncio.get_running_loop().create_task(load())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # The volume
+
+    def _show_level(self) -> None:
+        level = volumes.level(volumes.percent(self.volume), self.gain)
+        v = self.view
+        v.volume_text = level.volume_text
+        v.level_text = level.level_text
+        v.clip_at = level.clip_at
+        v.limited = level.limited
+        v.clipping = level.clipping
+        v.gain_details = slint.ListModel(list(level.details))
+
+    def _volume_changed(self, percent: float) -> None:
+        self.volume = volumes.factor(percent)
+        self.saved_volume = None
+        if self.engine is not None:
+            self.engine.volume = self.volume
+        self._show_level()
+        if self.on_volume_changed is not None:
+            self.on_volume_changed()
+
+    # The controls
+
+    def _play_pause(self) -> None:
+        if self.live is not None:
+            self.live.play_pause()
+
+    def _stop(self) -> None:
+        if self.live is not None:
+            self.live.stop()
+
+    def _set_stop_after(self, stop: bool) -> None:
+        if self.live is not None:
+            self.live.stop_after = stop
+
+    def _previous(self) -> None:
+        if self.live is not None:
+            self.live.previous()
+
+    def _next(self) -> None:
+        if self.live is not None:
+            self.live.next()
+
+    def _seek(self, position: float) -> None:
+        if self.engine is not None and self.engine.current is not None:
+            self.engine.seek(position)
+            self._show_position(position)
+
+    def _set_repeat(self, mode: str) -> None:
+        if self.live is not None:
+            self.live.repeat = Repeat(mode)
+
+    def _set_shuffle(self, mode: str) -> None:
+        if self.live is not None:
+            self.live.shuffle = Shuffle(mode)

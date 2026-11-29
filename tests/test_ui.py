@@ -20,7 +20,6 @@ from typing import Any, cast
 
 import pytest
 
-from roquette.library.grouping import Groups
 from roquette.library.index import Playable, PlaylistItem, TrackText
 from roquette.measure import Stopwatch
 from roquette.modules.tracks import TrackList
@@ -32,7 +31,8 @@ from roquette.settings import state
 from roquette.settings.state import UiState
 from roquette.threads import Inbox
 from roquette.ui import window as ui
-from roquette.ui.window import WindowOptions, load_ui, volume_factor, volume_percent
+from roquette.ui.modules import ModuleUi
+from roquette.ui.window import WindowOptions, load_ui
 from tests.test_live import FakePlayer
 
 
@@ -42,17 +42,6 @@ def test_compiles(name: str, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING)
     load_ui(name)
     assert [r.getMessage() for r in caplog.records] == []
-
-
-def test_volume_factor() -> None:
-    assert volume_factor(0) == 0.0
-    assert volume_factor(100) == 1.0
-    assert volume_factor(50) == 0.125
-    assert volume_factor(150) == 1.0
-    assert volume_percent(0.125) == pytest.approx(50)
-    assert volume_percent(1.0) == 100.0
-    assert volume_percent(2.0) == 100.0
-    assert volume_percent(-1) == 0.0
 
 
 class FakeLibrary:
@@ -91,9 +80,24 @@ def text(n: int) -> TrackText:
     return TrackText(f"Track {n}", "Artist", "Album", "Artist", 1, n, 60.0)
 
 
+def stub_window() -> SimpleNamespace:
+    """A stand-in for the Slint window, with its globals."""
+    return SimpleNamespace(
+        window_width=0,
+        window_height=0,
+        scale_factor=1.0,
+        Theme=SimpleNamespace(cover_size=160),
+        TracksModule=SimpleNamespace(),
+        CoversModule=SimpleNamespace(),
+        Transport=SimpleNamespace(),
+        Autoscroll=SimpleNamespace(),
+    )
+
+
 COMPILED = SimpleNamespace(
-    MainWindow=lambda: SimpleNamespace(volume=80.0, window_width=0, window_height=0),
+    MainWindow=stub_window,
     PlaylistRowKind=Enum("PlaylistRowKind", "release track version"),
+    PlayState=Enum("PlayState", "stopped playing paused"),
 )
 
 
@@ -113,6 +117,7 @@ def window_with_playlist(
     window.live.on_started = window._started
     window.live.on_changed = window._playlist_changed
     window.live.attach(player)
+    window.transport.set_live(window.live)
     return window, library, player, inbox
 
 
@@ -121,7 +126,12 @@ async def settle(window: ui.MainWindow) -> None:
     live = window.live
     assert live is not None
     async with asyncio.timeout(10):
-        while window._tasks or live._tasks or live._loading is not None:
+        while (
+            window._tasks
+            or window.actions.busy
+            or live._tasks
+            or live._loading is not None
+        ):
             await asyncio.sleep(0.001)
 
 
@@ -149,8 +159,8 @@ def test_the_pane_shows_the_live_playlist() -> None:
     async def main() -> None:
         window, library, player, inbox = window_with_playlist()
         library.slow.set()
-        window._add([2, 3])
-        window._add([4], how="next")
+        window.actions.append([2, 3])
+        window.actions.play_next([4])
         await settle(window)
         assert [window.pane.row(i).title for i in range(len(window.pane))] == [
             "Album",
@@ -160,13 +170,13 @@ def test_the_pane_shows_the_live_playlist() -> None:
         ]
         assert window.playlist_model.row_count() == 4
         # Playing: the marker moves, and so does the now-playing display.
-        window._add([5], play=0)
+        window.actions.append([5], play=0)
         await settle(window)
         assert window.pane.row(4).playing
         player.start(player.played[-1][0])
         await settle(window)
-        assert window.window.now_title == "Track 5"
-        window._next()
+        assert window.window.Transport.title == "Track 5"
+        window.transport._next()
         inbox.close()
 
     asyncio.run(main())
@@ -187,7 +197,7 @@ def test_the_live_playlist_is_kept(tmp_path: Path) -> None:
         assert live.current is live.playlist[0]
         assert window.playlist_file is not None
         window.playlist_file.delay = 0.0
-        window._add([9], pinned=True)
+        window.actions.append([9], pinned=True)
         await settle(window)
         window.close()
         inbox.close()
@@ -212,7 +222,7 @@ def test_tracks_added_while_the_playlist_is_read_are_kept(tmp_path: Path) -> Non
         library.slow.set()
         assert window.playlist_file is not None
         window.playlist_file.delay = 60.0
-        window._add([9])
+        window.actions.append([9])
         await settle(window)
         await window.load_playlist()
         live = window.live
@@ -235,7 +245,7 @@ def test_a_playlist_that_cant_be_read_isnt_saved_over(tmp_path: Path) -> None:
         )
         library.slow.set()
         await window.load_playlist()
-        window._add([9])
+        window.actions.append([9])
         await settle(window)
         window.close()
         inbox.close()
@@ -261,14 +271,14 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
         )
         window, _, _, inbox = window_with_playlist(options)
         w = window.window
-        assert w.volume == pytest.approx(50)
+        assert w.Transport.volume == pytest.approx(50)
         assert (w.initial_width, w.initial_height) == (1000.0, 700.0)
         assert (w.nav_width, w.playlist_width) == (150.0, 250.0)
-        assert w.module == 1
+        assert (w.module, w.module_id) == (1, "covers")
         assert not w.playlist_left
         # Shown: the window's size is its own.
         w.window_width, w.window_height = 1200, 900
-        window._volume_changed(100)
+        window.transport._volume_changed(100)
         assert window.engine is None
         window.close()
         inbox.close()
@@ -297,20 +307,20 @@ def test_an_unchanged_ui_state_isnt_written(tmp_path: Path) -> None:
     assert not path.exists()
 
 
-def test_a_volume_above_100_percent_is_kept() -> None:
-    """The slider stops at 100 %; the factor saved is kept until it moves."""
+def test_a_volume_above_the_controls_end_is_kept() -> None:
+    """The control stops at 150 %; the factor saved is kept until it moves."""
 
     async def main() -> None:
         inbox = Inbox(asyncio.get_running_loop())
-        options = WindowOptions(state=UiState(volume=1.5))
+        options = WindowOptions(state=UiState(volume=5.0))
         window = ui.MainWindow(COMPILED, options, Stopwatch(False), inbox)
-        assert window.window.volume == 100.0
-        assert window.ui_state().volume == 1.5
-        window.engine = cast(Any, SimpleNamespace(volume=1.0))
-        window._volume_changed(50)
+        assert window.window.Transport.volume == pytest.approx(150)
+        assert window.ui_state().volume == 5.0
+        window.transport.engine = cast(Any, SimpleNamespace(volume=1.0))
+        window.transport._volume_changed(50)
         assert window.ui_state().volume == 0.125
-        assert window.engine.volume == 0.125
-        window.engine = None
+        assert window.transport.engine.volume == 0.125
+        window.transport.engine = None
         window.close()
         inbox.close()
 
@@ -332,48 +342,34 @@ class LockedLibrary:
 
 def test_a_failed_sort_keeps_the_header() -> None:
     """The header shows the order of the rows, not of a failed sort."""
+    from roquette.ui.modules.tracks import TracksModule
 
     async def main() -> None:
         inbox = Inbox(asyncio.get_running_loop())
-        window = ui.MainWindow(COMPILED, WindowOptions(), Stopwatch(False), inbox)
         library = LockedLibrary()
+        services = SimpleNamespace(library=library, select=lambda context: None)
+        module = TracksModule(
+            cast(Any, services), ModuleUi(stub_window(), inbox, Stopwatch(False))
+        )
+        view = module.view
         tracks = TrackList(
             array("q", [1, 2, 3]), lambda ids: asyncio.sleep(0, {}), lambda rows: None
         )
-        window.library = cast(Any, library)
-        window.collection = cast(Any, SimpleNamespace())
-        window.track_list = tracks
-        window._track_sort(1)
-        while window._tasks:
+        module.collection = cast(Any, SimpleNamespace())
+        module.tracks = tracks
+        module._sort(1)
+        while module._tasks:
             await asyncio.sleep(0)
-        assert (window.window.track_sort_column, tracks.ascending) == (1, True)
+        assert (view.sort_column, tracks.ascending) == (1, True)
         library.locked = True
-        window._track_sort(2)
-        assert window.window.track_sort_column == 2
-        while window._tasks:
+        module._sort(2)
+        assert view.sort_column == 2
+        while module._tasks:
             await asyncio.sleep(0)
-        assert (window.window.track_sort_column, tracks.sort_column) == (1, 1)
-        assert window.window.track_sort_ascending
+        assert (view.sort_column, tracks.sort_column) == (1, 1)
+        assert view.sort_ascending
         assert list(tracks._ids) == [3, 2, 1]
-        inbox.close()
-
-    asyncio.run(main())
-
-
-def test_release_of_track() -> None:
-    async def main() -> None:
-        inbox = Inbox(asyncio.get_running_loop())
-        window = ui.MainWindow(COMPILED, WindowOptions(), Stopwatch(False), inbox)
-        # A release of tracks 5 and 6, and a singleton, 7.
-        groups = Groups(array("I", [0, 2, 3]), array("q", [9, 0]), array("I", [1, 1]))
-        tracks = SimpleNamespace(ids=array("q", [5, 6, 7]))
-        window.collection = cast(
-            Any, SimpleNamespace(index=SimpleNamespace(tracks=tracks), groups=groups)
-        )
-        assert window._release_of_track(6, None) == [5, 6]
-        assert window._release_of_track(6, 1) == [5, 6]
-        assert window._release_of_track(7, None) == [7]
-        assert window._release_of_track(8, None) == [8]
+        module.close()
         inbox.close()
 
     asyncio.run(main())

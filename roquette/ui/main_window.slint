@@ -4,12 +4,15 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Splitter } from "splitter.slint";
-import { TrackRow, TrackTable } from "track_table.slint";
-import { CoverCell, CoverGrid, CoverRow } from "cover_grid.slint";
 import { PlaylistPane, PlaylistRow, PlaylistRowKind } from "playlist_pane.slint";
-import { TransportBar } from "transport_bar.slint";
+import { PlayState, Transport, TransportBar } from "transport_bar.slint";
+import { Autoscroll } from "autoscroll.slint";
+import { TrackRow, TracksModule, TracksView } from "tracks_module.slint";
+import { CoverCell, CoverRow, CoversModule, CoversView } from "covers_module.slint";
 
-export { Theme, TrackRow, CoverCell, CoverRow, PlaylistRow, PlaylistRowKind }
+export { Theme, PlaylistRow, PlaylistRowKind, PlayState, Transport, Autoscroll }
+// The modules' interfaces (roquette/ui/modules/).
+export { TrackRow, TracksModule, CoverCell, CoverRow, CoversModule }
 
 component NavEntry inherits Rectangle {
     in property <string> title;
@@ -130,37 +133,18 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Navigation
+    // Navigation: the modules' titles, the one shown, and its id
+    // (roquette.modules.host), which decides the view made below.
     in property <[string]> modules: ["Tracks", "Covers"];
-    in-out property <int> module: 0;
+    in property <int> module: 0;
+    in property <string> module-id: "tracks";
     in property <string> status;
     in-out property <length> nav-width: 160px;
     callback module-selected(index: int);
 
-    // Tracks
-    in property <[TrackRow]> track-rows;
-    in property <int> track-current: -1;
-    in property <int> track-sort-column: 0;
-    in property <bool> track-sort-ascending: true;
-    callback track-select(row: int);
-    callback track-activate(row: int);
-    callback track-sort(column: int);
-    callback track-navigate(key: string, page: int);
-    callback track-menu(row: int, action: string);
-    pure callback track-drag-data(row: int) -> data-transfer;
-
-    // Covers
-    in property <[CoverRow]> cover-rows;
-    in property <int> cover-current: -1;
     // The physical pixels per logical pixel, for decoding covers to the
     // size they're shown at.
     out property <float> scale-factor: 1px / 1phx;
-    callback cover-columns-changed(columns: int);
-    callback cover-cells-shown-changed(cells: int);
-    callback cover-select(index: int);
-    callback cover-activate(index: int);
-    callback cover-navigate(key: string, columns: int);
-    pure callback cover-drag-data(index: int) -> data-transfer;
 
     // Playlist
     // On the left of the window, or on the right; set before it's shown.
@@ -173,28 +157,6 @@ export component MainWindow inherits Window {
     callback playlist-choose(row: int);
     callback playlist-navigate(key: string);
     callback playlist-dropped(data: data-transfer);
-
-    // Transport
-    in property <string> now-title;
-    in property <string> now-artist;
-    in property <string> now-rating;
-    in property <bool> playing;
-    in property <float> position;
-    in property <float> duration;
-    in property <string> position-text;
-    in property <string> duration-text;
-    callback play-pause();
-    callback previous();
-    callback next();
-    callback seek(position: float);
-    in-out property <float> volume: 80;
-    callback volume-changed(volume: float);
-
-    // The autoscroll measurement: scrolls the module shown from top to
-    // bottom at `autoscroll-speed`, then calls `autoscroll-finished`.
-    in-out property <bool> autoscrolling;
-    in property <length> autoscroll-speed: 8000px;
-    callback autoscroll-finished();
 
     VerticalLayout {
         HorizontalLayout {
@@ -237,7 +199,6 @@ export component MainWindow inherits Window {
                 current: root.module;
                 status: root.status;
                 select(index) => {
-                    root.module = index;
                     root.module-selected(index);
                 }
             }
@@ -249,106 +210,16 @@ export component MainWindow inherits Window {
                 max-size: 400px;
             }
 
-            // Only the module shown exists; the other one is created when
-            // it's selected. What's wider than the space it has (the track
-            // table's header) doesn't cover the panes beside it.
+            // Only the module shown exists (`module-id`); the others are
+            // made when they're selected. What's wider than the space it
+            // has (the track table's header) doesn't cover the panes
+            // beside it.
             Rectangle {
                 horizontal-stretch: 1;
                 clip: true;
 
-                if root.module == 0: Rectangle {
-                    tracks := TrackTable {
-                        rows: root.track-rows;
-                        current: root.track-current;
-                        sort-column: root.track-sort-column;
-                        sort-ascending: root.track-sort-ascending;
-                        init => {
-                            self.focus();
-                        }
-                        select(row) => {
-                            root.track-select(row);
-                        }
-                        activate(row) => {
-                            root.track-activate(row);
-                        }
-                        sort(column) => {
-                            root.track-sort(column);
-                        }
-                        navigate(key, page) => {
-                            root.track-navigate(key, page);
-                        }
-                        menu(row, action) => {
-                            root.track-menu(row, action);
-                        }
-                        drag-data(row) => {
-                            return root.track-drag-data(row);
-                        }
-                    }
-
-                    Timer {
-                        interval: 16ms;
-                        running: root.autoscrolling;
-                        triggered => {
-                            // Nothing to scroll yet: the rows aren't there.
-                            if tracks.scroll-range <= 0 {
-                                return;
-                            }
-                            if -tracks.content-y >= tracks.scroll-range {
-                                root.autoscrolling = false;
-                                root.autoscroll-finished();
-                            } else {
-                                tracks.content-y = max(-tracks.scroll-range, tracks.content-y - root.autoscroll-speed * self.interval / 1s);
-                            }
-                        }
-                    }
-                }
-
-                if root.module == 1: Rectangle {
-                    covers := CoverGrid {
-                        rows: root.cover-rows;
-                        current: root.cover-current;
-                        init => {
-                            self.focus();
-                            root.cover-columns-changed(self.columns);
-                            root.cover-cells-shown-changed(self.cells-shown);
-                        }
-                        columns-changed(columns) => {
-                            root.cover-columns-changed(columns);
-                        }
-                        cells-shown-changed(cells) => {
-                            root.cover-cells-shown-changed(cells);
-                        }
-                        select(index) => {
-                            root.cover-select(index);
-                        }
-                        activate(index) => {
-                            root.cover-activate(index);
-                        }
-                        navigate(key, columns) => {
-                            root.cover-navigate(key, columns);
-                        }
-                        drag-data(index) => {
-                            return root.cover-drag-data(index);
-                        }
-                    }
-
-                    Timer {
-                        interval: 16ms;
-                        running: root.autoscrolling;
-                        triggered => {
-                            // Nothing to scroll yet: the rows aren't there.
-                            if covers.scroll-range <= 0 {
-                                return;
-                            }
-                            if -covers.content-y >= covers.scroll-range {
-                                root.autoscrolling = false;
-                                root.autoscroll-finished();
-                            } else {
-                                covers.content-y = max(-covers.scroll-range, covers.content-y - root.autoscroll-speed * self.interval / 1s);
-                            }
-                        }
-                    }
-                }
+                if root.module-id == "tracks": TracksView { }
+                if root.module-id == "covers": CoversView { }
             }
 
             if root.playlist-left: Splitter {
@@ -365,7 +236,6 @@ export component MainWindow inherits Window {
                 current: root.module;
                 status: root.status;
                 select(index) => {
-                    root.module = index;
                     root.module-selected(index);
                 }
             }
@@ -400,32 +270,6 @@ export component MainWindow inherits Window {
             }
         }
 
-        TransportBar {
-            title: root.now-title;
-            artist: root.now-artist;
-            rating: root.now-rating;
-            playing: root.playing;
-            position: root.position;
-            duration: root.duration;
-            position-text: root.position-text;
-            duration-text: root.duration-text;
-            play-pause => {
-                root.play-pause();
-            }
-            previous => {
-                root.previous();
-            }
-            next => {
-                root.next();
-            }
-            seek(position) => {
-                root.seek(position);
-            }
-            volume <=> root.volume;
-            volume-changed(volume) => {
-                root.volume-changed(volume);
-            }
-        }
+        TransportBar { }
     }
 }
-

@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+// The autoscroll measurement (scripts/measure.sh): the module shown
+// scrolls from top to bottom at `speed`, then calls `finished`.
+export global Autoscroll {
+    in-out property <bool> running;
+    in property <length> speed: 8000px;
+    callback finished();
+}
+
+// Scrolls a view's content while the measurement runs.
+export component AutoscrollTimer {
+    in property <length> scroll-range;
+    in-out property <length> content-y;
+
+    Timer {
+        interval: 16ms;
+        running: Autoscroll.running;
+        triggered => {
+            // Nothing to scroll yet: the rows aren't there.
+            if root.scroll-range <= 0 {
+                return;
+            }
+            if -root.content-y >= root.scroll-range {
+                Autoscroll.running = false;
+                Autoscroll.finished();
+            } else {
+                root.content-y = max(-root.scroll-range, root.content-y - Autoscroll.speed * self.interval / 1s);
+            }
+        }
+    }
+}

@@ -203,8 +203,9 @@ def run(args: argparse.Namespace) -> int:
     )
     window: ui.MainWindow | None = None
     library: LibraryService | None = None
-    # GStreamer is loaded here, once the library is shown.
-    pool = ThreadPoolExecutor(1, "roquette gstreamer")
+    # GStreamer is loaded here, once the library is shown; then it
+    # decodes the now-playing cover.
+    pool = ThreadPoolExecutor(1, "roquette worker")
     status = 0
 
     async def main() -> None:
@@ -212,7 +213,7 @@ def run(args: argparse.Namespace) -> int:
         stopwatch.mark("event loop running")
         loop = asyncio.get_running_loop()
         inbox = Inbox(loop)
-        window = ui.MainWindow(compiled, options, stopwatch, inbox)
+        window = ui.MainWindow(compiled, options, stopwatch, inbox, pool)
         window.show()
         stopwatch.mark("window created")
         library = LibraryService(inbox, library_config)

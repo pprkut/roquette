@@ -1,54 +1,137 @@
 // SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 // SPDX-License-Identifier: MIT
 
-import { Palette, Slider } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { SeekBar } from "seek_bar.slint";
+import { VolumeSlider } from "volume_control.slint";
 
-component TransportButton inherits Rectangle {
-    in property <string> glyph;
+export enum PlayState { stopped, playing, paused }
+
+// The transport bar's interface to roquette/ui/transport.py.
+export global Transport {
+    // Now playing.
+    in property <string> title;
+    in property <string> artist;
+    in property <string> rating;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <PlayState> state;
+    // Stop after the current track.
+    in property <bool> stop-after;
+    // "off", "track", "playlist"; "off", "tracks", "releases".
+    in property <string> repeat: "off";
+    in property <string> shuffle: "off";
+    // Seconds.
+    in property <float> position;
+    in property <float> duration;
+    in property <string> position-text: "0:00";
+    in property <string> duration-text: "0:00";
+    // The volume in percent (`roquette.playback.volume`), and the
+    // ReplayGain of the playing track: where it clips (in percent, below
+    // 0 if not within the range), the level of volume and gain, and the
+    // details.
+    in-out property <float> volume: 100;
+    in property <float> max-volume: 150;
+    in property <float> clip-at: -1;
+    in property <string> volume-text: "100 %";
+    in property <string> level-text;
+    in property <bool> limited;
+    in property <bool> clipping;
+    in property <[string]> gain-details;
+
+    callback play-pause();
+    callback stop();
+    callback set-stop-after(stop: bool);
+    callback previous();
+    callback next();
+    callback seek(position: float);
+    callback set-repeat(mode: string);
+    callback set-shuffle(mode: string);
+    callback volume-changed(volume: float);
+
+    // m:ss, or h:mm:ss, for a seek bar drag.
+    public pure function time-text(seconds: float) -> string {
+        let total = floor(max(seconds, 0));
+        let hours = floor(total / 3600);
+        let minutes = floor(mod(total, 3600) / 60);
+        let rest = mod(total, 60);
+        let mm = hours > 0 && minutes < 10 ? "0\{minutes}" : "\{minutes}";
+        let ss = rest < 10 ? "0\{rest}" : "\{rest}";
+        return hours > 0 ? "\{hours}:\{mm}:\{ss}" : "\{mm}:\{ss}";
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <string> shape;
+    in property <bool> outline;
     in property <length> size: 32px;
+    in property <length> icon-size: root.size * 0.6;
+    // A mode that is on.
+    in property <bool> active;
+    in property <bool> enabled: true;
     callback clicked();
+    callback menu(position: Point);
 
     width: root.size;
     height: root.size;
     border-radius: self.width / 2;
-    background: touch.pressed ? Theme.selection(true) : touch.has-hover ? Theme.hover : transparent;
+    background: touch.pressed ? Theme.selection(true) : touch.has-hover ? Theme.hover : root.active ? Palette.accent-background.with-alpha(0.15) : transparent;
 
-    Text {
-        text: root.glyph;
-        font-size: root.size * 0.5;
-        color: Palette.foreground;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        shape: root.shape;
+        outline: root.outline;
+        size: root.icon-size;
+        color: root.active ? Palette.accent-background : Palette.foreground;
+        opacity: root.enabled ? 1 : 0.4;
     }
 
+    @children
+
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => {
             root.clicked();
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.menu({ x: self.mouse-x, y: self.mouse-y });
+            }
+        }
+    }
+}
+
+// The details of the volume and the playing track's ReplayGain.
+component GainPopup inherits PopupWindow {
+    in property <[string]> lines;
+
+    close-policy: close-on-click-outside;
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-width: 1px;
+        border-color: Theme.separator;
+        border-radius: 4px;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000040;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+
+            for line in root.lines: Text {
+                text: line;
+                color: Palette.foreground;
+            }
         }
     }
 }
 
 // Now playing, play controls, seek bar and volume.
 export component TransportBar inherits Rectangle {
-    in property <string> title;
-    in property <string> artist;
-    in property <string> rating;
-    in property <bool> playing;
-    // Seconds.
-    in property <float> position;
-    in property <float> duration;
-    in property <string> position-text;
-    in property <string> duration-text;
-    in-out property <float> volume: 80;
-
-    callback previous();
-    callback play-pause();
-    callback next();
-    callback seek(position: float);
-    // 0–100, on the slider's scale.
-    callback volume-changed(volume: float);
-
     height: 64px;
     background: Palette.alternate-background;
 
@@ -67,23 +150,31 @@ export component TransportBar inherits Rectangle {
             width: 48px;
             height: 48px;
             y: (parent.height - self.height) / 2;
-            background: Theme.cover-placeholder;
+            background: Transport.has-cover ? transparent : Theme.cover-placeholder;
+
+            if Transport.has-cover: Image {
+                width: parent.width;
+                height: parent.height;
+                source: Transport.cover;
+                image-fit: contain;
+            }
         }
 
         VerticalLayout {
             width: 220px;
+            horizontal-stretch: 0;
             alignment: center;
             spacing: 2px;
 
             Text {
-                text: root.title;
+                text: Transport.title;
                 overflow: elide;
                 font-weight: 600;
                 color: Palette.foreground;
             }
 
             Text {
-                text: root.artist;
+                text: Transport.artist;
                 overflow: elide;
                 font-size: 0.85rem;
                 color: Palette.foreground;
@@ -91,87 +182,275 @@ export component TransportBar inherits Rectangle {
             }
 
             Text {
-                text: root.rating;
+                text: Transport.rating;
                 font-size: 0.85rem;
                 color: Theme.rating;
             }
         }
 
         HorizontalLayout {
+            horizontal-stretch: 0;
             alignment: center;
-            spacing: 4px;
+            spacing: 2px;
 
-            TransportButton {
+            IconButton {
                 y: (parent.height - self.height) / 2;
-                glyph: "⏮";
+                shape: Icons.previous;
                 clicked => {
-                    root.previous();
+                    Transport.previous();
                 }
             }
 
-            TransportButton {
+            IconButton {
                 y: (parent.height - self.height) / 2;
                 size: 40px;
-                glyph: root.playing ? "⏸" : "▶";
+                shape: Transport.state == PlayState.playing ? Icons.pause : Icons.play;
                 clicked => {
-                    root.play-pause();
+                    Transport.play-pause();
                 }
             }
 
-            TransportButton {
+            // Stop; its menu stops after the current track.
+            stop := IconButton {
                 y: (parent.height - self.height) / 2;
-                glyph: "⏭";
+                shape: Icons.stop;
+                active: Transport.stop-after;
                 clicked => {
-                    root.next();
+                    Transport.stop();
+                }
+                menu(position) => {
+                    stop-menu.show(position);
+                }
+
+                stop-menu := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: @tr("Stop after the current track");
+                            checkable: true;
+                            checked: Transport.stop-after;
+                            activated => {
+                                Transport.set-stop-after(!Transport.stop-after);
+                            }
+                        }
+                    }
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                shape: Icons.next;
+                clicked => {
+                    Transport.next();
+                }
+            }
+
+            Rectangle {
+                width: 6px;
+            }
+
+            // A click goes to the next mode, the menu to any.
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                shape: Transport.repeat == "track" ? Icons.repeat-track : Icons.repeat;
+                outline: true;
+                active: Transport.repeat != "off";
+                clicked => {
+                    Transport.set-repeat(Transport.repeat == "off" ? "playlist" : Transport.repeat == "playlist" ? "track" : "off");
+                }
+                menu(position) => {
+                    repeat-menu.show(position);
+                }
+
+                repeat-menu := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: @tr("Don't repeat");
+                            checkable: true;
+                            checked: Transport.repeat == "off";
+                            activated => {
+                                Transport.set-repeat("off");
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Repeat the playlist");
+                            checkable: true;
+                            checked: Transport.repeat == "playlist";
+                            activated => {
+                                Transport.set-repeat("playlist");
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Repeat the track");
+                            checkable: true;
+                            checked: Transport.repeat == "track";
+                            activated => {
+                                Transport.set-repeat("track");
+                            }
+                        }
+                    }
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                shape: Icons.shuffle;
+                outline: true;
+                active: Transport.shuffle != "off";
+                clicked => {
+                    Transport.set-shuffle(Transport.shuffle == "off" ? "tracks" : Transport.shuffle == "tracks" ? "releases" : "off");
+                }
+                menu(position) => {
+                    shuffle-menu.show(position);
+                }
+
+                // Shuffling releases: a record at the corner.
+                if Transport.shuffle == "releases": Icon {
+                    x: parent.width - self.width - 2px;
+                    y: parent.height - self.height - 2px;
+                    shape: Icons.disc;
+                    size: 12px;
+                    color: Palette.accent-background;
+                }
+
+                shuffle-menu := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: @tr("Don't shuffle");
+                            checkable: true;
+                            checked: Transport.shuffle == "off";
+                            activated => {
+                                Transport.set-shuffle("off");
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Shuffle the tracks");
+                            checkable: true;
+                            checked: Transport.shuffle == "tracks";
+                            activated => {
+                                Transport.set-shuffle("tracks");
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Shuffle the releases");
+                            checkable: true;
+                            checked: Transport.shuffle == "releases";
+                            activated => {
+                                Transport.set-shuffle("releases");
+                            }
+                        }
+                    }
                 }
             }
         }
 
+        // The seek bar takes the room the rest leaves, at the bar's
+        // height (a waveform's, later).
         HorizontalLayout {
             horizontal-stretch: 1;
             spacing: 8px;
 
             Text {
-                text: root.position-text;
+                min-width: 36px;
+                text: Transport.position-text;
+                horizontal-alignment: right;
                 vertical-alignment: center;
                 color: Palette.foreground;
             }
 
-            Slider {
+            seek := SeekBar {
                 horizontal-stretch: 1;
-                minimum: 0;
-                maximum: max(1, root.duration);
-                value: root.position;
-                released(value) => {
-                    root.seek(value);
+                position: Transport.position;
+                duration: Transport.duration;
+                time-text(seconds) => {
+                    return Transport.time-text(seconds);
+                }
+                seek(position) => {
+                    Transport.seek(position);
                 }
             }
 
             Text {
-                text: root.duration-text;
+                min-width: 36px;
+                text: Transport.duration-text;
                 vertical-alignment: center;
                 color: Palette.foreground;
             }
         }
 
+        // The volume, and the level with the playing track's ReplayGain;
+        // the button shows the details.
         HorizontalLayout {
+            horizontal-stretch: 0;
             spacing: 4px;
 
-            Text {
-                text: "🔊";
-                vertical-alignment: center;
-                color: Palette.foreground;
+            gain-button := IconButton {
+                y: (parent.height - self.height) / 2;
+                shape: Icons.speaker;
+                clicked => {
+                    gain-popup.show();
+                }
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    shape: Transport.volume > 0 ? Icons.waves : Icons.muted;
+                    outline: true;
+                    size: parent.icon-size;
+                }
             }
 
-            Slider {
-                width: 100px;
-                minimum: 0;
-                maximum: 100;
-                value <=> root.volume;
-                changed(value) => {
-                    root.volume-changed(value);
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+
+                VolumeSlider {
+                    width: 150px;
+                    value <=> Transport.volume;
+                    maximum: Transport.max-volume;
+                    clip-at: Transport.clip-at;
+                    changed(value) => {
+                        Transport.volume-changed(value);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 6px;
+
+                    Text {
+                        text: Transport.volume-text;
+                        font-size: 0.85rem;
+                        color: Palette.foreground;
+                        opacity: Theme.dim;
+                    }
+
+                    level := Text {
+                        horizontal-stretch: 1;
+                        text: Transport.level-text;
+                        horizontal-alignment: right;
+                        font-size: 0.85rem;
+                        color: Transport.clipping ? #d0453a : Transport.limited ? Theme.rating : Palette.foreground;
+                        opacity: Transport.clipping || Transport.limited ? 1 : Theme.dim;
+
+                        TouchArea {
+                            clicked => {
+                                gain-popup.show();
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    gain-popup := GainPopup {
+        x: root.width - self.width - 8px;
+        y: -self.height - 4px;
+        lines: Transport.gain-details;
     }
 }
