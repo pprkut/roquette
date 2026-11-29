@@ -201,8 +201,7 @@ def read_track_text(
     """`track_text` through a connection of the caller's."""
     sql = f"SELECT id, {_TEXT} FROM items WHERE id IN ({{}})"
     return {
-        _int(row[0]): _text(row, 1)
-        for row in _rows_by_id(connection, sql, list(ids))
+        _int(row[0]): _text(row, 1) for row in _rows_by_id(connection, sql, list(ids))
     }
 
 
