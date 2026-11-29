@@ -10,6 +10,10 @@ export { CoverCell, CoverRow }
 export global CoversModule {
     in property <[CoverRow]> rows;
     in property <int> current: -1;
+    // The grid's, also for a module made after the view: the view of the
+    // module saved as shown is made before the library is open.
+    in-out property <int> columns: 1;
+    in-out property <int> cells-shown: 0;
     callback columns-changed(columns: int);
     callback cells-shown-changed(cells: int);
     callback select(index: int);
@@ -25,13 +29,17 @@ export component CoversView inherits Rectangle {
         current: CoversModule.current;
         init => {
             self.focus();
+            CoversModule.columns = self.columns;
+            CoversModule.cells-shown = self.cells-shown;
             CoversModule.columns-changed(self.columns);
             CoversModule.cells-shown-changed(self.cells-shown);
         }
         columns-changed(columns) => {
+            CoversModule.columns = columns;
             CoversModule.columns-changed(columns);
         }
         cells-shown-changed(cells) => {
+            CoversModule.cells-shown = cells;
             CoversModule.cells-shown-changed(cells);
         }
         select(index) => {

@@ -155,9 +155,10 @@ class CoversModule(Module):
         self.view: Any = ui.window.CoversModule
         self.grid: CoverGrid | None = None
         self.model: CoverModel | None = None
-        self._columns = 1
-        self._cells_shown = 0
         v = self.view
+        # As the view has them, if it was made first.
+        self._columns = v.columns
+        self._cells_shown = v.cells_shown
         v.columns_changed = self._columns_changed
         v.cells_shown_changed = self._cells_shown_changed
         v.select = self._select

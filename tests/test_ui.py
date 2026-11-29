@@ -88,7 +88,7 @@ def stub_window() -> SimpleNamespace:
         scale_factor=1.0,
         Theme=SimpleNamespace(cover_size=160),
         TracksModule=SimpleNamespace(),
-        CoversModule=SimpleNamespace(),
+        CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
         Autoscroll=SimpleNamespace(),
     )
@@ -401,6 +401,38 @@ def test_the_cover_grid_shown_is_made_again_when_the_releases_change() -> None:
         assert module.model is not None and module.model is not first
         assert isinstance(module.view.rows, CoverModel)
         assert module.model.row_count() == 3
+        module.close()
+        inbox.close()
+
+    asyncio.run(main())
+
+
+def test_the_cover_grid_takes_the_columns_of_a_view_made_before_it() -> None:
+    """The view of the module saved as shown is made with the window,
+    before the library is open and the module made."""
+    from roquette.ui.modules.covers import CoversModule
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        library = SimpleNamespace(
+            release_text=lambda ids: asyncio.sleep(0, {}),
+            release_text_now=lambda ids: {},
+        )
+        window = stub_window()
+        window.CoversModule.columns = 5
+        window.CoversModule.cells_shown = 30
+        services = SimpleNamespace(library=library, select=lambda context: None)
+        module = CoversModule(
+            cast(Any, services), ModuleUi(window, inbox, Stopwatch(False))
+        )
+        releases = SimpleNamespace(ids=array("q", range(1, 11)))
+        module.collection_changed(
+            cast(Any, SimpleNamespace(index=SimpleNamespace(releases=releases)))
+        )
+        module.shown()
+        assert module.model is not None
+        assert module.model.columns == 5
+        assert module.model.row_count() == 2
         module.close()
         inbox.close()
 
