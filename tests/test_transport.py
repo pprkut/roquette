@@ -183,3 +183,49 @@ def test_the_volume() -> None:
         assert controls.saved == 3.375
 
     run(scenario, volume=0.125)
+
+
+def test_a_cover_that_cant_be_had_isnt_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A broken image is no cover; a locked database is tried again."""
+    import sqlite3
+    from concurrent.futures import ThreadPoolExecutor
+
+    from roquette import covers as cover_files
+    from roquette.library.index import ReleaseText
+
+    def broken_image(path: Path, size: int, thumbnails: Path | None) -> None:
+        # Not an OSError, as Pillow's DecompressionBombError isn't.
+        raise ValueError("broken")
+
+    monkeypatch.setattr(cover_files, "load_cover", broken_image)
+    broken = tmp_path / "cover.jpg"
+    locked = True
+    reads: list[int] = []
+
+    async def release_text(ids: list[int]) -> dict[int, ReleaseText]:
+        reads.extend(ids)
+        if locked:
+            raise sqlite3.OperationalError("database is locked")
+        return {i: ReleaseText("Album", "Artist", 2026, broken) for i in ids}
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        window = SimpleNamespace(Transport=SimpleNamespace(), scale_factor=1.0)
+        with ThreadPoolExecutor(1) as covers:
+            controls = TransportControls(window, PlayState, inbox, covers=covers)
+            controls.release_text = release_text
+            for _ in range(2):
+                controls._show_cover(7)
+                [task] = controls._tasks
+                async with asyncio.timeout(10):
+                    await task
+                assert not controls.view.has_cover
+                nonlocal locked
+                locked = False
+            assert reads == [7, 7]
+            controls.close()
+        inbox.close()
+
+    asyncio.run(main())

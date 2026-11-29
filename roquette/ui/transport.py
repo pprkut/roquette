@@ -12,6 +12,7 @@ waits for it. The position ticks once a second, only while playing.
 """
 
 import asyncio
+import sqlite3
 import sys
 from collections.abc import Callable
 from concurrent.futures import Executor
@@ -263,7 +264,15 @@ class TransportControls:
         async def load() -> None:
             from roquette.covers import load_cover
 
-            found: dict[int, ReleaseText] = await load_text([album_id])
+            try:
+                found: dict[int, ReleaseText] = await load_text([album_id])
+            except sqlite3.Error as error:
+                # Another program holds the lock: tried again with the
+                # next track of the release.
+                print(f"roquette: reading the cover's path: {error}", file=sys.stderr)
+                if self._cover_for == album_id:
+                    self._cover_for = None
+                return
             text = found.get(album_id)
             if text is None or text.cover is None:
                 return
@@ -272,7 +281,9 @@ class TransportControls:
                 pixels: Pixels = await self.inbox.run(
                     covers, lambda: load_cover(path, size, thumbnails)
                 )
-            except OSError:
+            except Exception:
+                # Missing or broken (Pillow raises its own errors as well):
+                # no cover, as in the Covers module.
                 return
             if self._cover_for != album_id:
                 return
