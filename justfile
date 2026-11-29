@@ -117,6 +117,10 @@ typecheck:
 test *args:
     python3 -m pytest {{args}}
 
+# Run the tests that open windows, under Xvfb (xvfb-run), as CI does for pull requests: the smoke test
+test-display *args:
+    xvfb-run --auto-servernum python3 -m pytest -m display {{args}}
+
 # Run the tests with coverage, as CI does: JUnit results in build/junit.xml, coverage in build/coverage.xml
 test-coverage *args:
     python3 -m pytest --cov --cov-report=term --cov-report=xml:build/coverage.xml --junitxml=build/junit.xml {{args}}

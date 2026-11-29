@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: CC0-1.0
+
+name: Display Tests
+
+# The tests that open windows, under Xvfb (`just test-display`): for pull
+# requests, on master, weekly for new releases of the dependencies, and
+# on demand.
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "53 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+# A new push to a branch cancels the run for the one before; on master
+# every commit is checked to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  # roquette starts, plays and scrolls each module, with the software
+  # renderer and FemtoVG (on Mesa's llvmpipe).
+  smoke:
+    name: Smoke test (Xvfb)
+    # Not on a fork's schedule.
+    if: github.event_name != 'schedule' || !github.event.repository.fork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: scripts/setup-ci.sh --display
+      - run: just test-display

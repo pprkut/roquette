@@ -146,7 +146,11 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 # Run from the checkout, without installing.
 pythonpath = ["."]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+# The tests that open windows only with `-m display` (just test-display).
+addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not display"]
+markers = [
+    "display: opens windows (just test-display runs them under Xvfb)",
+]
 xfail_strict = true
 
 [tool.coverage.run]

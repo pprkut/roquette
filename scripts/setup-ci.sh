@@ -6,10 +6,11 @@
 # dependencies and the development tools (pyproject.toml's `dev` group).
 # Not for the development machine, where they are system packages.
 #
-#   scripts/setup-ci.sh [--oldest]
+#   scripts/setup-ci.sh [--oldest] [--display]
 #
 # --oldest installs the oldest supported versions (ci/oldest.txt), with
-# what the tests need.
+# what the tests need. --display adds Xvfb, for the tests that open
+# windows (`just test-display`).
 #
 # In CI, pip installs into the Python that actions/setup-python set up.
 # In a cloud session (CLAUDE_CODE_REMOTE=true), Ubuntu's own Python
@@ -23,12 +24,23 @@ cd "$(dirname "$0")/.."
 
 constraints=()
 groups=(--group dev)
-if [ "${1:-}" = --oldest ]; then
-    constraints=(--constraint ci/oldest.txt)
-    # Only the tests run with the oldest versions (and `just`, from the
-    # repo group): the type stubs need a newer PyGObject than the oldest.
-    groups=(--group test --group repo)
-fi
+display=false
+for option in "$@"; do
+    case $option in
+        --oldest)
+            constraints=(--constraint ci/oldest.txt)
+            # Only the tests run with the oldest versions (and `just`, from
+            # the repo group): the type stubs need a newer PyGObject than
+            # the oldest.
+            groups=(--group test --group repo)
+            ;;
+        --display) display=true ;;
+        *)
+            echo "unknown option: $option" >&2
+            exit 1
+            ;;
+    esac
+done
 
 # System libraries, added with the code that needs them:
 # - PyGObject is built from source: GObject Introspection (1.0 for the
@@ -48,6 +60,10 @@ packages=(
     libinput10
     libxkbcommon-x11-0
 )
+# - Xvfb, and Mesa for the FemtoVG renderer's OpenGL.
+if [ "$display" = true ]; then
+    packages+=(xvfb xauth libegl1 libgl1-mesa-dri)
+fi
 sudo=()
 if [ "$(id -u)" != 0 ]; then
     sudo=(sudo)
