@@ -62,7 +62,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     playback.add_argument(
         "--list-outputs",
         action="store_true",
-        help="list the audio outputs, each with its --audio-sink, and quit",
+        help="list the audio outputs, each as its roquette.audio.output setting"
+        " and its --audio-sink, and quit",
     )
     playback.add_argument(
         "--audio-sink",
