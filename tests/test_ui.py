@@ -24,6 +24,7 @@ from roquette.library.index import Playable, PlaylistItem, TrackText
 from roquette.measure import Stopwatch
 from roquette.modules.tracks import TrackList
 from roquette.playback.gain import ReplayGain
+from roquette.playback.source import State
 from roquette.queue import m3u
 from roquette.queue.live import LivePlaylist
 from roquette.queue.m3u import Saved
@@ -150,6 +151,37 @@ def test_the_latest_play_wins() -> None:
         assert window.live is not None
         assert [e.item.id for e in window.live.playlist] == [2]
         assert [s.path for s, _, _ in player.played] == [Path("/m/2.flac")]
+        inbox.close()
+
+    asyncio.run(main())
+
+
+def test_the_modules_that_follow_playback_get_what_is_heard() -> None:
+    """A gapless track change is the playing context once it's shown, as
+    in the transport bar; a change stopped before isn't."""
+    from tests.test_live import GAIN
+    from tests.test_transport import FakeEngine, source
+
+    async def main() -> None:
+        window, _, _, inbox = window_with_playlist()
+        window.transport.attach(cast(Any, FakeEngine(delay=0.05)))
+        host = window.host
+
+        def playing() -> int | None:
+            return host._playing.track if host._playing is not None else None
+
+        window._started(source(1), GAIN)
+        window._state_changed(State.PLAYING)
+        assert playing() == 1
+        window._started(source(2), GAIN)
+        assert playing() == 1
+        await asyncio.sleep(0.1)
+        assert playing() == 2
+        window._started(source(3), GAIN)
+        window._state_changed(State.STOPPED)
+        await asyncio.sleep(0.1)
+        assert host._playing is None
+        window.transport.close()
         inbox.close()
 
     asyncio.run(main())

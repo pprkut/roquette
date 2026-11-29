@@ -417,6 +417,11 @@ class MainWindow:
         self.actions.replace(ids, play=start)
 
     def _started(self, source: QueuedSource, gain: AppliedGain) -> None:
+        self.transport.started(source, gain)
+
+    def _shown(self, source: QueuedSource) -> None:
+        """The track that started is shown (once it's heard): in the
+        transport bar, and by the modules that follow playback."""
         playable = source.playable
         if playable is not None:
             self.host.playing(
@@ -426,10 +431,6 @@ class MainWindow:
                     artist=playable.text.albumartist or None,
                 )
             )
-        self.transport.started(source, gain)
-
-    def _shown(self, source: QueuedSource) -> None:
-        """The track that started is shown (once it's heard)."""
         if self.engine is not None and not self._sink_noted:
             self._sink_noted = True
             self.stopwatch.note(f"audio sink: {self.engine.sink_name()}")
