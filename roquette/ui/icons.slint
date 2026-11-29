@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// The transport bar's icons, on a 24 × 24 grid: filled shapes, and
+// outlines drawn with a stroke.
+export global Icons {
+    out property <string> play: "M 8 5 L 19 12 L 8 19 Z";
+    out property <string> pause: "M 6.5 5 H 10 V 19 H 6.5 Z M 14 5 H 17.5 V 19 H 14 Z";
+    out property <string> stop: "M 6.5 6.5 H 17.5 V 17.5 H 6.5 Z";
+    out property <string> previous: "M 6 6 H 8 V 18 H 6 Z M 18 6 L 9.5 12 L 18 18 Z";
+    out property <string> next: "M 16 6 H 18 V 18 H 16 Z M 6 6 L 14.5 12 L 6 18 Z";
+    out property <string> repeat: "M 4 12 V 10 A 3 3 0 0 1 7 7 H 18 M 15 4 L 18 7 L 15 10 M 20 12 V 14 A 3 3 0 0 1 17 17 H 6 M 9 14 L 6 17 L 9 20";
+    out property <string> repeat-track: "M 4 12 V 10 A 3 3 0 0 1 7 7 H 18 M 15 4 L 18 7 L 15 10 M 20 12 V 14 A 3 3 0 0 1 17 17 H 6 M 9 14 L 6 17 L 9 20 M 11 11 L 12.5 10 V 14.5";
+    out property <string> shuffle: "M 3 7 H 6 C 10.5 7 12.5 17 17 17 H 20 M 17 14 L 20 17 L 17 20 M 3 17 H 6 C 8 17 9.2 15.5 10.2 13.5 M 12.8 10.5 C 13.8 8.5 15 7 17 7 H 20 M 17 4 L 20 7 L 17 10";
+    out property <string> speaker: "M 3.5 9 H 7.5 L 12.5 5 V 19 L 7.5 15 H 3.5 Z";
+    out property <string> waves: "M 15.5 9 A 4 4 0 0 1 15.5 15 M 18 6.5 A 7.5 7.5 0 0 1 18 17.5";
+    out property <string> muted: "M 15.5 9.5 L 20.5 14.5 M 20.5 9.5 L 15.5 14.5";
+    // A record, for shuffling by releases.
+    out property <string> disc: "M 2 7 A 5 5 0 1 0 12 7 A 5 5 0 1 0 2 7 Z M 5.5 7 A 1.5 1.5 0 1 1 8.5 7 A 1.5 1.5 0 1 1 5.5 7 Z";
+}
+
+export component Icon inherits Path {
+    in property <string> shape;
+    in property <bool> outline;
+    in property <brush> color: Palette.foreground;
+    in property <length> size: 20px;
+
+    width: root.size;
+    height: root.size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: root.shape;
+    fill: root.outline ? transparent : root.color;
+    stroke: root.outline ? root.color : transparent;
+    stroke-width: root.outline ? root.size / 12 : 0px;
+}

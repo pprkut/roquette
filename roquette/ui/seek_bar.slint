@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// The playing track's position, and where to seek to.
+//
+// Built for a waveform (docs/PLAN.md, "Waveform"): the bar has the height
+// one needs, and draws two layers, what has played and what is to come,
+// the first clipped at the position, so that a waveform can take the
+// place of the lines. It moves when `position` changes (once a second,
+// as the position display ticks); it has no animation, which would need
+// frames while paused. A drag shows where it would go and seeks when
+// it's released.
+export component SeekBar inherits Rectangle {
+    // Seconds.
+    in property <float> position;
+    in property <float> duration;
+    // While a drag is on its way: where it would seek to.
+    out property <bool> dragging: touch.pressed && root.seekable;
+    out property <float> drag-position: root.seekable ? clamp(touch.mouse-x / root.width, 0, 1) * root.duration : 0;
+    callback seek(position: float);
+    // m:ss for a time.
+    pure callback time-text(seconds: float) -> string;
+
+    property <bool> seekable: root.duration > 0;
+    property <float> shown: root.dragging ? root.drag-position : root.position;
+    property <length> progress: root.seekable ? clamp(root.shown / root.duration, 0, 1) * root.width : 0px;
+    property <length> line: 4px;
+    property <bool> active: (touch.has-hover || root.dragging) && root.seekable;
+
+    min-width: 80px;
+    min-height: 32px;
+    preferred-height: 40px;
+
+    // What's to come.
+    Rectangle {
+        y: (parent.height - root.line) / 2;
+        height: root.line;
+        border-radius: root.line / 2;
+        background: Palette.foreground.with-alpha(0.18);
+    }
+
+    // What has played.
+    Rectangle {
+        x: 0;
+        width: root.progress;
+        clip: true;
+
+        Rectangle {
+            x: 0;
+            width: root.width;
+            y: (parent.height - root.line) / 2;
+            height: root.line;
+            border-radius: root.line / 2;
+            background: Palette.accent-background;
+        }
+    }
+
+    if root.active: Rectangle {
+        x: root.progress - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: self.width / 2;
+        background: Palette.accent-background;
+        border-width: 1px;
+        border-color: Palette.background;
+    }
+
+    // Where a drag would seek to, over the bar.
+    if root.dragging: Rectangle {
+        x: clamp(root.progress - self.width / 2, 0, root.width - self.width);
+        y: 0;
+        width: 52px;
+        height: 16px;
+        border-radius: 3px;
+        background: Palette.alternate-background;
+
+        Text {
+            text: root.time-text(root.drag-position);
+            font-size: 0.8rem;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Palette.foreground;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.seekable ? pointer : default;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && root.seekable {
+                root.seek(clamp(self.mouse-x / root.width, 0, 1) * root.duration);
+            }
+        }
+    }
+}

@@ -1,0 +1,112 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// The volume, in percent on the desktop's scale (a cubic curve, as
+// PulseAudio's and PipeWire's volumes), up to `maximum`: above 100 % it
+// amplifies. Marks 100 %, and where the playing track starts to clip.
+export component VolumeSlider inherits Rectangle {
+    in-out property <float> value: 100;
+    in property <float> maximum: 150;
+    // Where the playing track clips, in percent; below 0 if it doesn't
+    // within the range or isn't known.
+    in property <float> clip-at: -1;
+    in property <brush> clip-color: #d0453a;
+    callback changed(value: float);
+
+    property <length> line: 4px;
+    property <length> handle: 12px;
+    // The track runs between the handle's centre at either end.
+    property <length> span: root.width - root.handle;
+    property <length> filled: root.span * clamp(root.value / root.maximum, 0, 1);
+    property <length> clip-x: root.span * clamp(root.clip-at / root.maximum, 0, 1);
+    property <bool> clips: root.clip-at >= 0 && root.clip-at < root.maximum;
+
+    min-width: 60px;
+    preferred-width: 140px;
+    height: 20px;
+
+    function set(x: length) {
+        root.value = round(clamp((x - root.handle / 2) / root.span, 0, 1) * root.maximum);
+        root.changed(root.value);
+    }
+
+    Rectangle {
+        x: root.handle / 2;
+        width: root.span;
+        y: (parent.height - root.line) / 2;
+        height: root.line;
+        border-radius: root.line / 2;
+        background: Palette.foreground.with-alpha(0.18);
+    }
+
+    // Above the clipping point the track is the clipping colour.
+    if root.clips: Rectangle {
+        x: root.handle / 2 + root.clip-x;
+        width: root.span - root.clip-x;
+        y: (parent.height - root.line) / 2;
+        height: root.line;
+        border-radius: root.line / 2;
+        background: root.clip-color.with-alpha(0.45);
+    }
+
+    Rectangle {
+        x: root.handle / 2;
+        width: root.filled;
+        y: (parent.height - root.line) / 2;
+        height: root.line;
+        border-radius: root.line / 2;
+        background: root.clips && root.value > root.clip-at ? root.clip-color : Palette.accent-background;
+    }
+
+    // 100 %.
+    if root.maximum > 100: Rectangle {
+        x: root.handle / 2 + root.span * 100 / root.maximum - 0.5px;
+        width: 1px;
+        y: 3px;
+        height: parent.height - 6px;
+        background: Palette.foreground.with-alpha(0.5);
+    }
+
+    if root.clips: Rectangle {
+        x: root.handle / 2 + root.clip-x - 1px;
+        width: 2px;
+        y: 2px;
+        height: parent.height - 4px;
+        background: root.clip-color;
+    }
+
+    Rectangle {
+        x: root.filled;
+        y: (parent.height - self.height) / 2;
+        width: root.handle;
+        height: root.handle;
+        border-radius: self.width / 2;
+        background: touch.has-hover || touch.pressed ? Palette.accent-background : Palette.foreground;
+        border-width: 1px;
+        border-color: Palette.background;
+    }
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.set(self.mouse-x);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.set(self.mouse-x);
+            }
+        }
+        scroll-event(event) => {
+            if event.delta-y != 0 {
+                root.value = clamp(root.value + (event.delta-y > 0 ? 5 : -5), 0, root.maximum);
+                root.changed(root.value);
+                return accept;
+            }
+            reject
+        }
+    }
+}
