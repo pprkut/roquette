@@ -863,6 +863,20 @@ def test_sizes_of_the_sink_description_stay() -> None:
     engine.close()
 
 
+def test_output_delay(tracks: list[Audio]) -> None:
+    """The sink's buffer, where it has one."""
+    from gi.repository import Gst
+
+    engine = Engine(Gst.ElementFactory.make("fakesink"))
+    assert engine.output_delay() == 0.0
+    engine.close()
+    if Gst.ElementFactory.find("alsasink") is None:
+        pytest.skip("no alsasink")
+    engine = Engine("alsasink buffer-time=300000")
+    assert engine.output_delay() == pytest.approx(0.3)
+    engine.close()
+
+
 def test_sink_configured_in_the_pipeline(
     tracks: list[Audio], monkeypatch: pytest.MonkeyPatch
 ) -> None:

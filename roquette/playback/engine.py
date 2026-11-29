@@ -535,20 +535,31 @@ class Engine:
     def sink_name(self) -> str | None:
         """The factory of the sink in use, such as what autoaudiosink
         picked (pulsesink, pipewiresink; fakesink when it found none)."""
-        iterator = self._playbin.iterate_recurse()
-        while True:
-            result, element = iterator.next()
-            if result == Gst.IteratorResult.RESYNC:
-                iterator.resync()
-                continue
-            if result != Gst.IteratorResult.OK:
-                return None
-            factory = element.get_factory()
-            if factory is None or isinstance(element, Gst.Bin):
-                continue
-            klass = factory.get_metadata(Gst.ELEMENT_METADATA_KLASS) or ""
-            if "Sink" in klass.split("/"):
-                return str(factory.get_name())
+        sink = self._audio_sink()
+        return str(sink.get_factory().get_name()) if sink is not None else None
+
+    def output_delay(self) -> float:
+        """Seconds from a track change being reported (`on_started`) to
+        it being heard, while playing: the sink takes the next stream once
+        the previous one is in its buffer. 0 for a sink without one, or
+        before the sink is made (playing starts)."""
+        sink = self._audio_sink()
+        if sink is None or sink.find_property("buffer-time") is None:
+            return 0.0
+        return float(sink.get_property("buffer-time")) / 1_000_000
+
+    def _audio_sink(self) -> Any:
+        """The element that plays, inside the bins around it: in the
+        pipeline, or before it's there, the sink given; None for
+        autoaudiosink's choice before it's made."""
+        for container in (self._playbin, self._sink):
+            if isinstance(container, Gst.Bin):
+                sink = _sink_in(container)
+                if sink is not None:
+                    return sink
+            elif container is not None:
+                return container
+        return None
 
     # The event loop's internals
 
@@ -1178,6 +1189,24 @@ class Engine:
                     self._playbin, Gst.Structure.new_empty(_GAIN_MESSAGE)
                 )
             )
+
+
+def _sink_in(container: Any) -> Any:
+    """The first sink element inside a bin and the bins in it, or None."""
+    iterator = container.iterate_recurse()
+    while True:
+        result, element = iterator.next()
+        if result == Gst.IteratorResult.RESYNC:
+            iterator.resync()
+            continue
+        if result != Gst.IteratorResult.OK:
+            return None
+        factory = element.get_factory()
+        if factory is None or isinstance(element, Gst.Bin):
+            continue
+        klass = factory.get_metadata(Gst.ELEMENT_METADATA_KLASS) or ""
+        if "Sink" in klass.split("/"):
+            return element
 
 
 def sizes_set(sink: Any) -> frozenset[str]:
