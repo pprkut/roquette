@@ -142,8 +142,12 @@ class LaterFile[S, T]:
         except OSError as error:
             log.warning("couldn't save %s: %s", self.what, error)
 
-    def close(self) -> None:
-        """Write what changed now; blocking."""
+    def close(self, value: S | None = None) -> None:
+        """Write what changed now, with `value` the last change if given;
+        blocking. Needs no running event loop."""
+        if value is not None and not self._closed:
+            self._value = value
+            self._dirty = True
         self._closed = True
         if self._timer is not None:
             self._timer.cancel()

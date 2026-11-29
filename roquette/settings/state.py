@@ -157,3 +157,8 @@ class StateFile(LaterFile[UiState, UiState]):
             return
         self._last = value
         super().changed(value)
+
+    def close(self, value: UiState | None = None) -> None:
+        if value == self._last:
+            value = None
+        super().close(value)

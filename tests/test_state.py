@@ -81,3 +81,22 @@ def test_only_changes_are_written(tmp_path: Path) -> None:
 
     asyncio.run(main())
     assert state.read(path) == UiState(volume=0.125)
+
+
+def test_written_as_it_closes(tmp_path: Path) -> None:
+    """The last change, given as it closes after the event loop ended."""
+    path = tmp_path / "state.json"
+    saved = UiState(volume=0.5)
+
+    async def make() -> tuple[StateFile, Inbox]:
+        inbox = Inbox(asyncio.get_running_loop())
+        return StateFile(path, inbox, saved), inbox
+
+    file, inbox = asyncio.run(make())
+    file.close(saved)
+    inbox.close()
+    assert not path.exists()
+    file, inbox = asyncio.run(make())
+    file.close(UiState(volume=0.25))
+    inbox.close()
+    assert state.read(path) == UiState(volume=0.25)

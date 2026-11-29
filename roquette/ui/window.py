@@ -229,8 +229,8 @@ class MainWindow:
         if self.playlist_file is not None:
             self.playlist_file.close()
         if self.state_file is not None:
-            self._save_state()
-            self.state_file.close()
+            # After the event loop: no timer, written now.
+            self.state_file.close(self.ui_state())
         self._state_thread.close()
         if self.engine is not None:
             self.engine.close()
