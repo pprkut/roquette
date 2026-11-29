@@ -272,7 +272,7 @@ class CoversModule(Module):
         self.services.select(
             Context(
                 release=self.grid.id(index),
-                artist=release.albumartist if release is not None else None,
+                artist=(release.albumartist or None) if release is not None else None,
             )
         )
 

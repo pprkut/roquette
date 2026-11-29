@@ -119,7 +119,7 @@ class TracksModule(Module):
             Context(
                 track=item_id,
                 release=album_id or None,
-                artist=self.collection.album_artist(position),
+                artist=self.collection.album_artist(position) or None,
             )
         )
 
