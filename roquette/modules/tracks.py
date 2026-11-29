@@ -84,6 +84,8 @@ class TrackList:
         self.sort_column = 0
         self.ascending = True
         self.current = -1
+        # Rows shown without their text, for the measurements.
+        self.empty = 0
 
     def __len__(self) -> int:
         return len(self._ids) * self._scale
@@ -101,7 +103,10 @@ class TrackList:
         text = self.text.get(item_id)
         if text is None or self.text.is_stale(item_id):
             self._waiting.setdefault(item_id, set()).add(row)
-        return EMPTY_ROW if text is None else row_text(text)
+        if text is None:
+            self.empty += 1
+            return EMPTY_ROW
+        return row_text(text)
 
     def position(self, row: int) -> int | None:
         """The row's position in the index, if the rows are in its order."""

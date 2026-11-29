@@ -87,9 +87,10 @@ class TracksModule(Module):
         text = self.tracks.text if self.tracks is not None else None
         reads = text.reads if text is not None else 0
         now = text.reads_now if text is not None else 0
+        empty = self.tracks.empty if self.tracks is not None else 0
         return (
-            f"track rows read: {self.model.reads}, text reads: {now} right away,"
-            f" {reads} through the reader"
+            f"track rows read: {self.model.reads} ({empty} empty),"
+            f" text reads: {now} right away, {reads} through the reader"
         )
 
     def _spawn(self, coroutine: Coroutine[Any, Any, Any]) -> None:
