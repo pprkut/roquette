@@ -150,8 +150,8 @@ Initial picks, validated by the spikes in phase 1; pivots are recorded in
     100% (the PipeWire/Pulse stream volume and MPRIS both allow it) and
     shows the ReplayGain applied to the playing track, e.g. the
     effective level, where the track would start to clip, the mode and
-    whether the peak limited the gain. The exact UI is decided in M5,
-    with what the engine can report (M2).
+    whether the peak limited the gain. The exact UI was decided in M5
+    (`docs/decisions/0007-main-window.md`).
 - **Live playlist** on one side: the queue that is playing. Which side is a
   setting (M4); navigation is always opposite. The default is the
   playlist on the left, the main view in the middle and navigation on
@@ -350,7 +350,9 @@ at scale 2):
   threads; M2 and M5 work towards the budget. M2 on the desktop: 1.7 %
   CPU shown, 0.5 % hidden, 79 wake-ups a second in all threads (15 on
   the main thread) shown, 70 (7) hidden, with pulsesink; see
-  `docs/decisions/0004-playback-engine.md`.)
+  `docs/decisions/0004-playback-engine.md`. M5 in the container, with
+  a fakesink: the main thread wakes about 9.5 times a second instead of
+  12, shown and hidden; `docs/decisions/0007-main-window.md`.)
 - **After browsing** every release in Browse and back: idle plus the
   cover cache's limit (32 MiB by default) plus at most 10 MiB, not "idle
   plus every cover", with a cold thumbnail cache too.
@@ -561,7 +563,10 @@ From here on every milestone ships with tests.
 
 ### Phase 3 — Minimum viable player
 
-- **M5 — Main window.** The layout, the module host and module API
+- **M5 — Main window.** *(done: modules with a global each on the
+  module host, the transport bar's own, the volume to 150 % with the
+  ReplayGain level, the rows on screen read on the event loop, see
+  `docs/decisions/0007-main-window.md`)* The layout, the module host and module API
   (context, actions, lazy loading), the transport bar wired to the engine.
   The playlist on the left by default (M4's setting). The transport bar
   as in "UI concept": Stop (and "stop after the current track", e.g. in
