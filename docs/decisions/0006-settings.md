@@ -211,12 +211,42 @@ software renderer.)
 
 - Memory, threads and idle CPU are M3's within the runs' spread. The
   state file adds no thread: it's written on the live playlist's.
-- The window is created when it was: beets was imported before it in
-  M3 too, and reading and checking the config takes about 6 ms
-  (`read_config`, `read_settings` and `unknown_settings` on the fake
-  library's config, the median of 20). The library is loaded up to 30 ms
+- The window is created when it was here, but not on the desktop (see
+  below): the config is read before it now, and the container's runs
+  are too spread to show that. The library is loaded up to 30 ms
   sooner, as its reader no longer reads the config first.
 - The playing scenario needs the dev library's music, on the desktop.
+
+On the desktop (i7-1185G7, Xvfb with llvmpipe), after the fixes of the
+review (327d653): `SCENARIOS=startup just measure femtovg` on the fake
+library, eight times, M3 and M4 in turns (M3, M4, M4, M3, …), with the
+load at 0.6–1.0 throughout (each the median of 20 runs, in ms from
+starting `python3`):
+
+| mark | M3 | M4 | |
+|---|---|---|---|
+| imports done | 167.2 | 182.1 | +14.9 |
+| window created | 324.1 | 338.1 | +14.0 |
+| window created, 10× | 324.9 | 339.8 | +14.9 |
+| library opened | 396.8 | 341.6 | −55.2 |
+| library loaded | 407.5 | 411.4 | +3.9 |
+| the floor's window created | 227.8 | 231.4 | +3.6 |
+
+- Each M4 round was slower to create the window than each M3 round.
+  The 14 ms are reading the beets config before Slint (`app.read_settings`),
+  10–14 ms in a new process: nearly all of it confuse parsing beets'
+  default config with PyYAML's parser in Python. (The 6 ms measured
+  before were the median of 20 reads in one process, where only the
+  first is cold.)
+- M3 read the same config later, as the library's reader opened, so the
+  library is opened 55 ms sooner and loaded when it was: the work has
+  moved before the window, as the renderer is a setting, not added. It
+  stays so; the window can only be made before the config is read by
+  not reading the renderer from it.
+- A first run of all of `SCENARIOS="startup idle"` with both renderers
+  on the desktop had memory, threads and idle CPU at M3's again (RSS
+  239.7 / 240.9 MiB with FemtoVG, 135.2 / 135.1 with the software
+  renderer, M4 / M3).
   M4 doesn't change the engine; the +4 dB pre-amp only changes the
   factor of the `volume` element.
 
