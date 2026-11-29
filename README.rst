@@ -20,8 +20,12 @@ Current status
 
 Roquette is being restarted. A double click on a track or a cover adds its
 release to the playlist and plays it, gapless and with ReplayGain; the
-playlist is kept from one start to the next. Not much more yet. The roadmap is
-in `docs/PLAN.md <docs/PLAN.md>`_.
+playlist is kept from one start to the next. The transport bar has Stop (its
+menu stops after the current track), repeat and shuffle (a click goes to the
+next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
+playing track's ReplayGain: the level, where it starts to clip, and the
+details behind a click on the speaker. Not much more yet. The roadmap is in
+`docs/PLAN.md <docs/PLAN.md>`_.
 
 Your beets library
 ------------------
@@ -116,6 +120,10 @@ GStreamer. It runs from the checkout, without installing; tasks are recipes of a
   while ``beet`` does, and loading the beets plugins.
 - ``just check`` runs the checks CI runs (ruff, mypy, pytest, REUSE, typos, …);
   tools that aren't installed are skipped locally.
+- ``just test-display`` runs the tests that open windows, under Xvfb: a smoke
+  test that starts Roquette, plays and scrolls each module. ``python3 -m
+  tests.playable DIR`` makes the small library it plays, with generated FLAC
+  files, for ``BEETSDIR=DIR/beets``.
 
 The beets plugin ``roquette`` is in ``beetsplug/``; the development copy's config
 loads it from the checkout.
