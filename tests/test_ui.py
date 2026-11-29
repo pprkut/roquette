@@ -297,6 +297,23 @@ def test_an_unchanged_ui_state_isnt_written(tmp_path: Path) -> None:
     assert not path.exists()
 
 
+def test_a_volume_above_100_percent_is_kept() -> None:
+    """The slider stops at 100 %; the factor saved is kept until it moves."""
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        options = WindowOptions(state=UiState(volume=1.5))
+        window = ui.MainWindow(COMPILED, options, Stopwatch(False), inbox)
+        assert window.window.volume == 100.0
+        assert window.ui_state().volume == 1.5
+        window._volume_changed(50)
+        assert window.ui_state().volume == 0.125
+        window.close()
+        inbox.close()
+
+    asyncio.run(main())
+
+
 class LockedLibrary:
     """The library service's `query`, failing while another program
     holds the lock."""

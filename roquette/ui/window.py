@@ -124,6 +124,9 @@ class MainWindow:
         self._repeat, self._shuffle = state.repeat, state.shuffle
         # The engine's volume, a linear factor; the slider shows it.
         self._volume = min(state.volume, 1.0)
+        # The factor saved is kept until the slider moves, above 1.0 too
+        # (docs/decisions/0006-settings.md).
+        self._saved_volume: float | None = state.volume
         w.volume = volume_percent(self._volume)
         if state.window_width is not None and state.window_height is not None:
             w.initial_width = state.window_width
@@ -329,7 +332,11 @@ class MainWindow:
         # Not shown (yet), or minimised.
         shown = width > 0 and height > 0
         return UiState(
-            volume=round(self._volume, 6),
+            volume=(
+                self._saved_volume
+                if self._saved_volume is not None
+                else round(self._volume, 6)
+            ),
             repeat=self._repeat,
             shuffle=self._shuffle,
             module=MODULES[w.module],
@@ -774,6 +781,7 @@ class MainWindow:
 
     def _volume_changed(self, percent: float) -> None:
         self._volume = volume_factor(percent)
+        self._saved_volume = None
         if self.engine is not None:
             self.engine.volume = self._volume
         self._save_state()
