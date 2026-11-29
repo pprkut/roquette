@@ -38,7 +38,7 @@
 #   OUT_DIR       logs, samples and the thumbnail cache the cover runs use
 #                 (default build/measure/<timestamp>); the runs keep their
 #                 live playlist in it too, not in the user's
-#                 $XDG_STATE_HOME
+#                 $XDG_STATE_HOME; the UI state is removed before each run
 #
 # Prints a Markdown summary, also written to $OUT_DIR/summary.md.
 
@@ -91,11 +91,13 @@ log() { echo "$*" >&2; }
 now() { date +%s.%N; }
 
 # Starts roquette in the background with variant $1, the rest as its
-# arguments, stderr to log file $LOG; sets $pid.
+# arguments, stderr to log file $LOG; sets $pid. Each run starts without
+# the UI state the one before left (the module shown, the window's size).
 start() {
     local variant=$1
     shift
     : >"$LOG"
+    rm -f "$XDG_STATE_HOME/roquette/state.json"
     ROQUETTE_T0=$(now) SLINT_BACKEND=winit-$variant \
         python3 -m roquette "$@" 2>"$LOG" &
     pid=$!
