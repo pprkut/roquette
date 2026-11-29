@@ -80,6 +80,17 @@ _CHECKS: dict[str, Callable[[Any], bool]] = {
 }
 
 
+# The sizes the window and its panes can have, in logical pixels: the
+# panes' are their splitters' (`roquette/ui/main_window.slint`), which
+# only hold them in when they're dragged.
+_LIMITS: dict[str, tuple[float, float]] = {
+    "window_width": (200.0, 20_000.0),
+    "window_height": (150.0, 20_000.0),
+    "navigation_width": (100.0, 400.0),
+    "playlist_width": (200.0, 700.0),
+}
+
+
 def from_json(data: Any) -> UiState:
     """The state of a parsed file; what can't be used is the default."""
     if not isinstance(data, Mapping):
@@ -91,7 +102,12 @@ def from_json(data: Any) -> UiState:
             continue
         value = data[field.name]
         if _CHECKS[field.name](value):
-            values[field.name] = float(value) if isinstance(value, int) else value
+            if isinstance(value, int):
+                value = float(value)
+            if field.name in _LIMITS:
+                low, high = _LIMITS[field.name]
+                value = min(max(value, low), high)
+            values[field.name] = value
         else:
             log.warning("the UI state's %s isn't usable: %r", field.name, value)
     return UiState(**values)

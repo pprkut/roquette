@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,20 @@ def test_values_that_cant_be_used(caplog: pytest.LogCaptureFixture) -> None:
     assert "the UI state's volume isn't usable: -1" in caplog.text
     assert "playlist_width isn't usable: 'wide'" in caplog.text
     assert state.from_json({"volume": 0}).volume == 0.0
+    # Sizes are held in.
+    assert state.from_json(
+        {
+            "window_width": 10,
+            "window_height": 50_000,
+            "navigation_width": 1,
+            "playlist_width": 5000,
+        }
+    ) == UiState(
+        window_width=200.0,
+        window_height=20_000.0,
+        navigation_width=100.0,
+        playlist_width=700.0,
+    )
     assert state.from_json([1, 2]) == UiState()
 
 
@@ -100,3 +115,18 @@ def test_written_as_it_closes(tmp_path: Path) -> None:
     file.close(UiState(volume=0.25))
     inbox.close()
     assert state.read(path) == UiState(volume=0.25)
+
+
+def test_pane_limits_are_the_splitters() -> None:
+    slint = (Path(state.__file__).parents[1] / "ui" / "main_window.slint").read_text(
+        encoding="utf-8"
+    )
+    found = re.findall(
+        r"size <=> root\.(nav|playlist)-width;\s*"
+        r"min-size: (\d+)px;\s*max-size: (\d+)px;",
+        slint,
+    )
+    names = {"nav": "navigation_width", "playlist": "playlist_width"}
+    assert len(found) == 4
+    for pane, low, high in found:
+        assert state._LIMITS[names[pane]] == (float(low), float(high))
