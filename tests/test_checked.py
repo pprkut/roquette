@@ -42,10 +42,10 @@ def test_known_names() -> None:
 
 def test_unknown_names() -> None:
     wrapped = checked(Component())
-    with pytest.raises(AttributeError, match="'titel'"):
-        wrapped.titel = "Roquette"
-    with pytest.raises(AttributeError, match="'Transprot'"):
-        _ = wrapped.Transprot
+    with pytest.raises(AttributeError, match="'subtitle'"):
+        wrapped.subtitle = "Roquette"
+    with pytest.raises(AttributeError, match="'Playlist'"):
+        _ = wrapped.Playlist
     with pytest.raises(AttributeError, match="'rating'"):
         wrapped.Transport.rating = "?"
 
