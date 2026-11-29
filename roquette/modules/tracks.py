@@ -81,8 +81,11 @@ class TrackList:
         self._rows_loaded = rows_loaded
         # Rows shown without their text, by id.
         self._waiting: dict[int, set[int]] = {}
+        # The sort asked for (`sort`), and the one the rows are in, which
+        # is it once its rows are set (`set_ids`).
         self.sort_column = 0
         self.ascending = True
+        self.order = (0, True)
         self.current = -1
         # Rows shown without their text, for the measurements.
         self.empty = 0
@@ -109,8 +112,9 @@ class TrackList:
         return row_text(text)
 
     def position(self, row: int) -> int | None:
-        """The row's position in the index, if the rows are in its order."""
-        if self.sort_column or not self.ascending:
+        """The row's position in the index, if the rows are in its order
+        (not only sorted so, waiting for `set_ids`)."""
+        if self.order != (0, True):
             return None
         return row % len(self._ids)
 
@@ -123,6 +127,7 @@ class TrackList:
         if self.sort_column == 0 and not self.ascending:
             ids = array(ids.typecode, reversed(ids))
         self._ids = ids
+        self.order = (self.sort_column, self.ascending)
         self._waiting.clear()
         self._ahead.reset()
         self.current = -1

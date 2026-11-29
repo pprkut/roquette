@@ -36,8 +36,6 @@ class TracksModule(Module):
         self.collection: Collection | None = None
         # Counts the sorts: only the latest one's ids count.
         self._sorts = 0
-        # The column and direction of the rows shown.
-        self._order = (0, True)
         self._tasks: set[asyncio.Task[Any]] = set()
         v = self.view
         v.select = self._select
@@ -69,7 +67,6 @@ class TracksModule(Module):
             self._sort_tracks(sort_query(tracks.sort_column, tracks.ascending))
         else:
             tracks.set_ids(ids)
-            self._order = (tracks.sort_column, tracks.ascending)
             self.view.current = -1
             self.model.set_tracks(tracks)
 
@@ -164,13 +161,12 @@ class TracksModule(Module):
                 # The rows stay as they were, and so does the header.
                 print(f"roquette: sorting the tracks: {error}", file=sys.stderr)
                 if sort == self._sorts and self.tracks is not None:
-                    self.tracks.sort_column, self.tracks.ascending = self._order
+                    self.tracks.sort_column, self.tracks.ascending = self.tracks.order
                     self._show_sort()
                 return
             if sort != self._sorts or self.tracks is None:
                 return
             self.tracks.set_ids(ids)
-            self._order = (self.tracks.sort_column, self.tracks.ascending)
             self.view.current = -1
             self.model.reset(len(self.tracks))
 

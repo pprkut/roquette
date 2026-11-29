@@ -137,9 +137,16 @@ def test_position_in_the_index() -> None:
     tracks = TrackList(array("q", [1, 2, 3]), Reader(), lambda rows: None, scale=2)
     assert [tracks.position(row) for row in (0, 2, 4)] == [0, 2, 1]
     tracks.sort(0)
+    tracks.set_ids(array("q", [1, 2, 3]))
     assert tracks.position(0) is None
     tracks.sort(1)
+    tracks.set_ids(array("q", [2, 1, 3]))
     assert tracks.position(0) is None
+    # Sorted back, but the rows are still by title until they're set.
+    tracks.sort(0)
+    assert tracks.position(0) is None
+    tracks.set_ids(array("q", [1, 2, 3]))
+    assert tracks.position(0) == 0
 
 
 def test_sort() -> None:
