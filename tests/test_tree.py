@@ -154,16 +154,24 @@ def test_collapsing_keeps_what_s_expanded_within(library: Library) -> None:
         tree.collapse_all()
         assert len(tree) == 4
         assert tree.current == floyd
-        tree.expand_all(floyd)
+        # Only the rows after the one expanded change.
+        assert tree.expand_within(floyd) == [(floyd + 1, 0), (floyd + 1, 14)]
         assert len(tree) == 4 + 4 + 2 + 1 + 2 + 4 + 1
+        assert tree.current == floyd
+        # What's selected within stays selected.
+        tree.current = len(tree) - 2
+        selected = tree.key(tree.current)
+        assert tree.expand_within(floyd) == [(floyd + 1, -14), (floyd + 1, 14)]
+        assert tree.key(tree.current) == selected
         tree.expand_all()
         assert len(tree) == 4 + 7 + 2 + len(library.items)
         tree.collapse_all()
         tree.expand(floyd)
-        tree.expand_all(floyd + 3)
+        assert tree.expand_within(floyd + 3) == [(floyd + 4, 0), (floyd + 4, 6)]
         assert len(tree) == 4 + 4 + 2 + 4
-        tree.expand_all(floyd + 4)
-        tree.expand_all(floyd + 5)
+        assert tree.expand_within(floyd + 4) == [(floyd + 5, -2), (floyd + 5, 2)]
+        # A track has nothing within.
+        assert tree.expand_within(floyd + 5) == []
         assert len(tree) == 4 + 4 + 2 + 4
         tree.close()
 

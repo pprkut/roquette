@@ -177,9 +177,11 @@ class TreeModule(Module):
     # The rows
 
     def _show(self) -> None:
+        """All the rows changed: the row selected is shown."""
         assert self.tree is not None
         self.model.reset(len(self.tree))
         self.view.current = self.tree.current
+        self.view.reveal += 1
         self._selected()
 
     def _changed(self, row: int, change: tuple[int, int] | None) -> None:
@@ -188,6 +190,20 @@ class TreeModule(Module):
             self.model.rows_changed(*change)
         assert self.tree is not None
         self.view.current = self.tree.current
+
+    def _expand_within(self, row: int) -> None:
+        """Expand all within a row; the rows before it stay as they are."""
+        tree = self.tree
+        if tree is None or not 0 <= row < len(tree):
+            return
+        before = tree.current
+        changes = tree.expand_within(row)
+        self.model.notify_row_changed(row)
+        for change in changes:
+            self.model.rows_changed(*change)
+        self.view.current = tree.current
+        if tree.current != before:
+            self._selected()
 
     def _select(self, row: int) -> None:
         if self.tree is None or not 0 <= row < len(self.tree):
@@ -212,9 +228,7 @@ class TreeModule(Module):
         if tree is None:
             return
         if key == "expand-all":
-            if 0 <= tree.current < len(tree):
-                tree.expand_all(tree.current)
-                self._show()
+            self._expand_within(tree.current)
             return
         before = tree.current
         row, change = tree.navigate(key, page)
@@ -238,9 +252,7 @@ class TreeModule(Module):
             self._show()
             return
         if action == "expand-all":
-            if 0 <= row < len(tree):
-                tree.expand_all(row)
-                self._show()
+            self._expand_within(row)
             return
         tracks = self._tracks(row)
         if tracks is None:

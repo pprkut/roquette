@@ -26,6 +26,8 @@ export struct TreeRow {
 export global TreeModule {
     in property <[TreeRow]> rows;
     in property <int> current: -1;
+    // Changed to show the row selected, after all the rows changed.
+    in property <int> reveal;
     // The search's text, kept while the view isn't made.
     in-out property <string> query;
     // What the search found, or why it can't run (`failed`).
@@ -211,6 +213,7 @@ component TreeItem inherits Rectangle {
 component TreeList inherits FocusScope {
     in property <[TreeRow]> rows;
     in property <int> current: -1;
+    in property <int> reveal;
 
     // For the autoscroll measurement.
     in-out property <length> content-y <=> list.content-y;
@@ -225,14 +228,24 @@ component TreeList inherits FocusScope {
     // Ctrl+F: to the search field.
     callback find();
 
-    changed current => {
-        // Keep the selected row in view.
+    // Keep the selected row in view.
+    function show-current() {
+        if root.current < 0 {
+            return;
+        }
         let top = root.current * Theme.row-height;
         if top < -list.content-y {
             list.content-y = -top;
         } else if top + Theme.row-height > -list.content-y + list.visible-height {
             list.content-y = -(top + Theme.row-height - list.visible-height);
         }
+    }
+
+    changed current => {
+        self.show-current();
+    }
+    changed reveal => {
+        self.show-current();
     }
 
     key-pressed(event) => {
@@ -347,6 +360,7 @@ export component TreeView inherits Rectangle {
             vertical-stretch: 1;
             rows: TreeModule.rows;
             current: TreeModule.current;
+            reveal: TreeModule.reveal;
             init => {
                 self.focus();
             }

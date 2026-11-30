@@ -406,25 +406,33 @@ class Tree:
             return row + 1, -self.collapse(row)
         return row + 1, self.expand(row)
 
-    def expand_all(self, row: int | None = None) -> None:
-        """Expand a row and everything within it, or the whole tree."""
+    def expand_all(self) -> None:
+        """Expand the whole tree."""
         out = self.outline
-        expanded = self._expanded
-        if row is None:
-            artists: Iterable[int] = range(out.artist_count)
-        elif self.kind(row) is Kind.ARTIST:
-            artists = [self._refs[row]]
-        else:
-            artists = []
-        for artist in artists:
-            expanded.add(self._key(Kind.ARTIST, artist))
+        for artist in range(out.artist_count):
+            self._expanded.add(self._key(Kind.ARTIST, artist))
             for group in out.artist_groups(artist):
                 self._expand_group(group)
-        if row is not None and self.kind(row) is Kind.RELEASE:
-            self._expand_group(self._refs[row])
-        elif row is not None and self.kind(row) is Kind.MEDIUM:
-            expanded.add(self.key(row))
         self._relayout()
+
+    def expand_within(self, row: int) -> list[tuple[int, int]]:
+        """Expand a row and everything within it. Only the rows after it
+        change: returns the changes, in order, each as `toggle` does."""
+        kind = self.kind(row)
+        if kind is Kind.TRACK:
+            return []
+        selected = self._selected()
+        removed = self.collapse(row)
+        ref = self._refs[row]
+        if kind is Kind.ARTIST:
+            for group in self.outline.artist_groups(ref):
+                self._expand_group(group)
+        elif kind is Kind.RELEASE:
+            self._expand_group(ref)
+        inserted = self.expand(row)
+        if selected is not None:
+            self.current = self.row_of(selected)
+        return [(row + 1, -removed), (row + 1, inserted)]
 
     def collapse_all(self) -> None:
         self._expanded.clear()

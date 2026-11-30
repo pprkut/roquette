@@ -524,8 +524,12 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         various_drag = module._drag_data(3, "Various Artists", "")
         # Made without reading the row.
         assert module.tree.reads == reads
+        reveal = module.view.reveal
         module._menu(2, "expand-all")
         assert model.row_count() == 4 + 4 + 2 + 1 + 2 + 4 + 1
+        # The rows after the artist are inserted, the rest stay.
+        assert added[-1] == (3, 14)
+        assert module.view.reveal == reveal
         echoes = model.row_count() - 2
         echoes_drag = tree_drag(module, echoes)
         assert dragged(echoes_drag) == (
@@ -537,6 +541,8 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         assert dragged(various_drag)[0] == DraggedTracks(hits, True)
         module._menu(2, "collapse-all")
         assert model.row_count() == 4
+        # The row selected is shown.
+        assert module.view.reveal == reveal + 1
         # Not shown any more: nothing.
         assert dragged(echoes_drag)[0] is None
         module._menu(9, "expand-all")
