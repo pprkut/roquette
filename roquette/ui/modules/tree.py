@@ -22,7 +22,7 @@ import slint
 from roquette.library.query import QueryError
 from roquette.library.search import Search
 from roquette.library.service import Collection
-from roquette.modules.host import Module, Services
+from roquette.modules.host import Context, Module, Services
 from roquette.modules.tree import Key, Kind, Tree, positions_of
 from roquette.ui.models import LazyModel, RowData
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
@@ -71,6 +71,8 @@ class TreeModule(Module):
         self.search: Search[Found] = Search(self._run, self._found, self._failed)
         # The text of the search shown.
         self._shown_text = ""
+        # The context of the row selected the modules were told last.
+        self._context: Context | None = None
         v = self.view
         v.search = self._search
         v.select = self._select
@@ -182,7 +184,7 @@ class TreeModule(Module):
         self.model.reset(len(self.tree))
         self.view.current = self.tree.current
         self.view.reveal += 1
-        self._selected()
+        self._selected(again=False)
 
     def _changed(self, row: int, change: tuple[int, int] | None) -> None:
         if change is not None:
@@ -212,11 +214,18 @@ class TreeModule(Module):
         self.view.current = row
         self._selected()
 
-    def _selected(self) -> None:
-        """The selection is the context of the modules that follow it."""
+    def _selected(self, *, again: bool = True) -> None:
+        """The selection is the context of the modules that follow it;
+        none once the row selected is gone. Unless the user selected it
+        (`again`: it's the context again, whatever another module's
+        selection was meanwhile), only if it changed."""
         tree = self.tree
+        context = None
         if tree is not None and 0 <= tree.current < len(tree):
-            self.services.select(tree.context(tree.current))
+            context = tree.context(tree.current)
+        if again or context != self._context:
+            self._context = context
+            self.services.select(context)
 
     def _toggle(self, row: int) -> None:
         if self.tree is None or not 0 <= row < len(self.tree):

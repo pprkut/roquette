@@ -613,6 +613,19 @@ def test_searching_the_tree(library: Library) -> None:
         assert (view.status, module.model.row_count()) == ("", 4)
         module.collection_changed(await setup.service.collection())
         assert module.model.row_count() == 4
+        # A search that doesn't find the row selected: nothing is selected.
+        module._select(0)
+        assert setup.selected[-1] == Context(artist="Aphex Twin")
+        module.collection_changed(await setup.service.collection())
+        module._search("title:hey")
+        await module.search.wait()
+        assert module.view.current == -1
+        assert setup.selected[-1] is None
+        # Until the selection changes, the modules aren't told again.
+        told = len(setup.selected)
+        module._search("title:hey you")
+        await module.search.wait()
+        assert len(setup.selected) == told
         module.close()
 
     run(main)
