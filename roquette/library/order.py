@@ -13,16 +13,20 @@ ALBUMARTIST_SORT = "COALESCE(NULLIF(albumartist_sort, ''), albumartist) COLLATE 
 _SINGLETON = "IFNULL(items.album_id, 0) = 0"
 ARTIST = f"""CASE WHEN {_SINGLETON} AND IFNULL(items.albumartist, '') = ''
     THEN items.artist ELSE items.albumartist END"""
-# A singleton's album artist often has no sort name (`beet import -s`
-# leaves the file's tags): when it's the artist, the artist's sort name
-# counts, so that it sorts with the artist's releases.
-_ARTIST_SORT = f"""CASE WHEN {_SINGLETON} AND IFNULL(items.albumartist, '') = ''
-    THEN COALESCE(NULLIF(items.artist_sort, ''), items.artist)
-    WHEN {_SINGLETON} THEN COALESCE(
+# A singleton sorts with its album artist's releases: by the sort name
+# they have (the first, if they differ), or the album artist itself if
+# they have none. Without releases, its album artist's sort name counts,
+# or the artist's when it's the artist (`beet import -s` leaves a
+# singleton's album artist without one more often than not).
+_RELEASES_SORT = f"""(
+    SELECT MIN(COALESCE(NULLIF(r.albumartist_sort, ''), r.albumartist))
+    FROM albums AS r WHERE r.albumartist = {ARTIST})"""
+_ARTIST_SORT = f"""CASE WHEN {_SINGLETON} THEN COALESCE(
+        {_RELEASES_SORT},
         NULLIF(items.albumartist_sort, ''),
-        CASE WHEN items.albumartist = items.artist
+        CASE WHEN IFNULL(items.albumartist, '') IN ('', items.artist)
             THEN NULLIF(items.artist_sort, '') END,
-        items.albumartist)
+        {ARTIST})
     ELSE COALESCE(NULLIF(items.albumartist_sort, ''), items.albumartist)
     END COLLATE NOCASE"""
 

@@ -72,35 +72,48 @@ def test_index_in_the_collections_order(library: Library, index: LibraryIndex) -
     assert all(length > 100 for length in tracks.lengths)
 
 
-def test_a_singleton_without_an_album_artist_sort_name(library: Library) -> None:
-    """It sorts with its album artist's releases by the artist's sort name
-    when the album artist is the artist."""
+def test_a_singleton_sorts_with_its_artist_s_releases(library: Library) -> None:
+    """By the sort name the album artist's releases have (or don't),
+    whatever the singleton's own; without releases, by the artist's sort
+    name when the album artist is the artist."""
     import beets.library
 
     writable = beets.library.Library(str(library.path), str(library.music))
-    for title, artist_sort in (("Get Back", "Beatles, The"), ("Let It Be", "")):
-        writable.add(
+    singletons = (
+        # The Beatles' releases sort as "Beatles, The".
+        ("Get Back", "The Beatles", "Beatles, The"),
+        ("Let It Be", "The Beatles", ""),
+        # Pink Floyd's have no sort name.
+        ("Arnold Layne", "Pink Floyd", "Floyd, Pink"),
+        # No releases: by the artist's sort name.
+        ("Cars", "Gary Numan", "Numan, Gary"),
+    )
+    names = {i: n for n, i in library.items.items()}
+    for title, artist, artist_sort in singletons:
+        item_id = writable.add(
             beets.library.Item(
                 path=f"/{title}.flac".encode(),
                 title=title,
-                artist="The Beatles",
+                artist=artist,
                 artist_sort=artist_sort,
-                albumartist="The Beatles",
+                albumartist=artist,
                 albumartist_sort="",
             )
         )
+        assert item_id is not None
+        names[item_id] = title
     writable._close()
     reader = open_reader(read_config())
     try:
         tracks = load_index(reader).tracks
-        names = {i: n for n, i in library.items.items()}
-        order = [names.get(i, "?") for i in tracks.ids]
+        order = [names[i] for i in tracks.ids]
     finally:
         reader._close()
-    # After the Beatles' releases; without a sort name at all, as "The
-    # Beatles" (after Pink Floyd, before Various Artists).
-    assert order[2:6] == ["Come Together", "Something", "Octopus's Garden", "?"]
-    assert order[-3:] == ["?", "Wish You Were Here (hits)", "Windowlicker"]
+    beatles = order.index("Come Together")
+    assert order[beatles + 3 : beatles + 5] == ["Get Back", "Let It Be"]
+    floyd = order.index("Echoes (live)")
+    assert order[floyd - 1 : floyd + 1] == ["Arnold Layne", "Echoes (live)"]
+    assert order.index("Cars") < order.index("Have a Cigar")
 
 
 def test_releases(library: Library, index: LibraryIndex) -> None:
