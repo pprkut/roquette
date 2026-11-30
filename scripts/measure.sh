@@ -23,8 +23,9 @@
 #   IDLE_SECS     length of the idle measurements (default 30)
 #   SCALE         how many times over the library is shown for the large
 #                 track list (default 10)
-#   TRACK_SPEED   scroll speed through the track list, px/s (default 8000;
-#                 the large one is scrolled SCALE times as fast)
+#   TRACK_SPEED   scroll speed through the track list and the tree (all of
+#                 it expanded), px/s (default 8000; the large ones are
+#                 scrolled SCALE times as fast)
 #   COVER_SPEED   scroll speed through the cover grid, px/s (default 2000)
 #   SCROLL_SECS   longest scroll (default 900); roquette is stopped then
 #   PLAY_QUERY    beets query for the playing runs, e.g. "album:Foo"; what
@@ -324,7 +325,7 @@ summary=$OUT_DIR/summary.md
         echo "- GL: $(glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ { print $2 }')"
     fi
     echo "- idle: ${IDLE_SECS} s after ${SETTLE_SECS} s settling; startup: median of ${STARTUP_RUNS} runs, from starting python3"
-    echo "- scrolling: tracks at $TRACK_SPEED px/s, ${SCALE}× the tracks at $((TRACK_SPEED * SCALE)) px/s, covers at $COVER_SPEED px/s"
+    echo "- scrolling: tracks and the tree expanded at $TRACK_SPEED px/s, ${SCALE}× of them at $((TRACK_SPEED * SCALE)) px/s, covers at $COVER_SPEED px/s"
     if [[ -n $PLAY_QUERY ]]; then
         echo "- playing: \`$PLAY_QUERY\` for ${PLAY_SECS} s after ${SETTLE_SECS} s settling, audio sink ${AUDIO_SINK:-autoaudiosink}; GStreamer $(gst-inspect-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p' | head -1)"
     fi
@@ -381,6 +382,16 @@ for v in "${variants[@]}"; do
     read -r cpu fps fps_min rss peak < <(scroll "$v" "tracks-x$SCALE" --scale "$SCALE" --autoscroll tracks --autoscroll-speed "$((TRACK_SPEED * SCALE))")
     scroll_rows+=("| $v | tracks, ${SCALE}× | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
     notes+=("- $v, tracks ${SCALE}×: $(<"$OUT_DIR/$v-tracks-x$SCALE-scroll.note")")
+
+    log "== $v: scrolling the tree"
+    read -r cpu fps fps_min rss peak < <(scroll "$v" tree --autoscroll tree --autoscroll-speed "$TRACK_SPEED")
+    scroll_rows+=("| $v | tree | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
+    notes+=("- $v, tree: $(<"$OUT_DIR/$v-tree-scroll.note")")
+
+    log "== $v: scrolling ${SCALE}× the tree"
+    read -r cpu fps fps_min rss peak < <(scroll "$v" "tree-x$SCALE" --scale "$SCALE" --autoscroll tree --autoscroll-speed "$((TRACK_SPEED * SCALE))")
+    scroll_rows+=("| $v | tree, ${SCALE}× | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
+    notes+=("- $v, tree ${SCALE}×: $(<"$OUT_DIR/$v-tree-x$SCALE-scroll.note")")
 
     # A thumbnail cache of its own: empty for the first run, filled by it
     # for the second.
