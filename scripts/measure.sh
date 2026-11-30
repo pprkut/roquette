@@ -325,7 +325,7 @@ summary=$OUT_DIR/summary.md
         echo "- GL: $(glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ { print $2 }')"
     fi
     echo "- idle: ${IDLE_SECS} s after ${SETTLE_SECS} s settling; startup: median of ${STARTUP_RUNS} runs, from starting python3"
-    echo "- scrolling: the tree expanded at $TREE_SPEED px/s, ${SCALE}× of it at $((TREE_SPEED * SCALE)) px/s, covers at $COVER_SPEED px/s"
+    echo "- scrolling: the tree expanded at $TREE_SPEED px/s (cold thumbnail cache), ${SCALE}× of it at $((TREE_SPEED * SCALE)) px/s (warm), covers at $COVER_SPEED px/s"
     if [[ -n $PLAY_QUERY ]]; then
         echo "- playing: \`$PLAY_QUERY\` for ${PLAY_SECS} s after ${SETTLE_SECS} s settling, audio sink ${AUDIO_SINK:-autoaudiosink}; GStreamer $(gst-inspect-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p' | head -1)"
     fi
@@ -372,14 +372,18 @@ for v in "${variants[@]}"; do
 
     scenario scroll || continue
 
+    # The tree's covers from a thumbnail cache of its own: empty for the
+    # tree, filled by it for ten times the tree.
+    tree_thumbnails=$OUT_DIR/$v-tree-cache
+    rm -rf "$tree_thumbnails"
     log "== $v: scrolling the tree"
-    read -r cpu fps fps_min rss peak < <(scroll "$v" tree --autoscroll tree --autoscroll-speed "$TREE_SPEED")
+    read -r cpu fps fps_min rss peak < <(XDG_CACHE_HOME=$tree_thumbnails scroll "$v" tree --autoscroll tree --autoscroll-speed "$TREE_SPEED")
     scroll_rows+=("| $v | tree | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
     notes+=("- $v, tree: $(<"$OUT_DIR/$v-tree-scroll.note")")
     backends+=("$v: $(sed -n 's/^Slint: Build config: [a-z]*; Backend: //p' "$OUT_DIR/$v-tree-scroll.log" | head -1)")
 
     log "== $v: scrolling ${SCALE}× the tree"
-    read -r cpu fps fps_min rss peak < <(scroll "$v" "tree-x$SCALE" --scale "$SCALE" --autoscroll tree --autoscroll-speed "$((TREE_SPEED * SCALE))")
+    read -r cpu fps fps_min rss peak < <(XDG_CACHE_HOME=$tree_thumbnails scroll "$v" "tree-x$SCALE" --scale "$SCALE" --autoscroll tree --autoscroll-speed "$((TREE_SPEED * SCALE))")
     scroll_rows+=("| $v | tree, ${SCALE}× | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
     notes+=("- $v, tree ${SCALE}×: $(<"$OUT_DIR/$v-tree-x$SCALE-scroll.note")")
 
