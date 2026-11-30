@@ -15,7 +15,7 @@ asked for, from the tracks' discs.
 
 The tree shows the groups by the artists credited with them
 (`ArtistGroups`), by MusicBrainz id: a release of two artists is under
-each of them. An artist's releases are by year, the newest first, then
+each of them. An artist's releases are by date, the newest first, then
 title, whether they're its own or shared; its singletons, from all
 their groups, follow by title. Artists are by sort name, then name; the
 releases and singletons without ids (`UNKNOWN`) come last.

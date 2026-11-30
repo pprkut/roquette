@@ -217,6 +217,50 @@ def test_credits(library: Library, index: LibraryIndex) -> None:
     ]
 
 
+def test_releases_are_ranked_by_their_full_dates(library: Library) -> None:
+    """By the original date, then the release's own, the newest first;
+    an unknown month after the known ones of its year."""
+    import beets.library
+
+    writable = beets.library.Library(str(library.path), str(library.music))
+    added: dict[str, int] = {}
+    for album, original, released in (
+        # A reissue: the release group's original date, its own later.
+        ("Good Girl Gone Bad", (2007, 3, 31), (2007, 6, 1)),
+        ("Good Girl Gone Bad: Reloaded", (2007, 3, 31), (2008, 0, 0)),
+        ("Umbrella", (2007, 3, 29), (2007, 3, 29)),
+        ("Undated", (2007, 0, 0), (2007, 0, 0)),
+    ):
+        item = beets.library.Item(
+            path=f"/{album}.flac".encode(),
+            title=album,
+            album=album,
+            albumartist="Rihanna",
+            original_year=original[0],
+            original_month=original[1],
+            original_day=original[2],
+            year=released[0],
+            month=released[1],
+            day=released[2],
+        )
+        stored = writable.add_album([item])
+        assert stored.id is not None
+        added[album] = stored.id
+    writable._close()
+    reader = open_reader(read_config())
+    try:
+        index = load_index(reader)
+    finally:
+        reader._close()
+    ranks = dict(zip(index.releases.ids, index.credits.ranks, strict=True))
+    assert sorted(added, key=lambda album: ranks[added[album]]) == [
+        "Good Girl Gone Bad: Reloaded",
+        "Good Girl Gone Bad",
+        "Umbrella",
+        "Undated",
+    ]
+
+
 def test_groups_by_artist(library: Library, index: LibraryIndex) -> None:
     groups = grouping.group(index.tracks)
     by_artist = grouping.by_artist(index.tracks, index.releases, index.credits, groups)

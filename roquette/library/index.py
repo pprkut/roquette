@@ -89,8 +89,8 @@ class Credits:
 
     Release `n` of `Releases` is credited to `release_artists[
     release_starts[n] : release_starts[n + 1]]`, and `ranks[n]` is its
-    place by year, the newest first, then title. The singletons are by title, credited
-    the same way.
+    place by date, the newest first, then title. The singletons are by
+    title, credited the same way.
     """
 
     mbids: list[str] = field(default_factory=lambda: [""])
@@ -173,10 +173,17 @@ _RELEASE_CREDITS = """
         GROUP BY album_id)
 """
 
-# The newest first; without a year, last.
-_RANKS = """
+# The newest first, by the full date: the original release's (the
+# release group's first, the same for a reissue), then the release's
+# own; an unknown month or day after the known ones of its year, and
+# without a year, last.
+_ORIGINAL = "IFNULL(original_year, 0) > 0"
+_RANKS = f"""
     SELECT id FROM albums
-    ORDER BY COALESCE(NULLIF(original_year, 0), year) DESC,
+    ORDER BY COALESCE(NULLIF(original_year, 0), year, 0) DESC,
+        IFNULL(CASE WHEN {_ORIGINAL} THEN original_month ELSE month END, 0) DESC,
+        IFNULL(CASE WHEN {_ORIGINAL} THEN original_day ELSE day END, 0) DESC,
+        IFNULL(year, 0) DESC, IFNULL(month, 0) DESC, IFNULL(day, 0) DESC,
         album COLLATE NOCASE, id
 """
 
