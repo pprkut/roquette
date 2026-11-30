@@ -57,6 +57,7 @@ class Entry(NamedTuple):
 
 
 MODULES = (
+    Entry("tree", "Tree", "roquette.ui.modules.tree"),
     Entry("tracks", "Tracks", "roquette.ui.modules.tracks"),
     Entry("covers", "Covers", "roquette.ui.modules.covers"),
 )

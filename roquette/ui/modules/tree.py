@@ -1,0 +1,280 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""The Tree module: the collection by album artist, release, medium and
+track (`roquette.modules.tree`), searched with a beets query, in
+`tree_module.slint`.
+
+A double-click (or Return) adds what the row is to the live playlist
+and plays it if nothing plays; the context menu appends, plays next or
+replaces; a row dragged to the playlist is appended. A release, a
+medium or an artist is pinned to its versions, a track on its own isn't
+(docs/PLAN.md, "Recording versions").
+"""
+
+import sqlite3
+from array import array
+from collections.abc import Callable
+from typing import Any
+
+import slint
+
+from roquette.library.query import QueryError
+from roquette.library.search import Search
+from roquette.library.service import Collection
+from roquette.modules.host import Module, Services
+from roquette.modules.tree import Kind, Tree, TreeRowText, positions_of
+from roquette.ui.models import LazyModel, RowData
+from roquette.ui.modules import DraggedTracks, ModuleUi
+
+
+def create(services: Services, ui: ModuleUi) -> "TreeModule":
+    return TreeModule(services, ui)
+
+
+class TreeModel(LazyModel):
+    def __init__(self) -> None:
+        super().__init__()
+        self.tree: Tree | None = None
+
+    def set_tree(self, tree: Tree) -> None:
+        self.tree = tree
+        self.reset(len(tree))
+
+    def row_data(self, row: int) -> RowData | None:
+        if self.tree is None or not 0 <= row < len(self.tree):
+            return None
+        return self.tree.row(row)._asdict()
+
+    def rows_loaded(self, rows: list[int]) -> None:
+        """The text of rows shown empty has arrived."""
+        for row in rows:
+            if row < self._count:
+                self.notify_row_changed(row)
+
+
+# What a search found: the positions of its tracks in the index of the
+# collection it ran on, or None for the whole collection.
+type Found = tuple[Collection, array[int] | None]
+
+
+class TreeModule(Module):
+    def __init__(self, services: Services, ui: ModuleUi) -> None:
+        super().__init__(services)
+        self.ui = ui
+        self.view: Any = ui.window.TreeModule
+        self.model = TreeModel()
+        # Given to Slint empty, then filled (see LazyModel).
+        self.view.rows = self.model
+        self.tree: Tree | None = None
+        self.collection: Collection | None = None
+        self.search: Search[Found] = Search(self._run, self._found, self._failed)
+        # The text of the search shown.
+        self._shown_text = ""
+        v = self.view
+        v.search = self._search
+        v.select = self._select
+        v.toggle = self._toggle
+        v.activate = self._activate
+        v.navigate = self._navigate
+        v.menu = self._menu
+        v.drag_data = self._drag_data
+
+    def collection_changed(self, collection: Collection) -> None:
+        """The rows show their text from before until it's read again; a
+        search shown runs again."""
+        self.collection = collection
+        if self.tree is None:
+            self.tree = Tree(
+                collection, self.services.library, self.model.rows_loaded, self.ui.scale
+            )
+            self.model.set_tree(self.tree)
+            # The text of the view made before, if any.
+            if self.view.query:
+                self._search(self.view.query)
+            return
+        tree = self.tree
+        searching = tree.searching
+        tree.collection_changed(collection)
+        if searching and self.search.text:
+            self.search.cancel()
+            self.search.set_text(self.search.text)
+        else:
+            self._show()
+
+    def drop_caches(self) -> None:
+        if self.tree is not None:
+            self.tree.drop_text()
+
+    def close(self) -> None:
+        self.search.cancel()
+        if self.tree is not None:
+            self.tree.close()
+
+    def prepare_autoscroll(self) -> None:
+        """The autoscroll measurement scrolls through the whole tree."""
+        if self.tree is not None:
+            self.tree.expand_all()
+            self._show()
+
+    def measurements(self) -> str:
+        tree = self.tree
+        if tree is None:
+            return ""
+        texts = (tree.releases, tree.media, tree.tracks)
+        now = sum(t.reads_now for t in texts)
+        reads = sum(t.reads for t in texts)
+        return (
+            f"tree rows read: {tree.reads} ({tree.empty} empty) of {len(tree)},"
+            f" text reads: {now} right away, {reads} through the reader"
+        )
+
+    # Searching
+
+    def _search(self, text: str) -> None:
+        if self.tree is not None:
+            self.search.set_text(text)
+
+    async def _run(self, text: str, stop: Callable[[], bool]) -> Found:
+        collection = self.collection
+        assert collection is not None
+        if not text:
+            return collection, None
+        try:
+            ids = await self.services.library.query(text, stop)
+        except sqlite3.Error as error:
+            # Shown as the search's error; the last results stay.
+            raise QueryError(f"the library can't be searched: {error}") from error
+        # The library may have changed meanwhile: the index the ids are
+        # found in is the one of the collection now.
+        collection = self.collection
+        assert collection is not None
+        return collection, positions_of(collection, ids)
+
+    def _found(self, text: str, found: Found) -> None:
+        tree = self.tree
+        if tree is None:
+            return
+        collection, positions = found
+        again = positions is not None and tree.searching and text == self._shown_text
+        self._shown_text = text
+        tree.show(collection, positions, again=again)
+        if positions is None:
+            self.view.status = ""
+        elif not len(positions):
+            self.view.status = "Nothing found"
+        else:
+            count = len(positions) * self.ui.scale
+            self.view.status = f"{count:,} track{'' if count == 1 else 's'} found"
+        self.view.failed = False
+        self._show()
+
+    def _failed(self, text: str, message: str) -> None:
+        """The query doesn't parse (yet): the last results stay."""
+        self.view.status = message
+        self.view.failed = True
+
+    # The rows
+
+    def _show(self) -> None:
+        assert self.tree is not None
+        self.model.reset(len(self.tree))
+        self.view.current = self.tree.current
+        self._selected()
+
+    def _changed(self, row: int, change: tuple[int, int] | None) -> None:
+        if change is not None:
+            self.model.notify_row_changed(row)
+            self.model.rows_changed(*change)
+        assert self.tree is not None
+        self.view.current = self.tree.current
+
+    def _select(self, row: int) -> None:
+        if self.tree is None or not 0 <= row < len(self.tree):
+            return
+        self.tree.current = row
+        self.view.current = row
+        self._selected()
+
+    def _selected(self) -> None:
+        """The selection is the context of the modules that follow it."""
+        tree = self.tree
+        if tree is not None and 0 <= tree.current < len(tree):
+            self.services.select(tree.context(tree.current))
+
+    def _toggle(self, row: int) -> None:
+        if self.tree is None or not 0 <= row < len(self.tree):
+            return
+        self._changed(row, self.tree.toggle(row))
+
+    def _navigate(self, key: str, page: int) -> None:
+        tree = self.tree
+        if tree is None:
+            return
+        if key == "expand-all":
+            if 0 <= tree.current < len(tree):
+                tree.expand_all(tree.current)
+                self._show()
+            return
+        before = tree.current
+        row, change = tree.navigate(key, page)
+        self._changed(row, change)
+        if row != before:
+            self._selected()
+
+    def _activate(self, row: int) -> None:
+        """Add the row's tracks and play them if nothing plays."""
+        tracks = self._tracks(row)
+        if tracks is not None:
+            ids, pinned = tracks
+            self.services.actions.append(ids, pinned=pinned, play=0, if_stopped=True)
+
+    def _menu(self, row: int, action: str) -> None:
+        tree = self.tree
+        if tree is None:
+            return
+        if action == "collapse-all":
+            tree.collapse_all()
+            self._show()
+            return
+        if action == "expand-all":
+            if 0 <= row < len(tree):
+                tree.expand_all(row)
+                self._show()
+            return
+        tracks = self._tracks(row)
+        if tracks is None:
+            return
+        ids, pinned = tracks
+        actions = self.services.actions
+        if action == "play-next":
+            actions.play_next(ids, pinned=pinned)
+        elif action == "replace":
+            actions.replace(ids, pinned=pinned)
+        else:
+            actions.append(ids, pinned=pinned)
+
+    def _tracks(self, row: int) -> tuple[list[int], bool] | None:
+        if self.tree is None or not 0 <= row < len(self.tree):
+            return None
+        return self.tree.tracks_of(row)
+
+    def _drag_data(self, row: int) -> slint.DataTransfer:
+        data = slint.DataTransfer()
+        tree = self.tree
+        tracks = self._tracks(row)
+        if tree is not None and tracks is not None:
+            ids, pinned = tracks
+            data.user_data = DraggedTracks(tuple(ids), pinned)
+            text = tree.row(row)
+            data.plain_text = _plain_text(tree, row, text)
+        return data
+
+
+def _plain_text(tree: Tree, row: int, text: TreeRowText) -> str:
+    """What a row dragged elsewhere is as text: "artist – title"."""
+    if tree.kind(row) is Kind.ARTIST:
+        return text.title
+    context = tree.context(row)
+    artist = text.detail if tree.kind(row) is Kind.TRACK and text.detail else None
+    return f"{artist or context.artist or ''} – {text.title}"

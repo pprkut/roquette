@@ -28,7 +28,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--module",
-        choices=["tracks", "covers"],
+        choices=["tree", "tracks", "covers"],
         help="the module shown first (default: the one shown last time)",
     )
     parser.add_argument(
@@ -138,7 +138,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     measuring.add_argument(
         "--autoscroll",
-        choices=["tracks", "covers"],
+        choices=["tree", "tracks", "covers"],
         help="scroll the module from top to bottom, then quit (the UI state"
         " isn't read or kept)",
     )

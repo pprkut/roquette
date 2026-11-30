@@ -88,6 +88,7 @@ def stub_window() -> SimpleNamespace:
         window_height=0,
         scale_factor=1.0,
         Theme=SimpleNamespace(cover_size=160),
+        TreeModule=SimpleNamespace(query=""),
         TracksModule=SimpleNamespace(),
         CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
@@ -306,7 +307,7 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
         assert w.Transport.volume == pytest.approx(50)
         assert (w.initial_width, w.initial_height) == (1000.0, 700.0)
         assert (w.nav_width, w.playlist_width) == (150.0, 250.0)
-        assert (w.module, w.module_id) == (1, "covers")
+        assert (w.module, w.module_id) == (2, "covers")
         assert not w.playlist_left
         # Shown: the window's size is its own.
         w.window_width, w.window_height = 1200, 900
@@ -508,11 +509,11 @@ def test_the_window_with_the_library_and_the_engine(
             tracks = len(library.items)
             releases = len(library.albums)
             assert window.window.status == f"{tracks} tracks\n{releases} releases"
-            assert window.host.current == "tracks"
+            assert window.host.current == "tree"
             window.set_collection(await service.collection())
             await settle(window)
-            window._module_selected(1)
-            assert (window.window.module, window.window.module_id) == (1, "covers")
+            window._module_selected(2)
+            assert (window.window.module, window.window.module_id) == (2, "covers")
             data = slint.DataTransfer()
             xtal = library.items["Xtal"]
             data.user_data = DraggedTracks((xtal,))
@@ -529,6 +530,11 @@ def test_the_window_with_the_library_and_the_engine(
             assert window.host.current == "tracks"
             window._autoscroll_finished()
             assert finished == [True]
+            # The tree is expanded to scroll through all of it.
+            window.start_autoscroll("tree", 4000.0)
+            tree = getattr(window.host.shown, "tree", None)
+            assert tree is not None
+            assert len(tree) == 4 + 7 + 2 + tracks
             window.close()
             assert engine.calls[-1] == "close"
         finally:

@@ -287,6 +287,10 @@ class MainWindow:
 
     def start_autoscroll(self, module: str, speed: float) -> None:
         self.show_module(module)
+        # A module may lay out more to scroll through (the whole tree).
+        prepare = getattr(self.host.shown, "prepare_autoscroll", None)
+        if prepare is not None:
+            prepare()
         self.window.Autoscroll.speed = speed
         self.window.Autoscroll.running = True
         self.stopwatch.note(f"autoscroll started ({module}, {speed:.0f} px/s)")

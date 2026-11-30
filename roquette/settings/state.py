@@ -31,7 +31,7 @@ FILE_NAME = "state.json"
 
 REPEATS = ("off", "track", "playlist")
 SHUFFLES = ("off", "tracks", "releases")
-MODULES = ("tracks", "covers")
+MODULES = ("tree", "tracks", "covers")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +42,7 @@ class UiState:
     repeat: str = "off"
     shuffle: str = "off"
     # The module shown.
-    module: str = "tracks"
+    module: str = "tree"
     # In logical pixels; the window's size is the toolkit's default
     # without one.
     window_width: float | None = None

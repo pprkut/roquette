@@ -9,10 +9,11 @@ import { PlayState, Transport, TransportBar } from "transport_bar.slint";
 import { Autoscroll } from "autoscroll.slint";
 import { TrackRow, TracksModule, TracksView } from "tracks_module.slint";
 import { CoverCell, CoverRow, CoversModule, CoversView } from "covers_module.slint";
+import { TreeModule, TreeRow, TreeView } from "tree_module.slint";
 
 export { Theme, PlaylistRow, PlaylistRowKind, PlayState, Transport, Autoscroll }
 // The modules' interfaces (roquette/ui/modules/).
-export { TrackRow, TracksModule, CoverCell, CoverRow, CoversModule }
+export { TreeRow, TreeModule, TrackRow, TracksModule, CoverCell, CoverRow, CoversModule }
 
 component NavEntry inherits Rectangle {
     in property <string> title;
@@ -135,9 +136,9 @@ export component MainWindow inherits Window {
 
     // Navigation: the modules' titles, the one shown, and its id
     // (roquette.modules.host), which decides the view made below.
-    in property <[string]> modules: ["Tracks", "Covers"];
+    in property <[string]> modules: ["Tree", "Tracks", "Covers"];
     in property <int> module: 0;
-    in property <string> module-id: "tracks";
+    in property <string> module-id: "tree";
     in property <string> status;
     in-out property <length> nav-width: 160px;
     callback module-selected(index: int);
@@ -218,6 +219,7 @@ export component MainWindow inherits Window {
                 horizontal-stretch: 1;
                 clip: true;
 
+                if root.module-id == "tree": TreeView { }
                 if root.module-id == "tracks": TracksView { }
                 if root.module-id == "covers": CoversView { }
             }

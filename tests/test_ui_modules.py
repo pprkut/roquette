@@ -408,3 +408,191 @@ def test_the_registry_makes_each_module(library: Library) -> None:
             module.close()
 
     run(main)
+
+
+# Tree
+
+
+def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
+    from roquette.ui.modules.tree import TreeModule
+
+    async def main(setup: Setup) -> None:
+        module = TreeModule(setup.services, setup.ui)
+        # Not before the library is there.
+        calls: list[Callable[[], None]] = [
+            lambda: module._select(0),
+            lambda: module._toggle(0),
+            lambda: module._navigate("down", 10),
+            lambda: module._activate(0),
+            lambda: module._menu(0, "append"),
+            lambda: module._menu(0, "collapse-all"),
+            lambda: module._search("pink"),
+            module.prepare_autoscroll,
+        ]
+        for call in calls:
+            call()
+        assert dragged(module._drag_data(0)) == (None, None)
+        assert module.measurements() == ""
+        module.collection_changed(setup.collection)
+        model = module.model
+        assert model.row_count() == 4
+        rows = [model.row_data(r) for r in range(4)]
+        assert [r["title"] for r in rows if r] == [
+            "Aphex Twin",
+            "The Beatles",
+            "Pink Floyd",
+            "Various Artists",
+        ]
+        assert model.row_data(4) is None
+        changed: list[int] = []
+        added: list[tuple[int, int]] = []
+        removed: list[tuple[int, int]] = []
+        cast(Any, model).notify_row_changed = changed.append
+        cast(Any, model).notify_row_added = lambda s, c: added.append((s, c))
+        cast(Any, model).notify_row_removed = lambda s, c: removed.append((s, c))
+        module._toggle(2)
+        assert (changed, added, model.row_count()) == ([2], [(3, 4)], 8)
+        model.rows_loaded([1, 99])
+        assert changed == [2, 1]
+        assert setup.selected == []
+        module._select(2)
+        assert module.view.current == 2
+        assert setup.selected == [Context(artist="Pink Floyd")]
+        module._navigate("down", 10)
+        wish = library.albums[("Wish You Were Here", "album")]
+        assert setup.selected[-1] == Context(release=wish, artist="Pink Floyd")
+        module._navigate("left", 10)
+        module._navigate("left", 10)
+        assert removed == [(3, 4)]
+        assert module.view.current == 2
+        # Without a move, the selection is the same.
+        module._navigate("left", 10)
+        assert len(setup.selected) == 3
+        items = library.items
+        floyd = [
+            items[name]
+            for name in (
+                "Have a Cigar",
+                "Wish You Were Here (album)",
+                "Wish You Were Here (single)",
+                "In the Flesh?",
+                "The Thin Ice",
+                "Hey You",
+                "Is There Anybody Out There?",
+                "Echoes (live)",
+            )
+        ]
+        module._activate(2)
+        module._menu(2, "append")
+        module._menu(2, "play-next")
+        module._menu(2, "replace")
+        module._activate(-1)
+        module._menu(9, "append")
+        assert setup.actions.calls == [
+            ("append-if-stopped", floyd, True, 0),
+            ("append", floyd, True, None),
+            ("play_next", floyd, True, None),
+            ("replace", floyd, True, 0),
+        ]
+        assert dragged(module._drag_data(2)) == (
+            DraggedTracks(tuple(floyd), True),
+            "Pink Floyd",
+        )
+        module._menu(2, "expand-all")
+        assert model.row_count() == 4 + 4 + 2 + 1 + 2 + 4 + 1
+        echoes = model.row_count() - 2
+        assert dragged(module._drag_data(echoes)) == (
+            DraggedTracks((items["Echoes (live)"],), False),
+            "Pink Floyd – Echoes (live)",
+        )
+        module._menu(2, "collapse-all")
+        assert model.row_count() == 4
+        module._menu(9, "expand-all")
+        module._select(3)
+        module._navigate("expand-all", 10)
+        various = 3
+        assert module.tree is not None
+        assert module.tree.row(various + 2).title == "Wish You Were Here (hits)"
+        assert dragged(module._drag_data(various + 2))[1] == (
+            "Pink Floyd – Wish You Were Here (hits)"
+        )
+        assert dragged(module._drag_data(various + 1))[1] == "Various Artists – Hits"
+        module._select(99)
+        module.tree.current = -1
+        module._navigate("expand-all", 10)
+        module.prepare_autoscroll()
+        assert model.row_count() == 4 + 7 + 2 + len(items)
+        assert module.measurements().startswith("tree rows read: ")
+        module.drop_caches()
+        assert len(module.tree.tracks) == 0
+        module.close()
+
+    run(main)
+
+
+def test_searching_the_tree(library: Library) -> None:
+    from roquette.ui.modules.tree import TreeModule
+
+    async def main(setup: Setup) -> None:
+        # The text of a view made before the module is searched for.
+        setup.window.TreeModule.query = "title:wish"
+        module = TreeModule(setup.services, setup.ui)
+        module.collection_changed(setup.collection)
+        await module.search.wait()
+        view = module.view
+        assert (view.status, view.failed) == ("3 tracks found", False)
+        assert module.model.row_count() == 8
+        # One that doesn't parse keeps what was found.
+        module._search('"wish')
+        await module.search.wait()
+        assert view.failed
+        assert view.status
+        assert module.model.row_count() == 8
+        module._search("title:hey")
+        await module.search.wait()
+        assert (view.status, view.failed) == ("1 track found", False)
+        # The artist, the release, the medium, the track.
+        assert module.model.row_count() == 4
+        module._search("title:nothing")
+        await module.search.wait()
+        assert (view.status, module.model.row_count()) == ("Nothing found", 0)
+        module._search("title:hey")
+        await module.search.wait()
+        # Collapsed; the library changes, the search runs again and stays
+        # collapsed.
+        assert module.tree is not None
+        module._toggle(0)
+        assert module.model.row_count() == 1
+        module.collection_changed(await setup.service.collection())
+        await module.search.wait()
+        assert module.model.row_count() == 1
+        assert module.tree.outline.collection is module.collection
+        module._search("")
+        await module.search.wait()
+        assert (view.status, module.model.row_count()) == ("", 4)
+        module.collection_changed(await setup.service.collection())
+        assert module.model.row_count() == 4
+        module.close()
+
+    run(main)
+
+
+def test_the_tree_s_search_reports_a_database_error(library: Library) -> None:
+    import sqlite3
+
+    from roquette.ui.modules.tree import TreeModule
+
+    async def main(setup: Setup) -> None:
+        async def query(text: str, stop: Callable[[], bool]) -> array[int]:
+            raise sqlite3.OperationalError("disk I/O error")
+
+        cast(Any, setup.service).query = query
+        module = TreeModule(setup.services, setup.ui)
+        module.collection_changed(setup.collection)
+        module._search("pink")
+        await module.search.wait()
+        assert module.view.failed
+        assert module.view.status == "the library can't be searched: disk I/O error"
+        module.close()
+
+    run(main)

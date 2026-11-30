@@ -1,0 +1,378 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { LineEdit, ListView, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AutoscrollTimer } from "autoscroll.slint";
+
+// A row of the tree (roquette.modules.tree.TreeRowText).
+export struct TreeRow {
+    // 0 an album artist, 1 a release (or the singletons), 2 a medium,
+    // 3 a track.
+    kind: int,
+    depth: int,
+    expandable: bool,
+    expanded: bool,
+    // A release's year, a track's number.
+    number: string,
+    title: string,
+    // A release's types and disambiguation, a medium's media, a track's
+    // artist where it isn't the album artist.
+    detail: string,
+    length: string,
+}
+
+// The Tree module's interface to roquette/ui/modules/tree.py.
+export global TreeModule {
+    in property <[TreeRow]> rows;
+    in property <int> current: -1;
+    // The search's text, kept while the view isn't made.
+    in-out property <string> query;
+    // What the search found, or why it can't run (`failed`).
+    in property <string> status;
+    in property <bool> failed;
+    callback search(text: string);
+    callback select(row: int);
+    callback toggle(row: int);
+    callback activate(row: int);
+    // A navigation key, as TrackTable's, and "left", "right", "expand-all".
+    callback navigate(key: string, page: int);
+    // An entry of a row's context menu: "append", "play-next",
+    // "replace", "expand-all", "collapse-all".
+    callback menu(row: int, action: string);
+    pure callback drag-data(row: int) -> data-transfer;
+}
+
+// The triangle of a row that has rows within: right while collapsed,
+// down while expanded.
+component Expander inherits Path {
+    in property <bool> expanded;
+
+    width: 10px;
+    height: 10px;
+    viewbox-width: 10;
+    viewbox-height: 10;
+    commands: root.expanded ? "M 1 3 L 9 3 L 5 8 Z" : "M 3 1 L 8 5 L 3 9 Z";
+    fill: Palette.foreground;
+    opacity: Theme.dim;
+}
+
+component TreeItem inherits Rectangle {
+    in property <TreeRow> entry;
+    in property <int> index;
+    in property <bool> selected;
+    in property <bool> focused;
+    in property <data-transfer> drag-data;
+    callback clicked();
+    callback double-clicked();
+    callback toggle();
+    callback menu(action: string);
+
+    property <length> indent: 6px + root.entry.depth * 18px;
+
+    height: Theme.row-height;
+    background: Math.mod(root.index, 2) == 1 ? Theme.alternate-row : transparent;
+
+    Rectangle {
+        x: 2px;
+        width: parent.width - 4px;
+        border-radius: Theme.selection-radius;
+        background: root.selected ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
+        border-width: root.selected && root.focused ? 1px : 0px;
+        border-color: Theme.selection-border;
+    }
+
+    menu-area := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "Append to Playlist";
+                activated => {
+                    root.menu("append");
+                }
+            }
+            MenuItem {
+                title: "Play Next";
+                activated => {
+                    root.menu("play-next");
+                }
+            }
+            MenuItem {
+                title: "Replace Playlist";
+                activated => {
+                    root.menu("replace");
+                }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Expand All";
+                enabled: root.entry.expandable;
+                activated => {
+                    root.menu("expand-all");
+                }
+            }
+            MenuItem {
+                title: "Collapse All";
+                activated => {
+                    root.menu("collapse-all");
+                }
+            }
+        }
+
+        DragArea {
+            data: root.drag-data;
+            allow-copy: true;
+
+            touch := TouchArea {
+                clicked => {
+                    root.clicked();
+                }
+                double-clicked => {
+                    root.double-clicked();
+                }
+                // A right click selects the row before its menu opens.
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        root.clicked();
+                        menu-area.show({ x: self.mouse-x, y: self.mouse-y });
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: root.indent;
+        // Clear of the list's scroll bar.
+        padding-right: Theme.row-padding + 10px;
+        spacing: 6px;
+
+        Rectangle {
+            width: 14px;
+
+            if root.entry.expandable: Expander {
+                expanded: root.entry.expanded;
+            }
+        }
+
+        if root.entry.kind == 1 || root.entry.kind == 3: Text {
+            width: root.entry.kind == 1 ? 34px : 22px;
+            text: root.entry.number;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.entry.title;
+            overflow: elide;
+            vertical-alignment: center;
+            font-weight: root.entry.kind == 0 ? 600 : 400;
+            color: Palette.foreground;
+        }
+
+        if root.entry.detail != "": Text {
+            max-width: root.width * 0.4;
+            text: root.entry.detail;
+            overflow: elide;
+            vertical-alignment: center;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+
+        if root.entry.kind == 3: Text {
+            width: 44px;
+            text: root.entry.length;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+    }
+
+    // On top of the row's: a click on the triangle expands or collapses
+    // the row, a double-click doesn't add it to the playlist.
+    if root.entry.expandable: TouchArea {
+        x: root.indent - 4px;
+        width: 22px;
+        clicked => {
+            root.clicked();
+            root.toggle();
+        }
+    }
+}
+
+// The rows of the tree; rows come from a lazy model, keyboard
+// navigation and expanding are handled by the view model.
+component TreeList inherits FocusScope {
+    in property <[TreeRow]> rows;
+    in property <int> current: -1;
+
+    // For the autoscroll measurement.
+    in-out property <length> content-y <=> list.content-y;
+    out property <length> scroll-range: max(0px, list.content-height - list.visible-height);
+
+    callback select(row: int);
+    callback toggle(row: int);
+    callback activate(row: int);
+    callback navigate(key: string, page: int);
+    callback menu(row: int, action: string);
+    pure callback drag-data(row: int) -> data-transfer;
+    // Ctrl+F: to the search field.
+    callback find();
+
+    changed current => {
+        // Keep the selected row in view.
+        let top = root.current * Theme.row-height;
+        if top < -list.content-y {
+            list.content-y = -top;
+        } else if top + Theme.row-height > -list.content-y + list.visible-height {
+            list.content-y = -(top + Theme.row-height - list.visible-height);
+        }
+    }
+
+    key-pressed(event) => {
+        let page = floor(list.visible-height / Theme.row-height);
+        if event.text == Key.UpArrow {
+            root.navigate("up", page);
+        } else if event.text == Key.DownArrow {
+            root.navigate("down", page);
+        } else if event.text == Key.PageUp {
+            root.navigate("page-up", page);
+        } else if event.text == Key.PageDown {
+            root.navigate("page-down", page);
+        } else if event.text == Key.Home {
+            root.navigate("home", page);
+        } else if event.text == Key.End {
+            root.navigate("end", page);
+        } else if event.text == Key.LeftArrow {
+            root.navigate("left", page);
+        } else if event.text == Key.RightArrow {
+            root.navigate("right", page);
+        } else if event.text == "*" {
+            root.navigate("expand-all", page);
+        } else if event.text == Key.Return {
+            root.activate(root.current);
+        } else if event.modifiers.control && (event.text == "f" || event.text == "F") {
+            root.find();
+        } else {
+            return reject;
+        }
+        accept
+    }
+
+    list := ListView {
+        for row[i] in root.rows: TreeItem {
+            entry: row;
+            index: i;
+            selected: i == root.current;
+            focused: root.has-focus;
+            drag-data: root.drag-data(i);
+            clicked => {
+                root.focus();
+                root.select(i);
+            }
+            double-clicked => {
+                root.activate(i);
+            }
+            toggle => {
+                root.toggle(i);
+            }
+            menu(action) => {
+                root.menu(i, action);
+            }
+        }
+    }
+}
+
+// The collection tree, with a beets query to search it.
+export component TreeView inherits Rectangle {
+    VerticalLayout {
+        // Escape clears the search, Down and Return go to the tree.
+        search-scope := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    TreeModule.query = "";
+                    TreeModule.search("");
+                } else if event.text == Key.DownArrow {
+                    tree.focus();
+                    if TreeModule.current < 0 {
+                        TreeModule.navigate("down", 0);
+                    }
+                } else {
+                    return reject;
+                }
+                accept
+            }
+
+            VerticalLayout {
+                padding: 6px;
+                spacing: 4px;
+
+                search := LineEdit {
+                    placeholder-text: "Search: a beets query, e.g. artist:floyd year:1970..1979";
+                    text <=> TreeModule.query;
+                    edited(text) => {
+                        TreeModule.search(text);
+                    }
+                    accepted => {
+                        tree.focus();
+                        if TreeModule.current < 0 {
+                            TreeModule.navigate("down", 0);
+                        }
+                    }
+                }
+
+                if TreeModule.status != "": Text {
+                    text: TreeModule.status;
+                    wrap: word-wrap;
+                    font-size: 0.85rem;
+                    color: TreeModule.failed ? #d0453a : Palette.foreground;
+                    opacity: TreeModule.failed ? 1 : Theme.dim;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.separator;
+        }
+
+        tree := TreeList {
+            vertical-stretch: 1;
+            rows: TreeModule.rows;
+            current: TreeModule.current;
+            init => {
+                self.focus();
+            }
+            select(row) => {
+                TreeModule.select(row);
+            }
+            toggle(row) => {
+                TreeModule.toggle(row);
+            }
+            activate(row) => {
+                TreeModule.activate(row);
+            }
+            navigate(key, page) => {
+                TreeModule.navigate(key, page);
+            }
+            menu(row, action) => {
+                TreeModule.menu(row, action);
+            }
+            drag-data(row) => {
+                return TreeModule.drag-data(row);
+            }
+            find => {
+                search.focus();
+            }
+        }
+    }
+
+    AutoscrollTimer {
+        scroll-range: tree.scroll-range;
+        content-y <=> tree.content-y;
+    }
+}
