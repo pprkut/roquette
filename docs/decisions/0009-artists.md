@@ -37,8 +37,9 @@ a release and with the names and sort names position by position.
   rather than being matched to an artist by name. A singleton without
   album artist ids takes its artist ids when its album artist tag is
   empty or its artist tag (as `beet import -s` leaves them).
-- **An artist's releases by year, then title**, its own and the shared
-  ones mixed; its singletons last, by title, in one row (an artist's
+- **An artist's releases by year, the newest first**, then title, its
+  own and the shared ones mixed (without a year, last); its singletons
+  last, by title, in one row (an artist's
   singletons in two groups of the index were two rows,
   `docs/decisions/0008-tree.md`).
 - **Artists by sort name**, then name (SQLite's `NOCASE`, as before),
