@@ -290,9 +290,10 @@ component TreeList inherits FocusScope {
 // The collection tree, with a beets query to search it.
 export component TreeView inherits Rectangle {
     VerticalLayout {
-        // Escape clears the search, Down and Return go to the tree.
+        // Escape clears the search, Down and Return go to the tree; seen
+        // before the field, which takes Down for itself.
         search-scope := FocusScope {
-            key-pressed(event) => {
+            capture-key-pressed(event) => {
                 if event.text == Key.Escape {
                     TreeModule.query = "";
                     TreeModule.search("");
