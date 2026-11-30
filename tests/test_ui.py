@@ -489,8 +489,8 @@ def test_the_window_with_the_library_and_the_engine(
             tree = getattr(window.host.shown, "tree", None)
             assert tree is not None
             # The release of two artists twice.
-            # Five letters, five artists; the release of two artists twice.
-            assert len(tree) == 10 + 10 + 2 + tracks + 1
+            # Four letters, five artists; the release of two artists twice.
+            assert len(tree) == 9 + 10 + 2 + tracks + 1
             window.close()
             assert engine.calls[-1] == "close"
         finally:

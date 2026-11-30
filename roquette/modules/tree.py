@@ -9,7 +9,8 @@ Christina Aguilera feat. Redman is under Christina Aguilera and under
 Redman, and nothing without ids is under "Unknown", at the end. A
 separator row with the letter of their sort names comes before each
 letter's artists, as in Amarok 1.4's collection browser; it's passed
-over by the keys and can't be selected or added.
+over by the keys and can't be selected or added. Various Artists are
+first, before any separator.
 Releases are beets albums, so an album and a single of the same name
 stay apart; an artist's singletons are a node of their own, after the
 artist's releases; a release shows its media only if it has more than
@@ -92,7 +93,7 @@ class Outline:
     artists: array[int]
     artist_starts: array[int]
     # Each shown artist's letter (`ArtistGroups.letters`).
-    letters: list[str]
+    letters: list[str | None]
     searching: bool = False
     copies: int = 1
 
@@ -149,8 +150,9 @@ class Outline:
     def artist_name(self, artist: int) -> str:
         return self.collection.index.credits.names[self._credited(artist)]
 
-    def artist_letter(self, artist: int) -> str:
-        """The letter the artist is under, "" for the unknown artist."""
+    def artist_letter(self, artist: int) -> str | None:
+        """The letter the artist is under: "" for the unknown artist, None
+        for Various Artists, which have no separator."""
         return self.letters[artist % len(self.artists)]
 
     def artist_id(self, artist: int) -> str:
@@ -209,7 +211,7 @@ def outline(
     positions, starts = array("I"), array("I")
     shown_groups, album_ids = array("I"), array("q")
     artists, artist_starts = array("I"), array("I")
-    letters: list[str] = []
+    letters: list[str | None] = []
     wanted = set(found) if found is not None else None
     for n, artist in enumerate(by_artist.artists):
         first = len(album_ids)
@@ -507,7 +509,7 @@ class Tree:
         expanded = self.is_expanded(row)
         out = self.outline
         if kind == Kind.SEPARATOR:
-            letter = out.artist_letter(ref)
+            letter = out.artist_letter(ref) or ""
             return TreeRowText(kind, depth, False, False, "", letter, "", "")
         if kind == Kind.ARTIST:
             name = out.artist_name(ref)
@@ -704,7 +706,7 @@ class Tree:
     def _key(self, kind: Kind, ref: int) -> Key:
         out = self.outline
         if kind is Kind.SEPARATOR:
-            return ("letter", out.artist_letter(ref), ref // len(out.artists))
+            return ("letter", out.artist_letter(ref) or "", ref // len(out.artists))
         if kind is Kind.ARTIST:
             return ("artist", out.artist_id(ref), ref // len(out.artists))
         group = ref if kind is Kind.RELEASE else out.group_of(ref)
@@ -749,7 +751,7 @@ class Tree:
         """How many separators the artists shown have."""
         out = self.outline
         letters = (out.artist_letter(a) for a in range(out.artist_count))
-        return sum(1 for _ in groupby(letters))
+        return sum(1 for letter, _ in groupby(letters) if letter is not None)
 
     def _selected(self) -> Key | None:
         return self.key(self.current) if 0 <= self.current < len(self) else None
@@ -767,14 +769,16 @@ class Tree:
         expanded = self._expanded
         out = self.outline
         if out.size:
-            letter = None
+            before: str | None = None
             for artist in range(out.artist_count):
-                # A separator where the letter changes.
-                if out.artist_letter(artist) != letter:
-                    letter = out.artist_letter(artist)
+                # A separator where the letter changes; none for Various
+                # Artists.
+                letter = out.artist_letter(artist)
+                if letter is not None and letter != before:
                     kinds.append(Kind.SEPARATOR)
                     refs.append(artist)
                     depths.append(0)
+                before = letter
                 kinds.append(Kind.ARTIST)
                 refs.append(artist)
                 depths.append(0)

@@ -319,49 +319,48 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         assert module.measurements() == ""
         module.collection_changed(setup.collection)
         model = module.model
-        assert model.row_count() == 10
-        rows = [model.row_data(r) for r in range(10)]
+        assert model.row_count() == 9
+        rows = [model.row_data(r) for r in range(9)]
         assert [r["title"] for r in rows if r] == [
+            "Various Artists",
             "A",
             "Aphex Twin",
             "B",
             "The Beatles",
             "P",
             "Pink Floyd",
-            "V",
-            "Various Artists",
             "",
             "Unknown",
         ]
-        assert model.row_data(10) is None
+        assert model.row_data(9) is None
         # A separator isn't selected, added or dragged.
-        module._select(0)
-        module._activate(0)
-        module._menu(0, "append")
+        module._select(1)
+        module._activate(1)
+        module._menu(1, "append")
         assert module.tree is not None and module.tree.current == -1
         assert (setup.selected, setup.actions.calls) == ([], [])
-        assert dragged(tree_drag(module, 0)) == (None, None)
+        assert dragged(tree_drag(module, 1)) == (None, None)
         changed: list[int] = []
         added: list[tuple[int, int]] = []
         removed: list[tuple[int, int]] = []
         cast(Any, model).notify_row_changed = changed.append
         cast(Any, model).notify_row_added = lambda s, c: added.append((s, c))
         cast(Any, model).notify_row_removed = lambda s, c: removed.append((s, c))
-        module._toggle(5)
-        assert (changed, added, model.row_count()) == ([5], [(6, 5)], 15)
+        module._toggle(6)
+        assert (changed, added, model.row_count()) == ([6], [(7, 5)], 14)
         model.rows_loaded([1, 99])
-        assert changed == [5, 1]
+        assert changed == [6, 1]
         assert setup.selected == []
-        module._select(5)
-        assert module.view.current == 5
+        module._select(6)
+        assert module.view.current == 6
         assert setup.selected == [Context(artist="Pink Floyd")]
         module._navigate("down", 10)
         ambient = library.albums[("Ambient Floyd", "album")]
         assert setup.selected[-1] == Context(release=ambient, artist="Pink Floyd")
         module._navigate("left", 10)
         module._navigate("left", 10)
-        assert removed == [(6, 5)]
-        assert module.view.current == 5
+        assert removed == [(7, 5)]
+        assert module.view.current == 6
         # Without a move, the selection is the same.
         module._navigate("left", 10)
         assert len(setup.selected) == 3
@@ -380,10 +379,10 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
                 "Echoes (live)",
             )
         ]
-        module._activate(5)
-        module._menu(5, "append")
-        module._menu(5, "play-next")
-        module._menu(5, "replace")
+        module._activate(6)
+        module._menu(6, "append")
+        module._menu(6, "play-next")
+        module._menu(6, "replace")
         module._activate(-1)
         module._menu(99, "append")
         # The releases are pinned, the singletons aren't.
@@ -394,23 +393,23 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
             ("play_next", floyd, pinned, None),
             ("replace", floyd, pinned, 0),
         ]
-        assert dragged(tree_drag(module, 5)) == (
+        assert dragged(tree_drag(module, 6)) == (
             DraggedTracks(tuple(floyd), pinned),
             "Pink Floyd",
         )
         assert module.tree is not None
         reads = module.tree.reads
-        various_drag = module._drag_data(7, "Various Artists", "")
+        various_drag = module._drag_data(0, "Various Artists", "")
         # Made without reading the row.
         assert module.tree.reads == reads
         reveal = module.view.reveal
-        module._menu(5, "expand-all")
-        assert model.row_count() == 10 + 5 + 2 + 9
+        module._menu(6, "expand-all")
+        assert model.row_count() == 9 + 5 + 2 + 9
         # The rows after the artist are inserted, the rest stay.
-        assert added[-1] == (6, 16)
+        assert added[-1] == (7, 16)
         assert module.view.reveal == reveal
-        # Before the last two letters and artists.
-        echoes = model.row_count() - 5
+        # Before the unknown artist and its separator.
+        echoes = model.row_count() - 3
         echoes_drag = tree_drag(module, echoes)
         assert dragged(echoes_drag) == (
             DraggedTracks((items["Echoes (live)"],), False),
@@ -420,18 +419,18 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         hits = (items["Wish You Were Here (hits)"], items["Windowlicker"])
         assert dragged(various_drag)[0] == DraggedTracks(hits, True)
         module._select(echoes)
-        module._menu(5, "collapse-all")
-        assert model.row_count() == 10
+        module._menu(6, "collapse-all")
+        assert model.row_count() == 9
         # The artist the track is in is selected, and shown.
-        assert module.view.current == 5
+        assert module.view.current == 6
         assert setup.selected[-1] == Context(artist="Pink Floyd")
         assert module.view.reveal == reveal + 1
         # Not shown any more: nothing.
         assert dragged(echoes_drag)[0] is None
         module._menu(99, "expand-all")
-        module._select(7)
+        module._select(0)
         module._navigate("expand-all", 10)
-        various = 7
+        various = 0
         assert module.tree is not None
         assert module.tree.row(various + 2).title == "Wish You Were Here (hits)"
         assert dragged(tree_drag(module, various + 2))[1] == (
@@ -443,7 +442,7 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         module._navigate("expand-all", 10)
         module.prepare_autoscroll()
         # The release of two artists twice.
-        assert model.row_count() == 10 + 10 + 2 + len(items) + 1
+        assert model.row_count() == 9 + 10 + 2 + len(items) + 1
         assert module.measurements().startswith("tree rows read: ")
         module.drop_caches()
         assert len(module.tree.tracks) == 0
@@ -463,13 +462,13 @@ def test_searching_the_tree(library: Library) -> None:
         await module.search.wait()
         view = module.view
         assert (view.status, view.failed) == ("3 tracks found", False)
-        assert module.model.row_count() == 10
+        assert module.model.row_count() == 9
         # One that doesn't parse keeps what was found.
         module._search('"wish')
         await module.search.wait()
         assert view.failed
         assert view.status
-        assert module.model.row_count() == 10
+        assert module.model.row_count() == 9
         module._search("title:hey")
         await module.search.wait()
         assert (view.status, view.failed) == ("1 track found", False)
@@ -491,11 +490,11 @@ def test_searching_the_tree(library: Library) -> None:
         assert module.tree.outline.collection is module.collection
         module._search("")
         await module.search.wait()
-        assert (view.status, module.model.row_count()) == ("", 10)
+        assert (view.status, module.model.row_count()) == ("", 9)
         module.collection_changed(await setup.service.collection())
-        assert module.model.row_count() == 10
+        assert module.model.row_count() == 9
         # A search that doesn't find the row selected: nothing is selected.
-        module._select(1)
+        module._select(2)
         assert setup.selected[-1] == Context(artist="Aphex Twin")
         module.collection_changed(await setup.service.collection())
         module._search("title:hey")

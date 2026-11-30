@@ -69,30 +69,30 @@ def find(tree: Tree, title: str) -> int:
 def test_the_artists_releases_media_and_tracks(library: Library) -> None:
     async def main(setup: Setup) -> None:
         tree = setup.tree()
-        # Each artist after the letter of its sort name.
+        # Various Artists first, as in Amarok 1.4; then each artist after
+        # the letter of its sort name.
         assert titles(tree) == [
+            "Various Artists",
             "[A]",
             "Aphex Twin",
             "[B]",
             "The Beatles",
             "[P]",
             "Pink Floyd",
-            "[V]",
-            "Various Artists",
             # Without MusicBrainz ids, last, without a letter.
             "[]",
             "Unknown",
         ]
         artists = [r for r in range(len(tree)) if tree.kind(r) is Kind.ARTIST]
-        assert artists == [1, 3, 5, 7, 9]
+        assert artists == [0, 2, 4, 6, 8]
         assert all(tree.row(r).expandable for r in artists)
         # A separator has nothing within, nothing to add, no context.
-        assert not tree.row(0).expandable
-        assert tree.expand(0) == 0
-        assert tree.expand_within(0) == []
-        assert tree.tracks_of(0) == ([], False)
-        assert tree.context(0) == Context()
-        assert tree.row_of(tree.key(2)) == 2
+        assert not tree.row(1).expandable
+        assert tree.expand(1) == 0
+        assert tree.expand_within(1) == []
+        assert tree.tracks_of(1) == ([], False)
+        assert tree.context(1) == Context()
+        assert tree.row_of(tree.key(3)) == 3
         floyd = find(tree, "Pink Floyd")
         assert tree.toggle(floyd) == (floyd + 1, 5)
         assert tree.row(floyd).expanded
@@ -174,16 +174,16 @@ def test_collapsing_keeps_what_s_expanded_within(library: Library) -> None:
         assert tree.toggle(floyd) == (floyd + 1, -7)
         # The selection within goes to the row collapsed.
         assert tree.current == floyd
-        assert len(tree) == 10
+        assert len(tree) == 9
         tree.expand(floyd)
         assert titles(tree) == expanded
         tree.collapse_all()
-        assert len(tree) == 10
+        assert len(tree) == 9
         assert tree.current == floyd
         # Only the rows after the one expanded change: its 5 groups, the
         # Wall's 2 media, 9 tracks.
         assert tree.expand_within(floyd) == [(floyd + 1, 0), (floyd + 1, 16)]
-        assert len(tree) == 10 + 5 + 2 + 9
+        assert len(tree) == 9 + 5 + 2 + 9
         assert tree.current == floyd
         # What's selected within stays selected.
         tree.current = find(tree, "Echoes (live)")
@@ -195,15 +195,15 @@ def test_collapsing_keeps_what_s_expanded_within(library: Library) -> None:
         assert tree.current == floyd
         tree.expand_all()
         # The shared release twice.
-        assert len(tree) == 10 + 10 + 2 + len(library.items) + 1
+        assert len(tree) == 9 + 10 + 2 + len(library.items) + 1
         tree.collapse_all()
         tree.expand(floyd)
         assert tree.expand_within(floyd + 2) == [(floyd + 3, 0), (floyd + 3, 6)]
-        assert len(tree) == 10 + 5 + 2 + 4
+        assert len(tree) == 9 + 5 + 2 + 4
         assert tree.expand_within(floyd + 3) == [(floyd + 4, -2), (floyd + 4, 2)]
         # A track has nothing within.
         assert tree.expand_within(floyd + 4) == []
-        assert len(tree) == 10 + 5 + 2 + 4
+        assert len(tree) == 9 + 5 + 2 + 4
         tree.current = -1
         tree.collapse_all()
         assert tree.current == -1
@@ -299,29 +299,31 @@ def test_the_context_of_a_row(library: Library) -> None:
 def test_navigating(library: Library) -> None:
     async def main(setup: Setup) -> None:
         tree = setup.tree()
-        # Nothing selected: the first row, past its separator.
-        assert tree.navigate("down", 10) == (1, None)
+        # Nothing selected: the first row, Various Artists.
+        assert tree.navigate("down", 10) == (0, None)
         # Separators are passed over, in the direction of the move.
-        assert tree.navigate("down", 10) == (3, None)
-        assert tree.navigate("end", 10) == (9, None)
-        assert tree.navigate("up", 10) == (7, None)
-        assert tree.navigate("up", 10) == (5, None)
+        assert tree.navigate("down", 10) == (2, None)
+        assert tree.navigate("end", 10) == (8, None)
+        assert tree.navigate("up", 10) == (6, None)
         # Right expands, then goes in; left goes out, then collapses.
-        assert tree.navigate("right", 10) == (5, (6, 5))
-        assert tree.navigate("right", 10) == (6, None)
-        assert tree.navigate("right", 10) == (6, (7, 1))
+        assert tree.navigate("right", 10) == (6, (7, 5))
         assert tree.navigate("right", 10) == (7, None)
-        assert tree.navigate("right", 10) == (7, None)
+        assert tree.navigate("right", 10) == (7, (8, 1))
+        assert tree.navigate("right", 10) == (8, None)
+        assert tree.navigate("right", 10) == (8, None)
+        assert tree.navigate("left", 10) == (7, None)
+        assert tree.navigate("left", 10) == (7, (8, -1))
         assert tree.navigate("left", 10) == (6, None)
-        assert tree.navigate("left", 10) == (6, (7, -1))
-        assert tree.navigate("left", 10) == (5, None)
-        assert tree.navigate("left", 10) == (5, (6, -5))
-        assert tree.navigate("left", 10) == (5, None)
-        assert tree.navigate("page-down", 10) == (9, None)
-        # Up to the first row, a separator: the artist after it.
-        assert tree.navigate("page-up", 10) == (1, None)
-        assert tree.navigate("home", 10) == (1, None)
-        assert tree.parent(1) == -1
+        assert tree.navigate("left", 10) == (6, (7, -5))
+        assert tree.navigate("left", 10) == (6, None)
+        assert tree.navigate("page-down", 10) == (8, None)
+        assert tree.navigate("page-up", 10) == (0, None)
+        # Up to a separator: the artist before it.
+        tree.current = 2
+        assert tree.navigate("up", 10) == (0, None)
+        tree.current = 2
+        assert tree.navigate("home", 10) == (0, None)
+        assert tree.parent(0) == -1
         tree.collapse_all()
         tree.show(setup.collection, positions_of(setup.collection, []))
         assert len(tree) == 0
@@ -343,21 +345,20 @@ def test_a_search_shows_what_it_found_expanded(library: Library) -> None:
         tree.show(collection, positions_of(collection, found))
         assert tree.searching
         assert titles(tree) == [
+            "Various Artists",
+            "  Hits",
+            "    Wish You Were Here (hits)",
             "[P]",
             "Pink Floyd",
             "  Wish You Were Here",
             "    Wish You Were Here (album)",
             "  Wish You Were Here",
             "    Wish You Were Here (single)",
-            "[V]",
-            "Various Artists",
-            "  Hits",
-            "    Wish You Were Here (hits)",
         ]
         # The Wall isn't there.
         assert tree.current == -1
-        tree.current = 3
-        assert tree.tracks_of(1) == (
+        tree.current = 6
+        assert tree.tracks_of(4) == (
             [
                 library.items["Wish You Were Here (album)"],
                 library.items["Wish You Were Here (single)"],
@@ -365,18 +366,18 @@ def test_a_search_shows_what_it_found_expanded(library: Library) -> None:
             True,
         )
         # Collapsed within the search only.
-        tree.collapse(1)
+        tree.collapse(4)
         tree.show(collection, None)
         assert not tree.searching
         assert titles(tree) == browsed
         # The same search again (the library changed) keeps what's
         # collapsed; a new one expands again.
         tree.show(collection, positions_of(collection, found))
-        tree.collapse(1)
+        tree.collapse(4)
         tree.show(collection, positions_of(collection, found), again=True)
-        assert len(tree) == 6
+        assert len(tree) == 5
         tree.show(collection, positions_of(collection, found))
-        assert len(tree) == 10
+        assert len(tree) == 9
         tree.close()
 
     run(main)
@@ -390,11 +391,13 @@ def test_a_large_search_shows_what_fits(
         collection = setup.collection
         found = await setup.service.query("pink")
         positions = positions_of(collection, found)
-        monkeypatch.setattr(tree_module, "EXPAND_FOUND", 13)
+        monkeypatch.setattr(tree_module, "EXPAND_FOUND", 12)
         tree.show(collection, positions)
-        # Three letters, three artists with seven groups; more than ten
+        # Two letters, three artists with seven groups; more than ten
         # tracks.
         assert titles(tree) == [
+            "Various Artists",
+            "  Hits",
             "[A]",
             "Aphex Twin",
             "  Ambient Floyd",
@@ -405,13 +408,10 @@ def test_a_large_search_shows_what_fits(
             "  Wish You Were Here",
             "  Wish You Were Here",
             "  Singletons",
-            "[V]",
-            "Various Artists",
-            "  Hits",
         ]
-        monkeypatch.setattr(tree_module, "EXPAND_FOUND", 12)
+        monkeypatch.setattr(tree_module, "EXPAND_FOUND", 11)
         tree.show(collection, positions)
-        assert len(tree) == 6
+        assert len(tree) == 5
         tree.close()
 
     run(main)
@@ -446,18 +446,18 @@ def test_copies_are_expanded_each_on_its_own(library: Library) -> None:
     async def main(setup: Setup) -> None:
         tree = setup.tree(copies=2)
         # The letters again in each copy.
-        assert len(tree) == 20
+        assert len(tree) == 18
         assert tree.outline.artist_count == 10
         assert len(tree.outline) == 2 * (len(library.items) + 1)
         assert tree.row(10).title == "A"
-        assert tree.key(0) != tree.key(10)
+        assert tree.key(1) != tree.key(10)
         assert tree.row(15).title == "Pink Floyd"
         tree.expand(15)
-        assert len(tree) == 25
-        assert tree.key(5) != tree.key(15)
-        assert tree.tracks_of(15) == tree.tracks_of(5)
+        assert len(tree) == 23
+        assert tree.key(6) != tree.key(15)
+        assert tree.tracks_of(15) == tree.tracks_of(6)
         tree.expand_all()
-        assert len(tree) == 2 * (10 + 10 + 2 + len(library.items) + 1)
+        assert len(tree) == 2 * (9 + 10 + 2 + len(library.items) + 1)
         tree.close()
 
     run(main)
@@ -474,17 +474,17 @@ def test_rows_wait_for_their_text_where_they_moved(library: Library) -> None:
         service.medium_text_now = lambda ids: None
         tree = setup.tree()
         tree.expand_all()
-        # Aphex Twin's 5 rows, the Beatles' 5, Pink Floyd's first 3, each
-        # after its letter.
-        wall = 3 + 5 + 5 + 3
+        # Various Artists' 4 rows, Aphex Twin's 5, the Beatles' 5, Pink
+        # Floyd's first 3, each but the first after its letter.
+        wall = 4 + 3 + 5 + 5 + 3
         assert tree.row(wall).title == ""
         assert tree.row(wall + 4).title == "Disc 2"
         assert tree.row(wall + 5).title == ""
         assert tree.empty == 3
         # Rows inserted and removed before them meanwhile.
-        tree.collapse(1)
-        tree.collapse(3)
-        tree.expand(3)
+        tree.collapse(5)
+        tree.collapse(7)
+        tree.expand(7)
         await until(lambda: len(setup.loaded) == 3)
         wall -= 4
         loaded = sorted(row for rows in setup.loaded for row in rows)
@@ -536,7 +536,8 @@ def test_artists_are_their_musicbrainz_ids(library: Library) -> None:
 
     async def main(setup: Setup) -> None:
         tree = setup.tree(copies=2)
-        assert titles(tree)[:11] == [
+        assert titles(tree)[:12] == [
+            "Various Artists",
             "[A]",
             "Aphex Twin",
             "[B]",
@@ -547,23 +548,23 @@ def test_artists_are_their_musicbrainz_ids(library: Library) -> None:
             "[T]",
             "Tom Waits",
             "Tom Waits",
-            "[V]",
-            "Various Artists",
+            "[]",
+            "Unknown",
         ]
         # The same names and sort names: by id.
         downtown, jersey = added["Downtown Train"], added["Jersey Girl"]
-        assert tree.tracks_of(7) == ([downtown, jersey], False)
-        assert tree.tracks_of(8) == ([added["Cover Song"]], False)
-        assert tree.key(7) != tree.key(8)
+        assert tree.tracks_of(8) == ([downtown, jersey], False)
+        assert tree.tracks_of(9) == ([added["Cover Song"]], False)
+        assert tree.key(8) != tree.key(9)
         # Its singletons, from two groups, are one row, by title.
-        tree.expand(7)
-        assert titles(tree)[8:9] == ["  Singletons"]
         tree.expand(8)
-        assert titles(tree)[9:11] == ["    Downtown Train", "    Jersey Girl"]
-        assert tree.row_of(tree.key(8)) == 8
-        tree.current = 10
+        assert titles(tree)[9:10] == ["  Singletons"]
+        tree.expand(9)
+        assert titles(tree)[10:12] == ["    Downtown Train", "    Jersey Girl"]
+        assert tree.row_of(tree.key(9)) == 9
+        tree.current = 11
         tree.collapse_all()
-        assert tree.current == 7
+        assert tree.current == 8
         tree.close()
 
     run(main)

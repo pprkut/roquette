@@ -17,7 +17,8 @@ The tree shows the groups by the artists credited with them
 (`ArtistGroups`), by MusicBrainz id: a release of two artists is under
 each of them. An artist's releases are by date, the newest first, then
 title, whether they're its own or shared; its singletons, from all
-their groups, follow by title. Artists are by the letter of their sort
+their groups, follow by title. Various Artists come first, without a
+letter, as in Amarok 1.4; then artists are by the letter of their sort
 name (`letter`: "#" for a digit or a sign, first), then their sort name
 and name, both without accents or case; the releases and singletons
 without ids (`UNKNOWN`) come last.
@@ -112,8 +113,9 @@ class ArtistGroups:
     index positions `singletons[singleton_starts[n] : …]`."""
 
     artists: array[int] = field(default_factory=lambda: array("I"))
-    # Each one's letter, for the tree's separators; "" for `UNKNOWN`.
-    letters: list[str] = field(default_factory=list)
+    # Each one's letter, for the tree's separators: "" for `UNKNOWN`,
+    # None for Various Artists, which have none.
+    letters: list[str | None] = field(default_factory=list)
     release_starts: array[int] = field(default_factory=lambda: array("I", [0]))
     releases: array[int] = field(default_factory=lambda: array("I"))
     singleton_starts: array[int] = field(default_factory=lambda: array("I", [0]))
@@ -127,6 +129,10 @@ class ArtistGroups:
         releases = self.releases[self.release_starts[n] : self.release_starts[n + 1]]
         start, stop = self.singleton_starts[n], self.singleton_starts[n + 1]
         return releases, self.singletons[start:stop]
+
+
+# MusicBrainz' artist of compilations.
+VARIOUS_ARTISTS = "89ad4ac3-39f7-470e-963a-56509c546377"
 
 
 def fold(text: str) -> str:
@@ -168,15 +174,20 @@ def by_artist(
         for artist in credits.of_singleton(n):
             singles.setdefault(artist, []).append(position)
 
-    def letter_of(artist: int) -> str:
+    def letter_of(artist: int) -> str | None:
+        if credits.mbids[artist] == VARIOUS_ARTISTS:
+            return None
         return "" if artist == UNKNOWN else letter(credits.sorts[artist])
 
-    def order(artist: int) -> tuple[bool, str, str, str, str, str]:
+    def order(artist: int) -> tuple[int, str, str, str, str, str]:
         name = credits.names[artist]
+        # Various Artists first, the unknown artist last.
+        place = 0 if credits.mbids[artist] == VARIOUS_ARTISTS else 1
+        place = 2 if artist == UNKNOWN else place
         # "#" first: "" sorts before the letters.
-        group = letter_of(artist).replace("#", "")
+        group = (letter_of(artist) or "").replace("#", "")
         sort = fold(credits.sorts[artist])
-        return artist == UNKNOWN, group, sort, fold(name), name, credits.mbids[artist]
+        return place, group, sort, fold(name), name, credits.mbids[artist]
 
     result = ArtistGroups()
     for artist in sorted(theirs.keys() | singles.keys(), key=order):

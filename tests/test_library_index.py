@@ -271,14 +271,16 @@ def test_groups_by_artist(library: Library, index: LibraryIndex) -> None:
     groups = grouping.group(index.tracks)
     by_artist = grouping.by_artist(index.tracks, index.releases, index.credits, groups)
     names = [index.credits.names[a] for a in by_artist.artists]
-    # By sort name, the unknown artist last.
+    # By sort name; Various Artists (by MusicBrainz' id for them) first,
+    # without a letter, the unknown artist last.
     assert names == [
+        "Various Artists",
         "Aphex Twin",
         "The Beatles",
         "Pink Floyd",
-        "Various Artists",
         "Unknown",
     ]
+    assert by_artist.letters == [None, "A", "B", "P", ""]
 
     def contents(n: int) -> tuple[list[int], list[str]]:
         releases, singletons = by_artist.of_artist(n)
@@ -289,9 +291,9 @@ def test_groups_by_artist(library: Library, index: LibraryIndex) -> None:
 
     albums = library.albums
     ambient = albums[("Ambient Floyd", "album")]
-    assert contents(0) == ([ambient], ["Avril 14th"])
+    assert contents(1) == ([ambient], ["Avril 14th"])
     # Their own and the shared releases by year, the newest first.
-    assert contents(2) == (
+    assert contents(3) == (
         [
             ambient,
             albums[("The Wall", "album")],
