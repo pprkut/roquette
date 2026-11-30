@@ -16,7 +16,7 @@ import pytest
 
 from roquette.library import LibraryError
 from roquette.library.config import read_config
-from roquette.library.grouping import Groups
+from roquette.library.grouping import ArtistGroups, Groups
 from roquette.library.query import QueryError, Stopped
 from roquette.library.search import Search
 from roquette.library.service import Collection, LibraryService, ReadOnlyError
@@ -169,7 +169,7 @@ def test_service_reads(library: Library) -> None:
             assert service.plugins == ["roquette"]
             collection = await service.collection()
             assert len(collection.index.tracks) == len(library.items)
-            assert len(collection.groups) == 7
+            assert len(collection.groups) == 8
             assert len(collection.versions) == 3
             found = await service.query("pink year:1979")
             assert len(found) == 4
@@ -357,12 +357,11 @@ def test_tracks_of_a_release() -> None:
     groups = Groups(array("I", [0, 2, 3]), array("q", [9, 0]), array("I", [1, 1]))
     tracks = SimpleNamespace(ids=array("q", [5, 6, 7]), artists=array("I", [0, 0, 1]))
     index = SimpleNamespace(tracks=tracks, artists=["A", "B"])
-    collection = Collection(cast(Any, index), groups, {})
+    collection = Collection(cast(Any, index), groups, ArtistGroups(), {})
     assert collection.album_tracks(9) == [5, 6]
     assert collection.album_tracks(1) == []
     assert collection.position(7) == 2
     assert collection.position(8) is None
-    assert collection.album_artist(2) == "B"
 
 
 def test_rows_on_screen_read_right_away(

@@ -12,6 +12,12 @@ by id for the rows on screen (`track_text`, `release_text`). Album
 artists are the one text kept, once each, for the grouping and the
 tree. Both are read with narrow SQL, never through Items
 (docs/decisions/0003-library.md).
+
+The artists a release or a singleton is credited to (`Credits`) are
+known by their MusicBrainz ids, never by their names: "Christina
+Aguilera feat. Redman" is two artists, Christina Aguilera and Redman,
+and another artist of the same name is a third. Releases and singletons
+without ids are credited to `UNKNOWN`.
 """
 
 import os
@@ -23,6 +29,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import beets.library
+from beets.dbcore.types import MULTI_VALUE_DELIMITER
 
 from roquette.library.order import ALBUMARTIST_SORT, ARTIST, COLLECTION_ORDER
 from roquette.playback.gain import ReplayGain
@@ -70,12 +77,48 @@ class Releases:
         return len(self.ids)
 
 
+# The artist of the releases and singletons without MusicBrainz ids.
+UNKNOWN = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Credits:
+    """The artists credited with the releases and singletons, by number:
+    their MusicBrainz ids ("" for `UNKNOWN`), names and sort names, as
+    the first release (or singleton) with them has them.
+
+    Release `n` of `Releases` is credited to `release_artists[
+    release_starts[n] : release_starts[n + 1]]`, and `ranks[n]` is its
+    place by year, then title. The singletons are by title, credited
+    the same way.
+    """
+
+    mbids: list[str] = field(default_factory=lambda: [""])
+    names: list[str] = field(default_factory=lambda: ["Unknown"])
+    sorts: list[str] = field(default_factory=lambda: [""])
+    release_starts: array[int] = field(default_factory=lambda: array("I", [0]))
+    release_artists: array[int] = field(default_factory=lambda: array("I"))
+    ranks: array[int] = field(default_factory=lambda: array("I"))
+    singletons: array[int] = field(default_factory=lambda: array("q"))
+    singleton_starts: array[int] = field(default_factory=lambda: array("I", [0]))
+    singleton_artists: array[int] = field(default_factory=lambda: array("I"))
+
+    def of_release(self, release: int) -> array[int]:
+        starts = self.release_starts
+        return self.release_artists[starts[release] : starts[release + 1]]
+
+    def of_singleton(self, singleton: int) -> array[int]:
+        starts = self.singleton_starts
+        return self.singleton_artists[starts[singleton] : starts[singleton + 1]]
+
+
 @dataclass(frozen=True, slots=True)
 class LibraryIndex:
     tracks: Tracks
     releases: Releases
     # The album artists' names, by their number.
     artists: list[str]
+    credits: Credits = field(default_factory=Credits)
 
 
 def rows(
@@ -115,7 +158,90 @@ def load_index(library: beets.library.Library) -> LibraryIndex:
             releases.ids.append(_int(row[0]))
             releases.artists.append(artist(row[1]))
             releases.years.append(_short(row[2]))
-    return LibraryIndex(tracks, releases, artists)
+        credits = _load_credits(library, releases)
+    return LibraryIndex(tracks, releases, artists, credits)
+
+
+# The artists of a release, from its first item: beets keeps the list of
+# ids only on the items (the albums' `mb_albumartistids` may be empty).
+_RELEASE_CREDITS = """
+    SELECT album_id, mb_albumartistids, albumartists, albumartists_sort,
+        albumartist, albumartist_sort
+    FROM items
+    WHERE id IN (
+        SELECT MIN(id) FROM items WHERE IFNULL(album_id, 0) != 0
+        GROUP BY album_id)
+"""
+
+_RANKS = """
+    SELECT id FROM albums
+    ORDER BY COALESCE(NULLIF(original_year, 0), year), album COLLATE NOCASE, id
+"""
+
+# A singleton's artists are its album artists, or its artists when it
+# has no album artist ids and its album artist is empty or its artist
+# (as `beet import -s` leaves them).
+_ALBUM_ARTISTS = """(IFNULL(mb_albumartistids, '') != ''
+    OR IFNULL(albumartist, '') NOT IN ('', IFNULL(artist, '')))"""
+_SINGLETON_CREDITS = f"""
+    SELECT id,
+        CASE WHEN {_ALBUM_ARTISTS} THEN mb_albumartistids ELSE mb_artistids END,
+        CASE WHEN {_ALBUM_ARTISTS} THEN albumartists ELSE artists END,
+        CASE WHEN {_ALBUM_ARTISTS} THEN albumartists_sort ELSE artists_sort END,
+        CASE WHEN {_ALBUM_ARTISTS} THEN albumartist ELSE artist END,
+        CASE WHEN {_ALBUM_ARTISTS} THEN albumartist_sort ELSE artist_sort END
+    FROM items
+    WHERE IFNULL(album_id, 0) = 0
+    ORDER BY title COLLATE NOCASE, id
+"""
+
+
+def _split(value: object) -> list[str]:
+    text = _str(value)
+    return text.split(MULTI_VALUE_DELIMITER) if text else []
+
+
+def _load_credits(library: beets.library.Library, releases: Releases) -> Credits:
+    credits = Credits()
+    numbers: dict[str, int] = {}
+
+    def credited(row: tuple[Any, ...]) -> list[int]:
+        """The artists of (ids, names, sort names, the tag, its sort
+        name); `UNKNOWN` without ids."""
+        ids = [i for i in _split(row[0]) if i]
+        if not ids:
+            return [UNKNOWN]
+        names, sorts = _split(row[1]), _split(row[2])
+        found: list[int] = []
+        for n, mbid in enumerate(ids):
+            number = numbers.get(mbid)
+            if number is None:
+                # The tag stands for a lone artist without the lists.
+                alone = len(ids) == 1
+                name = names[n] if n < len(names) else ""
+                name = name or (_str(row[3]) if alone else "") or mbid
+                sort = sorts[n] if n < len(sorts) else ""
+                sort = sort or (_str(row[4]) if alone else "") or name
+                number = numbers[mbid] = len(credits.mbids)
+                credits.mbids.append(mbid)
+                credits.names.append(name)
+                credits.sorts.append(sort)
+            if number not in found:
+                found.append(number)
+        return found
+
+    by_album = {_int(row[0]): row[1:] for row in rows(library, _RELEASE_CREDITS)}
+    for album_id in releases.ids:
+        row = by_album.get(album_id)
+        credits.release_artists.extend(credited(row) if row else [UNKNOWN])
+        credits.release_starts.append(len(credits.release_artists))
+    rank = {_int(row[0]): n for n, row in enumerate(rows(library, _RANKS))}
+    credits.ranks.extend(rank.get(album_id, 0) for album_id in releases.ids)
+    for row in rows(library, _SINGLETON_CREDITS):
+        credits.singletons.append(_int(row[0]))
+        credits.singleton_artists.extend(credited(row[1:]))
+        credits.singleton_starts.append(len(credits.singleton_artists))
+    return credits
 
 
 class TrackText(NamedTuple):

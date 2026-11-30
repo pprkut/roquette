@@ -27,11 +27,21 @@ class Release:
     # (name, disc, track, fields); the name is the file's and the title.
     tracks: list[tuple[str, int, int, dict[str, Any]]]
     comp: bool = False
+    # The artists credited, (name, sort name), if not the album artist.
+    credited: tuple[tuple[str, str], ...] = ()
 
 
 FLAC = {"format": "FLAC", "bitdepth": 16, "samplerate": 44100, "bitrate": 900_000}
 HIRES = {"format": "FLAC", "bitdepth": 24, "samplerate": 96000, "bitrate": 2_800_000}
 MP3 = {"format": "MP3", "bitdepth": 0, "samplerate": 44100, "bitrate": 320_000}
+
+# The artists' MusicBrainz ids, made up.
+ARTIST_IDS = {
+    "The Beatles": "b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d",
+    "Pink Floyd": "83d91898-7763-47d7-b03b-b92132375c47",
+    "Aphex Twin": "f22942a1-6f70-4f48-866e-238cb2308fbd",
+    "Various Artists": "89ad4ac3-39f7-470e-963a-56509c546377",
+}
 
 # "Wish You Were Here" is one recording in three versions: on the album
 # (CD), on the single (hi-res) and on a compilation (MP3).
@@ -100,16 +110,43 @@ RELEASES = [
         ],
         comp=True,
     ),
+    # A release of two artists, under each of them in the tree.
+    Release(
+        "Ambient Floyd",
+        "Pink Floyd & Aphex Twin",
+        "Floyd, Pink & Aphex Twin",
+        1994,
+        "album",
+        [("Interstellar Drift", 1, 1, FLAC)],
+        credited=(("Pink Floyd", "Pink Floyd"), ("Aphex Twin", "Aphex Twin")),
+    ),
 ]
 
 # Singletons as `beet import -s` leaves them: with their files' album
-# tags, and mostly without an album artist.
+# tags, and mostly without an album artist. "Xtal" has no MusicBrainz
+# ids: its artist is unknown.
 SINGLETONS: list[tuple[str, dict[str, Any]]] = [
-    ("Avril 14th", {"artist": "Aphex Twin", "album": "Drukqs", "albumartist": ""}),
+    (
+        "Avril 14th",
+        {
+            "artist": "Aphex Twin",
+            "album": "Drukqs",
+            "albumartist": "",
+            "artists": ["Aphex Twin"],
+            "mb_artistids": [ARTIST_IDS["Aphex Twin"]],
+        },
+    ),
     ("Xtal", {"artist": "Aphex Twin", "album": "", "albumartist": ""}),
     (
         "Echoes (live)",
-        {"artist": "Pink Floyd", "album": "Pompeii", "albumartist": "Pink Floyd"},
+        {
+            "artist": "Pink Floyd",
+            "album": "Pompeii",
+            "albumartist": "Pink Floyd",
+            # Its artist's ids only: the album artist is the artist.
+            "artists": ["Pink Floyd"],
+            "mb_artistids": [ARTIST_IDS["Pink Floyd"]],
+        },
     ),
 ]
 
@@ -133,6 +170,9 @@ def build_library(path: Path, music: Path) -> Library:
     length = 100.0
     for release in RELEASES:
         made = []
+        credited = release.credited or (
+            (release.albumartist, release.albumartist_sort),
+        )
         for name, disc, track, fields in release.tracks:
             length += 1
             values = {
@@ -142,6 +182,10 @@ def build_library(path: Path, music: Path) -> Library:
                 "album": release.album,
                 "albumartist": release.albumartist,
                 "albumartist_sort": release.albumartist_sort,
+                "albumartists": [n for n, _ in credited],
+                "albumartists_sort": [s for _, s in credited],
+                "mb_albumartistid": ARTIST_IDS[credited[0][0]],
+                "mb_albumartistids": [ARTIST_IDS[n] for n, _ in credited],
                 "artist_sort": release.albumartist_sort,
                 "year": release.year,
                 "albumtype": release.albumtype,

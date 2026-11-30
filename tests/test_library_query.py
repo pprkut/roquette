@@ -97,6 +97,7 @@ def test_sort(library: Library, reader: ReadLibrary) -> None:
     found = names(library, query_ids(reader, "pink year- title+"))
     assert found == [
         "Wish You Were Here (hits)",
+        "Interstellar Drift",
         "Hey You",
         "In the Flesh?",
         "Is There Anybody Out There?",

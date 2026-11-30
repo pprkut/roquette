@@ -488,7 +488,8 @@ def test_the_window_with_the_library_and_the_engine(
             window.start_autoscroll("tree", 4000.0)
             tree = getattr(window.host.shown, "tree", None)
             assert tree is not None
-            assert len(tree) == 4 + 7 + 2 + tracks
+            # The release of two artists twice.
+            assert len(tree) == 5 + 10 + 2 + tracks + 1
             window.close()
             assert engine.calls[-1] == "close"
         finally:

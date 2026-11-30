@@ -4,6 +4,7 @@
 """The columnar index, the grouping, the recording index, text by id."""
 
 import threading
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -11,9 +12,14 @@ import pytest
 from roquette.library import grouping, recordings
 from roquette.library.config import read_config
 from roquette.library.database import ReadLibrary, open_reader
+from roquette.library.grouping import Groups
 from roquette.library.index import (
+    UNKNOWN,
+    Credits,
     LibraryIndex,
     MediumText,
+    Releases,
+    Tracks,
     TrackText,
     load_index,
     load_playables,
@@ -24,13 +30,15 @@ from roquette.library.index import (
     track_text,
 )
 from roquette.playback.gain import ReplayGain
-from tests.conftest import WYWH, Library
+from tests.conftest import ARTIST_IDS, WYWH, Library
 
 COLLECTION = [
     # Singletons after an artist's releases (here none), by title.
     ("Aphex Twin", ["Avril 14th", "Xtal"]),
     # By the album artist's sort name.
     ("The Beatles", ["Come Together", "Something", "Octopus's Garden"]),
+    # The index keeps a release of two artists by its album artist tag.
+    ("Pink Floyd & Aphex Twin", ["Interstellar Drift"]),
     # Releases by year, then title; the album and the single apart.
     ("Pink Floyd", ["Have a Cigar", "Wish You Were Here (album)"]),
     ("Pink Floyd", ["Wish You Were Here (single)"]),
@@ -121,16 +129,18 @@ def test_releases(library: Library, index: LibraryIndex) -> None:
     by_id = {v: k for k, v in library.albums.items()}
     assert [by_id[i] for i in releases.ids] == [
         ("Abbey Road", "album"),
+        ("Ambient Floyd", "album"),
         ("Wish You Were Here", "album"),
         ("Wish You Were Here", "single"),
         ("The Wall", "album"),
         ("Hits", "compilation"),
     ]
-    assert [index.artists[a] for a in releases.artists][:2] == [
+    assert [index.artists[a] for a in releases.artists][:3] == [
         "The Beatles",
+        "Pink Floyd & Aphex Twin",
         "Pink Floyd",
     ]
-    assert list(releases.years) == [1969, 1975, 1975, 1979, 2001]
+    assert list(releases.years) == [1969, 1994, 1975, 1975, 1979, 2001]
 
 
 def test_grouping(library: Library, index: LibraryIndex) -> None:
@@ -142,7 +152,7 @@ def test_grouping(library: Library, index: LibraryIndex) -> None:
         assert index.artists[groups.artists[number]] == artist
     wall = library.albums[("The Wall", "album")]
     group = groups.of_album(wall)
-    assert group == 4
+    assert group == 5
     start = groups.starts[group]
     assert grouping.media(index.tracks, groups, group) == [
         grouping.Medium(1, start, start + 2),
@@ -156,9 +166,95 @@ def test_grouping(library: Library, index: LibraryIndex) -> None:
     assert groups.of_album(9999) is None
 
 
-def test_grouping_of_nothing() -> None:
-    from roquette.library.index import Tracks
+def test_credits(library: Library, index: LibraryIndex) -> None:
+    """Releases and singletons are credited to their artists by
+    MusicBrainz id; without ids, to the unknown artist."""
+    credits = index.credits
+    assert credits.mbids[UNKNOWN] == ""
+    assert credits.names[UNKNOWN] == "Unknown"
 
+    def names(numbers: Iterable[int]) -> list[str]:
+        return [credits.names[n] for n in numbers]
+
+    by_release = {
+        release_id: names(credits.of_release(n))
+        for n, release_id in enumerate(index.releases.ids)
+    }
+    assert by_release[library.albums[("Ambient Floyd", "album")]] == [
+        "Pink Floyd",
+        "Aphex Twin",
+    ]
+    assert by_release[library.albums[("The Wall", "album")]] == ["Pink Floyd"]
+    floyd = credits.mbids.index(ARTIST_IDS["Pink Floyd"])
+    # The name and sort name of the first release with them.
+    assert (credits.names[floyd], credits.sorts[floyd]) == ("Pink Floyd", "Pink Floyd")
+    beatles = credits.mbids.index(ARTIST_IDS["The Beatles"])
+    assert credits.sorts[beatles] == "Beatles, The"
+    # By year, then title.
+    ranks = dict(zip(index.releases.ids, credits.ranks, strict=True))
+    by_rank = sorted(ranks, key=ranks.__getitem__)
+    assert by_rank == [
+        library.albums[key]
+        for key in (
+            ("Abbey Road", "album"),
+            ("Wish You Were Here", "album"),
+            ("Wish You Were Here", "single"),
+            ("The Wall", "album"),
+            ("Ambient Floyd", "album"),
+            ("Hits", "compilation"),
+        )
+    ]
+    # Singletons by title; a singleton's artist if it has no album artist.
+    assert titles(library, credits.singletons) == [
+        "Avril 14th",
+        "Echoes (live)",
+        "Xtal",
+    ]
+    assert [names(credits.of_singleton(n)) for n in range(len(credits.singletons))] == [
+        ["Aphex Twin"],
+        ["Pink Floyd"],
+        ["Unknown"],
+    ]
+
+
+def test_groups_by_artist(library: Library, index: LibraryIndex) -> None:
+    groups = grouping.group(index.tracks)
+    by_artist = grouping.by_artist(index.tracks, index.releases, index.credits, groups)
+    names = [index.credits.names[a] for a in by_artist.artists]
+    # By sort name, the unknown artist last.
+    assert names == [
+        "Aphex Twin",
+        "The Beatles",
+        "Pink Floyd",
+        "Various Artists",
+        "Unknown",
+    ]
+
+    def contents(n: int) -> tuple[list[int], list[str]]:
+        releases, singletons = by_artist.of_artist(n)
+        return (
+            [groups.album_ids[g] for g in releases],
+            titles(library, (index.tracks.ids[p] for p in singletons)),
+        )
+
+    albums = library.albums
+    ambient = albums[("Ambient Floyd", "album")]
+    assert contents(0) == ([ambient], ["Avril 14th"])
+    # Their own and the shared releases by year.
+    assert contents(2) == (
+        [
+            albums[("Wish You Were Here", "album")],
+            albums[("Wish You Were Here", "single")],
+            albums[("The Wall", "album")],
+            ambient,
+        ],
+        ["Echoes (live)"],
+    )
+    assert contents(4) == ([], ["Xtal"])
+    assert len(grouping.by_artist(Tracks(), Releases(), Credits(), Groups())) == 0
+
+
+def test_grouping_of_nothing() -> None:
     groups = grouping.group(Tracks())
     assert len(groups) == 0
 

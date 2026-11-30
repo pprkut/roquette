@@ -63,6 +63,8 @@ class Collection:
 
     index: LibraryIndex
     groups: grouping.Groups
+    # The groups by the artists credited with them, for the tree.
+    artists: grouping.ArtistGroups
     # Each track of a recording with versions to its versions, best first.
     versions: dict[int, tuple[int, ...]]
 
@@ -78,12 +80,6 @@ class Collection:
         group = self.groups.of_album(album_id)
         return [] if group is None else self._group_tracks(group)
 
-    def album_artist(self, position: int) -> str:
-        """The album artist of the track at `position` (a singleton's
-        artist when it has none)."""
-        tracks = self.index.tracks
-        return self.index.artists[tracks.artists[position]]
-
     def _group_tracks(self, group: int) -> list[int]:
         span = self.groups.tracks(group)
         return self.index.tracks.ids[span.start : span.stop].tolist()
@@ -92,7 +88,9 @@ class Collection:
 def load_collection(library: beets.library.Library) -> Collection:
     index = load_index(library)
     versions = recordings.index_versions(recordings.load_versions(library))
-    return Collection(index, grouping.group(index.tracks), versions)
+    groups = grouping.group(index.tracks)
+    artists = grouping.by_artist(index.tracks, index.releases, index.credits, groups)
+    return Collection(index, groups, artists, versions)
 
 
 def data_version(library: beets.library.Library) -> int:

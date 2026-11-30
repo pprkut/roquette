@@ -1,24 +1,27 @@
 # SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 # SPDX-License-Identifier: MIT
 
-"""The collection tree: album artists, their releases, a release's media
-and its tracks, as beets groups them (`roquette.library.grouping`).
+"""The collection tree: artists, their releases, a release's media and
+its tracks, as beets groups them (`roquette.library.grouping`).
 
+The artists are the ones credited, by MusicBrainz id: a release of
+Christina Aguilera feat. Redman is under Christina Aguilera and under
+Redman, and nothing without ids is under "Unknown", at the end.
 Releases are beets albums, so an album and a single of the same name
-stay apart; an album artist's singletons are a node of their own, after
-the artist's releases; a release shows its media only if it has more
-than one. The tree shows the whole collection, or the tracks a beets
+stay apart; an artist's singletons are a node of their own, after the
+artist's releases; a release shows its media only if it has more than
+one. The tree shows the whole collection, or the tracks a beets
 query found (`Outline`): the artists, releases and media that have any
 of them, and only those tracks.
 
 Only what's expanded is laid out as rows, kept as columns (`array`s)
 of a few bytes a row, so that even the whole tree expanded costs
 little. Rows are made when the view asks for them; their text is read
-by id, as the cover grid's (`roquette.modules.rows`): the album
-artists' names are in the index, the text of releases, media and
+by id, as the cover grid's (`roquette.modules.rows`): the artists'
+names are in the index, the text of releases, media and
 tracks is read for the rows around the ones shown.
 
-What's expanded is kept by what the rows are (an artist's name, a
+What's expanded is kept by what the rows are (an artist's id, a
 release's id, …), not by their place, so it stays when the library
 changes. The tree browsed and the tree of a search are expanded each
 on its own: a search expands what it found if that fits on a few
@@ -26,7 +29,7 @@ screens, and clearing the search shows the tree as it was.
 """
 
 from array import array
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
@@ -50,35 +53,38 @@ class Kind(IntEnum):
     TRACK = 3
 
 
-# What a row is, whatever its place: ("artist", name, copy),
-# ("release", album id, copy), ("singletons", name, first item id, copy)
-# (an album artist's singletons can be in more than one group),
-# ("medium", album id, disc, copy), ("track", item id, copy).
+# What a row is, whatever its place: ("artist", id, copy),
+# ("release", artist id, album id, copy), ("singletons", artist id,
+# copy), ("medium", artist id, album id, disc, copy), ("track", artist
+# id, item id, copy). The artist id is the MusicBrainz id of the artist
+# the row is under ("" for the unknown artist): a release of two
+# artists is two rows, each expanded on its own.
 type Key = tuple[str | int, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class Outline:
-    """The tracks the tree shows and their groups.
+    """The tracks the tree shows, by artist (`ArtistGroups`).
 
-    The shown tracks are numbered by offset: their `positions` in the
-    index, in its order (None: all of them). `groups` are the
-    collection's groups that have any, `starts` the offset where each
-    one's tracks start (and the end). `order` is the shown groups by
-    album artist, `artists` the index in `order` where each artist's
-    start (and the end): an artist's groups are one run in the index,
-    unless the sort names beets has for them differ, and the tree shows
-    each artist once, where it first comes. `copies` repeats it all
-    (the views' `scale`): offsets, groups and artists count on through
-    the copies.
+    Each artist's releases and its singletons are its groups, numbered
+    in the tree's order; `artist_starts` is the group where each shown
+    artist's start (and the end). The tracks shown are numbered by
+    offset in that order too: `positions` is each one's position in the
+    index (a release of two artists is there twice), `starts` the
+    offset where each group's start (and the end). `groups` is the
+    collection's group of each (of its first track for singletons).
+    `copies` repeats it all (the views' `scale`): offsets, groups and
+    artists count on through the copies.
     """
 
     collection: Collection
-    positions: array[int] | None
+    positions: array[int]
     groups: array[int]
+    album_ids: array[int]
     starts: array[int]
-    order: array[int]
     artists: array[int]
+    artist_starts: array[int]
+    searching: bool = False
     copies: int = 1
 
     @property
@@ -91,62 +97,67 @@ class Outline:
 
     @property
     def artist_count(self) -> int:
-        return (len(self.artists) - 1) * self.copies
+        return len(self.artists) * self.copies
 
     @property
     def group_count(self) -> int:
-        return len(self.groups) * self.copies
+        return len(self.album_ids) * self.copies
 
     def position(self, offset: int) -> int:
         """The index position of the shown track `offset`."""
-        offset %= self.size
-        return offset if self.positions is None else self.positions[offset]
+        return self.positions[offset % self.size]
 
     def item_id(self, offset: int) -> int:
         return self.collection.index.tracks.ids[self.position(offset)]
 
-    def group(self, group: int) -> int:
-        """The collection's group of a shown group."""
-        return self.groups[group % len(self.groups)]
-
     def group_tracks(self, group: int) -> range:
         """The offsets of a shown group's tracks."""
-        copy, number = divmod(group, len(self.groups))
+        copy, number = divmod(group, len(self.album_ids))
         base = copy * self.size
         return range(self.starts[number] + base, self.starts[number + 1] + base)
 
-    def artist_groups(self, artist: int) -> list[int]:
+    def artist_groups(self, artist: int) -> range:
         """An artist's shown groups."""
-        copy, number = divmod(artist, len(self.artists) - 1)
-        base = copy * len(self.groups)
-        order = self.order[self.artists[number] : self.artists[number + 1]]
-        return [group + base for group in order]
+        copy, number = divmod(artist, len(self.artists))
+        base = copy * len(self.album_ids)
+        starts = self.artist_starts
+        return range(starts[number] + base, starts[number + 1] + base)
 
     def group_of(self, offset: int) -> int:
         copy, rest = divmod(offset, self.size)
-        number = bisect_right(self.starts, rest, hi=len(self.groups)) - 1
-        return number + copy * len(self.groups)
+        number = bisect_right(self.starts, rest, hi=len(self.album_ids)) - 1
+        return number + copy * len(self.album_ids)
 
-    def artist_name(self, group: int) -> str:
-        """The album artist of a shown group (a singleton's artist)."""
-        collection = self.collection
-        return collection.index.artists[collection.groups.artists[self.group(group)]]
+    def artist_of(self, group: int) -> int:
+        """The shown artist a shown group is under."""
+        copy, number = divmod(group, len(self.album_ids))
+        found = bisect_right(self.artist_starts, number, hi=len(self.artists)) - 1
+        return found + copy * len(self.artists)
+
+    def _credited(self, artist: int) -> int:
+        return self.artists[artist % len(self.artists)]
+
+    def artist_name(self, artist: int) -> str:
+        return self.collection.index.credits.names[self._credited(artist)]
+
+    def artist_id(self, artist: int) -> str:
+        """The artist's MusicBrainz id, "" for the unknown artist."""
+        return self.collection.index.credits.mbids[self._credited(artist)]
 
     def album_id(self, group: int) -> int:
         """The release of a shown group, 0 for singletons."""
-        return self.collection.groups.album_ids[self.group(group)]
+        return self.album_ids[group % len(self.album_ids)]
 
     def copy_of_group(self, group: int) -> int:
-        return group // len(self.groups)
+        return group // len(self.album_ids)
 
     def has_media(self, group: int) -> bool:
         """Whether a release has more than one medium (in the library,
         not only among the tracks shown)."""
-        number = self.group(group)
-        groups = self.collection.groups
-        if not groups.album_ids[number]:
+        if not self.album_id(group):
             return False
-        span = groups.tracks(number)
+        groups = self.collection.groups
+        span = groups.tracks(self.groups[group % len(self.album_ids)])
         discs = self.collection.index.tracks.discs
         return discs[span.start] != discs[span.stop - 1]
 
@@ -176,37 +187,54 @@ class Outline:
 
 
 def outline(
-    collection: Collection, positions: array[int] | None = None, copies: int = 1
+    collection: Collection, found: array[int] | None = None, copies: int = 1
 ) -> Outline:
-    """The outline of the tracks at `positions` in the index (in its
-    order), or of all."""
-    all_groups = collection.groups
-    if positions is None:
-        groups = array("I", range(len(all_groups)))
-        starts = array("I", all_groups.starts)
-    else:
-        groups, starts = array("I"), array("I")
-        bounds = all_groups.starts
-        number = 0
-        for offset, position in enumerate(positions):
-            while bounds[number + 1] <= position:
-                number += 1
-            if not groups or groups[-1] != number:
-                groups.append(number)
-                starts.append(offset)
-        starts.append(len(positions))
-    # The groups of each album artist, in the order the artists come.
-    by_artist: dict[int, list[int]] = {}
-    names = all_groups.artists
-    for number, group in enumerate(groups):
-        by_artist.setdefault(names[group], []).append(number)
-    order, artists = array("I"), array("I")
-    for numbers in by_artist.values():
-        artists.append(len(order))
-        order.extend(numbers)
-    artists.append(len(order))
+    """The outline of the tracks at the positions `found` in the index
+    (in its order, a search's), or of all."""
+    by_artist = collection.artists
+    groups = collection.groups
+    positions, starts = array("I"), array("I")
+    shown_groups, album_ids = array("I"), array("q")
+    artists, artist_starts = array("I"), array("I")
+    wanted = set(found) if found is not None else None
+    for n, artist in enumerate(by_artist.artists):
+        first = len(album_ids)
+        releases, singletons = by_artist.of_artist(n)
+        for group in releases:
+            span = groups.tracks(group)
+            if found is None:
+                tracks: Iterable[int] = span
+            else:
+                start = bisect_left(found, span.start)
+                tracks = found[start : bisect_left(found, span.stop, lo=start)]
+                if not tracks:
+                    continue
+            shown_groups.append(group)
+            album_ids.append(groups.album_ids[group])
+            starts.append(len(positions))
+            positions.extend(tracks)
+        if wanted is not None:
+            singletons = array("I", (p for p in singletons if p in wanted))
+        if singletons:
+            shown_groups.append(groups.of_track(singletons[0]))
+            album_ids.append(0)
+            starts.append(len(positions))
+            positions.extend(singletons)
+        if len(album_ids) > first:
+            artists.append(artist)
+            artist_starts.append(first)
+    starts.append(len(positions))
+    artist_starts.append(len(album_ids))
     return Outline(
-        collection, positions, groups, starts, order, artists, max(1, copies)
+        collection,
+        positions,
+        shown_groups,
+        album_ids,
+        starts,
+        artists,
+        artist_starts,
+        found is not None,
+        max(1, copies),
     )
 
 
@@ -326,7 +354,7 @@ class Tree:
 
     @property
     def searching(self) -> bool:
-        return self.outline.positions is not None
+        return self.outline.searching
 
     @property
     def _expanded(self) -> set[Key]:
@@ -459,8 +487,7 @@ class Tree:
         expanded = self.is_expanded(row)
         out = self.outline
         if kind == Kind.ARTIST:
-            group = out.artist_groups(ref)[0]
-            name = out.artist_name(group)
+            name = out.artist_name(ref)
             return TreeRowText(kind, depth, True, expanded, "", name, "", "")
         if kind == Kind.RELEASE:
             album_id = out.album_id(ref)
@@ -497,7 +524,8 @@ class Tree:
             return TreeRowText(kind, depth, False, False, "", "", "", "")
         group = out.group_of(ref)
         on_release = bool(out.album_id(group))
-        artist = track.artist if track.artist != out.artist_name(group) else ""
+        shown = out.artist_name(out.artist_of(group))
+        artist = track.artist if track.artist != shown else ""
         return TreeRowText(
             kind,
             depth,
@@ -564,10 +592,9 @@ class Tree:
         out = self.outline
         kind, ref = self.kind(row), self._refs[row]
         if kind is Kind.ARTIST:
-            name = out.artist_name(out.artist_groups(ref)[0])
-            return Context(artist=name or None)
+            return Context(artist=self._artist(ref))
         group = ref if kind is Kind.RELEASE else out.group_of(ref)
-        artist = out.artist_name(group) or None
+        artist = self._artist(out.artist_of(group))
         release = out.album_id(group) or None
         if kind is Kind.TRACK:
             return Context(track=out.item_id(ref), release=release, artist=artist)
@@ -626,22 +653,27 @@ class Tree:
     ) -> tuple[RowText[ReleaseText], RowText[MediumText], RowText[TrackText]]:
         return (self.releases, self.media, self.tracks)
 
+    def _artist(self, artist: int) -> str | None:
+        """An artist's name for the context; None for the unknown one."""
+        out = self.outline
+        return out.artist_name(artist) if out.artist_id(artist) else None
+
     def _key(self, kind: Kind, ref: int) -> Key:
         out = self.outline
         if kind is Kind.ARTIST:
-            copy = ref // (len(out.artists) - 1)
-            return ("artist", out.artist_name(out.artist_groups(ref)[0]), copy)
+            return ("artist", out.artist_id(ref), ref // len(out.artists))
+        group = ref if kind is Kind.RELEASE else out.group_of(ref)
+        artist = out.artist_id(out.artist_of(group))
         if kind is Kind.RELEASE:
             copy = out.copy_of_group(ref)
             album_id = out.album_id(ref)
             if album_id:
-                return ("release", album_id, copy)
-            first = out.item_id(out.group_tracks(ref).start)
-            return ("singletons", out.artist_name(ref), first, copy)
+                return ("release", artist, album_id, copy)
+            return ("singletons", artist, copy)
         copy = ref // out.size
         if kind is Kind.MEDIUM:
-            return ("medium", out.album_id(out.group_of(ref)), out.disc(ref), copy)
-        return ("track", out.item_id(ref), copy)
+            return ("medium", artist, out.album_id(group), out.disc(ref), copy)
+        return ("track", artist, out.item_id(ref), copy)
 
     def _expand_group(self, group: int) -> None:
         out = self.outline

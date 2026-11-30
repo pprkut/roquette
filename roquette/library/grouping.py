@@ -12,6 +12,13 @@ single stay apart; an album artist's singletons are a group of their
 own (`album_id` 0), after the artist's releases, whatever their `album`
 tag (the index's order, `roquette.library.index`). Media are found when
 asked for, from the tracks' discs.
+
+The tree shows the groups by the artists credited with them
+(`ArtistGroups`), by MusicBrainz id: a release of two artists is under
+each of them. An artist's releases are by year, then title, whether
+they're its own or shared; its singletons, from all their groups,
+follow by title. Artists are by sort name, then name; the releases and
+singletons without ids (`UNKNOWN`) come last.
 """
 
 from array import array
@@ -19,7 +26,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from roquette.library.index import Tracks
+from roquette.library.index import UNKNOWN, Credits, Releases, Tracks
 
 
 class Medium(NamedTuple):
@@ -92,3 +99,69 @@ def media(tracks: Tracks, groups: Groups, group: int) -> list[Medium]:
             found.append(Medium(discs[begin], begin, position))
             begin = position
     return found
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistGroups:
+    """The credited artists (`Credits` numbers) in the tree's order, and
+    what's theirs: artist `n`'s releases are the groups `releases[
+    release_starts[n] : release_starts[n + 1]]`, its singletons the
+    index positions `singletons[singleton_starts[n] : …]`."""
+
+    artists: array[int] = field(default_factory=lambda: array("I"))
+    release_starts: array[int] = field(default_factory=lambda: array("I", [0]))
+    releases: array[int] = field(default_factory=lambda: array("I"))
+    singleton_starts: array[int] = field(default_factory=lambda: array("I", [0]))
+    singletons: array[int] = field(default_factory=lambda: array("I"))
+
+    def __len__(self) -> int:
+        return len(self.artists)
+
+    def of_artist(self, n: int) -> tuple[array[int], array[int]]:
+        """Artist `n`'s release groups and singleton positions."""
+        releases = self.releases[self.release_starts[n] : self.release_starts[n + 1]]
+        start, stop = self.singleton_starts[n], self.singleton_starts[n + 1]
+        return releases, self.singletons[start:stop]
+
+
+# SQLite's NOCASE: only ASCII letters are folded.
+_NOCASE = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def by_artist(
+    tracks: Tracks, releases: Releases, credits: Credits, groups: Groups
+) -> ArtistGroups:
+    group_of = {
+        groups.album_ids[g]: g for g in range(len(groups)) if groups.album_ids[g]
+    }
+    theirs: dict[int, list[tuple[int, int]]] = {}
+    for n, album_id in enumerate(releases.ids):
+        group = group_of.get(album_id)
+        if group is None:
+            continue
+        for artist in credits.of_release(n):
+            theirs.setdefault(artist, []).append((credits.ranks[n], group))
+    position_of = {
+        tracks.ids[p]: p for p in range(len(tracks)) if not tracks.album_ids[p]
+    }
+    singles: dict[int, list[int]] = {}
+    for n, item_id in enumerate(credits.singletons):
+        position = position_of.get(item_id)
+        if position is None:
+            continue
+        for artist in credits.of_singleton(n):
+            singles.setdefault(artist, []).append(position)
+
+    def order(artist: int) -> tuple[bool, str, str, str]:
+        name = credits.names[artist]
+        sort = credits.sorts[artist].translate(_NOCASE)
+        return artist == UNKNOWN, sort, name, credits.mbids[artist]
+
+    result = ArtistGroups()
+    for artist in sorted(theirs.keys() | singles.keys(), key=order):
+        result.artists.append(artist)
+        result.releases.extend(g for _, g in sorted(theirs.get(artist, ())))
+        result.release_starts.append(len(result.releases))
+        result.singletons.extend(singles.get(artist, ()))
+        result.singleton_starts.append(len(result.singletons))
+    return result

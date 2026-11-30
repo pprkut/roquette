@@ -30,7 +30,7 @@ pytestmark = [
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 
-# The test library is 15 tracks in 5 releases: shown 50 times over, the
+# The test library is 16 tracks in 6 releases: shown 50 times over, the
 # views have something to scroll.
 SCALE = 50
 
@@ -98,7 +98,7 @@ def test_start_play_and_scroll(
     assert result.returncode == 0, output
     for mark in [
         "window created",
-        "library loaded (15 tracks, 5 releases)",
+        "library loaded (16 tracks, 6 releases)",
         "audio sink: fakesink",
         "playing track 1 of 4",
         f"autoscroll started ({module}",
