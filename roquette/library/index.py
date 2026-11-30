@@ -89,7 +89,7 @@ class Credits:
 
     Release `n` of `Releases` is credited to `release_artists[
     release_starts[n] : release_starts[n + 1]]`, and `ranks[n]` is its
-    place by year, then title. The singletons are by title, credited
+    place by year, the newest first, then title. The singletons are by title, credited
     the same way.
     """
 
@@ -173,9 +173,11 @@ _RELEASE_CREDITS = """
         GROUP BY album_id)
 """
 
+# The newest first; without a year, last.
 _RANKS = """
     SELECT id FROM albums
-    ORDER BY COALESCE(NULLIF(original_year, 0), year), album COLLATE NOCASE, id
+    ORDER BY COALESCE(NULLIF(original_year, 0), year) DESC,
+        album COLLATE NOCASE, id
 """
 
 # A singleton's artists are its album artists, or its artists when it

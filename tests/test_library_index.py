@@ -190,18 +190,18 @@ def test_credits(library: Library, index: LibraryIndex) -> None:
     assert (credits.names[floyd], credits.sorts[floyd]) == ("Pink Floyd", "Pink Floyd")
     beatles = credits.mbids.index(ARTIST_IDS["The Beatles"])
     assert credits.sorts[beatles] == "Beatles, The"
-    # By year, then title.
+    # By year, the newest first, then title.
     ranks = dict(zip(index.releases.ids, credits.ranks, strict=True))
     by_rank = sorted(ranks, key=ranks.__getitem__)
     assert by_rank == [
         library.albums[key]
         for key in (
-            ("Abbey Road", "album"),
+            ("Hits", "compilation"),
+            ("Ambient Floyd", "album"),
+            ("The Wall", "album"),
             ("Wish You Were Here", "album"),
             ("Wish You Were Here", "single"),
-            ("The Wall", "album"),
-            ("Ambient Floyd", "album"),
-            ("Hits", "compilation"),
+            ("Abbey Road", "album"),
         )
     ]
     # Singletons by title; a singleton's artist if it has no album artist.
@@ -240,13 +240,13 @@ def test_groups_by_artist(library: Library, index: LibraryIndex) -> None:
     albums = library.albums
     ambient = albums[("Ambient Floyd", "album")]
     assert contents(0) == ([ambient], ["Avril 14th"])
-    # Their own and the shared releases by year.
+    # Their own and the shared releases by year, the newest first.
     assert contents(2) == (
         [
+            ambient,
+            albums[("The Wall", "album")],
             albums[("Wish You Were Here", "album")],
             albums[("Wish You Were Here", "single")],
-            albums[("The Wall", "album")],
-            ambient,
         ],
         ["Echoes (live)"],
     )

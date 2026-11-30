@@ -74,22 +74,23 @@ def test_the_artists_releases_media_and_tracks(library: Library) -> None:
         floyd = find(tree, "Pink Floyd")
         assert tree.toggle(floyd) == (floyd + 1, 5)
         assert tree.row(floyd).expanded
-        # By year, the release shared with Aphex Twin too; the album and
-        # the single of the same name apart, the singletons last.
+        # By year, the newest first, the release shared with Aphex Twin
+        # too; the album and the single of the same name apart, the
+        # singletons last.
         assert titles(tree)[floyd : floyd + 6] == [
             "Pink Floyd",
-            "  Wish You Were Here",
-            "  Wish You Were Here",
-            "  The Wall",
             "  Ambient Floyd",
+            "  The Wall",
+            "  Wish You Were Here",
+            "  Wish You Were Here",
             "  Singletons",
         ]
-        album, single = tree.row(floyd + 1), tree.row(floyd + 2)
+        album, single = tree.row(floyd + 3), tree.row(floyd + 4)
         assert (album.number, album.detail) == ("1975", "")
         assert (single.number, single.detail) == ("1975", "single")
         assert tree.row(floyd + 5).detail == "1 track"
         # A release of two media shows them.
-        wall = floyd + 3
+        wall = floyd + 2
         assert tree.expand(wall) == 2
         assert titles(tree)[wall + 1 : wall + 3] == ["    Disc 1", "    Disc 2"]
         assert tree.kind(wall + 1) is Kind.MEDIUM
@@ -106,7 +107,7 @@ def test_the_artists_releases_media_and_tracks(library: Library) -> None:
         )
         assert hey_you.length == "1:46"
         # One medium: its tracks right away.
-        assert tree.expand(floyd + 1) == 2
+        assert tree.expand(floyd + 1) == 1
         assert tree.depth(floyd + 2) == 2
         # Singletons have no number.
         singletons = find(tree, "Singletons")
@@ -175,11 +176,11 @@ def test_collapsing_keeps_what_s_expanded_within(library: Library) -> None:
         assert len(tree) == 5 + 10 + 2 + len(library.items) + 1
         tree.collapse_all()
         tree.expand(floyd)
-        assert tree.expand_within(floyd + 3) == [(floyd + 4, 0), (floyd + 4, 6)]
+        assert tree.expand_within(floyd + 2) == [(floyd + 3, 0), (floyd + 3, 6)]
         assert len(tree) == 5 + 5 + 2 + 4
-        assert tree.expand_within(floyd + 4) == [(floyd + 5, -2), (floyd + 5, 2)]
+        assert tree.expand_within(floyd + 3) == [(floyd + 4, -2), (floyd + 4, 2)]
         # A track has nothing within.
-        assert tree.expand_within(floyd + 5) == []
+        assert tree.expand_within(floyd + 4) == []
         assert len(tree) == 5 + 5 + 2 + 4
         tree.current = -1
         tree.collapse_all()
@@ -198,27 +199,27 @@ def test_the_tracks_of_a_row(library: Library) -> None:
         # The releases' tracks are pinned, the singletons' aren't.
         assert pinned == (True,) * 8 + (False,)
         assert ids == [
-            items["Have a Cigar"],
-            items["Wish You Were Here (album)"],
-            items["Wish You Were Here (single)"],
+            items["Interstellar Drift"],
             items["In the Flesh?"],
             items["The Thin Ice"],
             items["Hey You"],
             items["Is There Anybody Out There?"],
-            items["Interstellar Drift"],
+            items["Have a Cigar"],
+            items["Wish You Were Here (album)"],
+            items["Wish You Were Here (single)"],
             items["Echoes (live)"],
         ]
         tree.expand(floyd)
         single = items["Wish You Were Here (single)"]
-        assert tree.tracks_of(floyd + 2) == ([single], True)
+        assert tree.tracks_of(floyd + 4) == ([single], True)
         assert tree.tracks_of(floyd + 5) == ([items["Echoes (live)"]], False)
-        tree.expand(floyd + 3)
-        assert tree.tracks_of(floyd + 5) == (
+        tree.expand(floyd + 2)
+        assert tree.tracks_of(floyd + 4) == (
             [items["Hey You"], items["Is There Anybody Out There?"]],
             True,
         )
-        tree.expand(floyd + 5)
-        assert tree.tracks_of(floyd + 6) == ([items["Hey You"]], False)
+        tree.expand(floyd + 4)
+        assert tree.tracks_of(floyd + 5) == ([items["Hey You"]], False)
         # An artist with only releases, or only singletons: one flag.
         beatles = find(tree, "The Beatles")
         assert tree.tracks_of(beatles)[1] is True
@@ -284,11 +285,11 @@ def test_navigating(library: Library) -> None:
         # Right expands, then goes in; left goes out, then collapses.
         assert tree.navigate("right", 10) == (2, (3, 5))
         assert tree.navigate("right", 10) == (3, None)
-        assert tree.navigate("right", 10) == (3, (4, 2))
+        assert tree.navigate("right", 10) == (3, (4, 1))
         assert tree.navigate("right", 10) == (4, None)
         assert tree.navigate("right", 10) == (4, None)
         assert tree.navigate("left", 10) == (3, None)
-        assert tree.navigate("left", 10) == (3, (4, -2))
+        assert tree.navigate("left", 10) == (3, (4, -1))
         assert tree.navigate("left", 10) == (2, None)
         assert tree.navigate("left", 10) == (2, (3, -5))
         assert tree.navigate("left", 10) == (2, None)
@@ -311,7 +312,7 @@ def test_a_search_shows_what_it_found_expanded(library: Library) -> None:
         collection = setup.collection
         floyd = find(tree, "Pink Floyd")
         tree.expand(floyd)
-        tree.current = floyd + 3
+        tree.current = find(tree, "The Wall")
         browsed = titles(tree)
         found = await setup.service.query("title:wish")
         tree.show(collection, positions_of(collection, found))
@@ -369,10 +370,10 @@ def test_a_large_search_shows_what_fits(
             "Aphex Twin",
             "  Ambient Floyd",
             "Pink Floyd",
-            "  Wish You Were Here",
-            "  Wish You Were Here",
-            "  The Wall",
             "  Ambient Floyd",
+            "  The Wall",
+            "  Wish You Were Here",
+            "  Wish You Were Here",
             "  Singletons",
             "Various Artists",
             "  Hits",
@@ -439,8 +440,8 @@ def test_rows_wait_for_their_text_where_they_moved(library: Library) -> None:
         service.medium_text_now = lambda ids: None
         tree = setup.tree()
         tree.expand_all()
-        # Aphex Twin's 5 rows, the Beatles' 5, Pink Floyd's first 6.
-        wall = 5 + 5 + 6
+        # Aphex Twin's 5 rows, the Beatles' 5, Pink Floyd's first 3.
+        wall = 5 + 5 + 3
         assert tree.row(wall).title == ""
         assert tree.row(wall + 4).title == "Disc 2"
         assert tree.row(wall + 5).title == ""
@@ -552,7 +553,7 @@ def test_a_release_of_two_artists_is_under_each(library: Library) -> None:
         selected = tree.key(aphex + 2)
         floyd = find(tree, "Pink Floyd")
         tree.expand(floyd)
-        under_floyd = floyd + 4
+        under_floyd = floyd + 1
         assert tree.row(under_floyd).title == "Ambient Floyd"
         assert not tree.is_expanded(under_floyd)
         assert tree.key(under_floyd) != tree.key(aphex + 1)

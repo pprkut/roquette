@@ -344,8 +344,8 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         assert module.view.current == 2
         assert setup.selected == [Context(artist="Pink Floyd")]
         module._navigate("down", 10)
-        wish = library.albums[("Wish You Were Here", "album")]
-        assert setup.selected[-1] == Context(release=wish, artist="Pink Floyd")
+        ambient = library.albums[("Ambient Floyd", "album")]
+        assert setup.selected[-1] == Context(release=ambient, artist="Pink Floyd")
         module._navigate("left", 10)
         module._navigate("left", 10)
         assert removed == [(3, 5)]
@@ -357,14 +357,14 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         floyd = [
             items[name]
             for name in (
-                "Have a Cigar",
-                "Wish You Were Here (album)",
-                "Wish You Were Here (single)",
+                "Interstellar Drift",
                 "In the Flesh?",
                 "The Thin Ice",
                 "Hey You",
                 "Is There Anybody Out There?",
-                "Interstellar Drift",
+                "Have a Cigar",
+                "Wish You Were Here (album)",
+                "Wish You Were Here (single)",
                 "Echoes (live)",
             )
         ]
