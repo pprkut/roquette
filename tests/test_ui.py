@@ -10,7 +10,6 @@ for the Slint component.
 
 import asyncio
 import logging
-import sqlite3
 from array import array
 from collections.abc import Sequence
 from enum import Enum
@@ -22,7 +21,6 @@ import pytest
 
 from roquette.library.index import Playable, PlaylistItem, TrackText
 from roquette.measure import Stopwatch
-from roquette.modules.tracks import TrackList
 from roquette.playback.gain import ReplayGain
 from roquette.playback.source import State
 from roquette.queue import m3u
@@ -89,7 +87,6 @@ def stub_window() -> SimpleNamespace:
         scale_factor=1.0,
         Theme=SimpleNamespace(cover_size=160),
         TreeModule=SimpleNamespace(query="", reveal=0),
-        TracksModule=SimpleNamespace(),
         CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
         Autoscroll=SimpleNamespace(),
@@ -291,7 +288,7 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
     """The window starts as it was left, with the command line's module,
     repeat and shuffle, which are kept too."""
     path = tmp_path / "state.json"
-    saved = UiState(0.125, "track", "tracks", "tracks", 1000.0, 700.0, 150.0, 250.0)
+    saved = UiState(0.125, "track", "tracks", "tree", 1000.0, 700.0, 150.0, 250.0)
     state.write(path, saved)
 
     async def main() -> None:
@@ -307,7 +304,7 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
         assert w.Transport.volume == pytest.approx(50)
         assert (w.initial_width, w.initial_height) == (1000.0, 700.0)
         assert (w.nav_width, w.playlist_width) == (150.0, 250.0)
-        assert (w.module, w.module_id) == (2, "covers")
+        assert (w.module, w.module_id) == (1, "covers")
         assert not w.playlist_left
         # Shown: the window's size is its own.
         w.window_width, w.window_height = 1200, 900
@@ -355,54 +352,6 @@ def test_a_volume_above_the_controls_end_is_kept() -> None:
         assert window.transport.engine.volume == 0.125
         window.transport.engine = None
         window.close()
-        inbox.close()
-
-    asyncio.run(main())
-
-
-class LockedLibrary:
-    """The library service's `query`, failing while another program
-    holds the lock."""
-
-    def __init__(self) -> None:
-        self.locked = False
-
-    async def query(self, query: str) -> array[int]:
-        if self.locked:
-            raise sqlite3.OperationalError("database is locked")
-        return array("q", [3, 2, 1])
-
-
-def test_a_failed_sort_keeps_the_header() -> None:
-    """The header shows the order of the rows, not of a failed sort."""
-    from roquette.ui.modules.tracks import TracksModule
-
-    async def main() -> None:
-        inbox = Inbox(asyncio.get_running_loop())
-        library = LockedLibrary()
-        services = SimpleNamespace(library=library, select=lambda context: None)
-        module = TracksModule(
-            cast(Any, services), ModuleUi(stub_window(), inbox, Stopwatch(False))
-        )
-        view = module.view
-        tracks = TrackList(
-            array("q", [1, 2, 3]), lambda ids: asyncio.sleep(0, {}), lambda rows: None
-        )
-        module.collection = cast(Any, SimpleNamespace())
-        module.tracks = tracks
-        module._sort(1)
-        while module._tasks:
-            await asyncio.sleep(0)
-        assert (view.sort_column, tracks.ascending) == (1, True)
-        library.locked = True
-        module._sort(2)
-        assert view.sort_column == 2
-        while module._tasks:
-            await asyncio.sleep(0)
-        assert (view.sort_column, tracks.sort_column) == (1, 1)
-        assert view.sort_ascending
-        assert list(tracks._ids) == [3, 2, 1]
-        module.close()
         inbox.close()
 
     asyncio.run(main())
@@ -512,8 +461,8 @@ def test_the_window_with_the_library_and_the_engine(
             assert window.host.current == "tree"
             window.set_collection(await service.collection())
             await settle(window)
-            window._module_selected(2)
-            assert (window.window.module, window.window.module_id) == (2, "covers")
+            window._module_selected(1)
+            assert (window.window.module, window.window.module_id) == (1, "covers")
             data = slint.DataTransfer()
             xtal = library.items["Xtal"]
             data.user_data = DraggedTracks((xtal,))
@@ -529,10 +478,10 @@ def test_the_window_with_the_library_and_the_engine(
             assert [e.item.id for e in live.playlist] == [xtal, xtal]
             finished: list[bool] = []
             window.on_autoscroll_finished = lambda: finished.append(True)
-            window.start_autoscroll("tracks", 4000.0)
+            window.start_autoscroll("covers", 4000.0)
             autoscroll = window.window.Autoscroll
             assert (autoscroll.speed, autoscroll.running) == (4000.0, True)
-            assert window.host.current == "tracks"
+            assert window.host.current == "covers"
             window._autoscroll_finished()
             assert finished == [True]
             # The tree is expanded to scroll through all of it.
@@ -548,8 +497,8 @@ def test_the_window_with_the_library_and_the_engine(
 
     asyncio.run(main())
     notes = capsys.readouterr().err
-    assert "roquette: autoscroll started (tracks, 4000 px/s)" in notes
-    assert "roquette: autoscroll over; track rows read: 0 (0 empty)" in notes
+    assert "roquette: autoscroll started (covers, 4000 px/s)" in notes
+    assert "roquette: autoscroll over; cover cells read: 0" in notes
 
 
 def test_the_modules_are_known_everywhere() -> None:

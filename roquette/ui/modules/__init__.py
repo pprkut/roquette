@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 """The modules of the main view: each binds a view model to its Slint
-component, through the component's global (`TracksModule` in
-`tracks_module.slint`, …).
+component, through the component's global (`TreeModule` in
+`tree_module.slint`, …).
 
 A module's Python code is imported when it's first shown
 (`roquette.modules.host`); its Slint component is compiled with the
@@ -66,7 +66,6 @@ class Entry(NamedTuple):
 
 MODULES = (
     Entry("tree", "Tree", "roquette.ui.modules.tree"),
-    Entry("tracks", "Tracks", "roquette.ui.modules.tracks"),
     Entry("covers", "Covers", "roquette.ui.modules.covers"),
 )
 

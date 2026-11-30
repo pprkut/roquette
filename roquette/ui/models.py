@@ -8,7 +8,6 @@ from typing import Any
 
 import slint
 
-from roquette.modules.tracks import TrackList
 from roquette.queue.pane import PlaylistPane
 
 type RowData = dict[str, Any]
@@ -48,30 +47,6 @@ class LazyModel(slint.Model[RowData]):
 
     def row_data(self, row: int) -> RowData | None:
         raise NotImplementedError
-
-
-class TrackModel(LazyModel):
-    def __init__(self) -> None:
-        super().__init__()
-        self.tracks: TrackList | None = None
-        # How many rows the view asked for, for the measurements.
-        self.reads = 0
-
-    def set_tracks(self, tracks: TrackList) -> None:
-        self.tracks = tracks
-        self.reset(len(tracks))
-
-    def row_data(self, row: int) -> RowData | None:
-        if self.tracks is None or not 0 <= row < len(self.tracks):
-            return None
-        self.reads += 1
-        return self.tracks.row(row)._asdict()
-
-    def rows_loaded(self, rows: list[int]) -> None:
-        """The text of rows shown empty has arrived."""
-        for row in rows:
-            if row < self._count:
-                self.notify_row_changed(row)
 
 
 class PlaylistModel(LazyModel):

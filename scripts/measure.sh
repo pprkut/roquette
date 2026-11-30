@@ -4,11 +4,11 @@
 #
 # Measures roquette's window for each variant: the floor (an empty window
 # with Python, beets, Slint and GStreamer loaded), startup, memory and CPU
-# while idle, CPU, frame rate and memory while scrolling the track list
-# (the library and ten times the library) and the cover grid (with a cold
-# and a warm thumbnail cache), and CPU, wake-ups and memory while playing
-# (with the window shown and minimised). Needs a graphical session (X11
-# or Wayland); don't touch the window while it runs.
+# while idle, CPU, frame rate and memory while scrolling the tree (all of
+# it expanded; the library and ten times the library) and the cover grid
+# (with a cold and a warm thumbnail cache), and CPU, wake-ups and memory
+# while playing (with the window shown and minimised). Needs a graphical
+# session (X11 or Wayland); don't touch the window while it runs.
 #
 # Usage: scripts/measure.sh [VARIANT...]
 #   VARIANT: a Slint renderer with the winit backend: software, femtovg,
@@ -22,10 +22,10 @@
 #   SETTLE_SECS   wait after startup before idle sampling starts (default 5)
 #   IDLE_SECS     length of the idle measurements (default 30)
 #   SCALE         how many times over the library is shown for the large
-#                 track list (default 10)
-#   TRACK_SPEED   scroll speed through the track list and the tree (all of
-#                 it expanded), px/s (default 8000; the large ones are
-#                 scrolled SCALE times as fast)
+#                 tree (default 10)
+#   TREE_SPEED    scroll speed through the tree (all of it expanded), px/s
+#                 (default 8000; the large one is scrolled SCALE times as
+#                 fast)
 #   COVER_SPEED   scroll speed through the cover grid, px/s (default 2000)
 #   SCROLL_SECS   longest scroll (default 900); roquette is stopped then
 #   PLAY_QUERY    beets query for the playing runs, e.g. "album:Foo"; what
@@ -51,7 +51,7 @@ STARTUP_RUNS=${STARTUP_RUNS:-5}
 SETTLE_SECS=${SETTLE_SECS:-5}
 IDLE_SECS=${IDLE_SECS:-30}
 SCALE=${SCALE:-10}
-TRACK_SPEED=${TRACK_SPEED:-8000}
+TREE_SPEED=${TREE_SPEED:-8000}
 COVER_SPEED=${COVER_SPEED:-2000}
 SCROLL_SECS=${SCROLL_SECS:-900}
 PLAY_QUERY=${PLAY_QUERY:-}
@@ -325,7 +325,7 @@ summary=$OUT_DIR/summary.md
         echo "- GL: $(glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ { print $2 }')"
     fi
     echo "- idle: ${IDLE_SECS} s after ${SETTLE_SECS} s settling; startup: median of ${STARTUP_RUNS} runs, from starting python3"
-    echo "- scrolling: tracks and the tree expanded at $TRACK_SPEED px/s, ${SCALE}× of them at $((TRACK_SPEED * SCALE)) px/s, covers at $COVER_SPEED px/s"
+    echo "- scrolling: the tree expanded at $TREE_SPEED px/s, ${SCALE}× of it at $((TREE_SPEED * SCALE)) px/s, covers at $COVER_SPEED px/s"
     if [[ -n $PLAY_QUERY ]]; then
         echo "- playing: \`$PLAY_QUERY\` for ${PLAY_SECS} s after ${SETTLE_SECS} s settling, audio sink ${AUDIO_SINK:-autoaudiosink}; GStreamer $(gst-inspect-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p' | head -1)"
     fi
@@ -372,24 +372,14 @@ for v in "${variants[@]}"; do
 
     scenario scroll || continue
 
-    log "== $v: scrolling the tracks"
-    read -r cpu fps fps_min rss peak < <(scroll "$v" tracks --autoscroll tracks --autoscroll-speed "$TRACK_SPEED")
-    scroll_rows+=("| $v | tracks | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
-    notes+=("- $v, tracks: $(<"$OUT_DIR/$v-tracks-scroll.note")")
-    backends+=("$v: $(sed -n 's/^Slint: Build config: [a-z]*; Backend: //p' "$OUT_DIR/$v-tracks-scroll.log" | head -1)")
-
-    log "== $v: scrolling ${SCALE}× the tracks"
-    read -r cpu fps fps_min rss peak < <(scroll "$v" "tracks-x$SCALE" --scale "$SCALE" --autoscroll tracks --autoscroll-speed "$((TRACK_SPEED * SCALE))")
-    scroll_rows+=("| $v | tracks, ${SCALE}× | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
-    notes+=("- $v, tracks ${SCALE}×: $(<"$OUT_DIR/$v-tracks-x$SCALE-scroll.note")")
-
     log "== $v: scrolling the tree"
-    read -r cpu fps fps_min rss peak < <(scroll "$v" tree --autoscroll tree --autoscroll-speed "$TRACK_SPEED")
+    read -r cpu fps fps_min rss peak < <(scroll "$v" tree --autoscroll tree --autoscroll-speed "$TREE_SPEED")
     scroll_rows+=("| $v | tree | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
     notes+=("- $v, tree: $(<"$OUT_DIR/$v-tree-scroll.note")")
+    backends+=("$v: $(sed -n 's/^Slint: Build config: [a-z]*; Backend: //p' "$OUT_DIR/$v-tree-scroll.log" | head -1)")
 
     log "== $v: scrolling ${SCALE}× the tree"
-    read -r cpu fps fps_min rss peak < <(scroll "$v" "tree-x$SCALE" --scale "$SCALE" --autoscroll tree --autoscroll-speed "$((TRACK_SPEED * SCALE))")
+    read -r cpu fps fps_min rss peak < <(scroll "$v" "tree-x$SCALE" --scale "$SCALE" --autoscroll tree --autoscroll-speed "$((TREE_SPEED * SCALE))")
     scroll_rows+=("| $v | tree, ${SCALE}× | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
     notes+=("- $v, tree ${SCALE}×: $(<"$OUT_DIR/$v-tree-x$SCALE-scroll.note")")
 

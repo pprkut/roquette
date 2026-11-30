@@ -14,7 +14,7 @@ of them, and only those tracks.
 Only what's expanded is laid out as rows, kept as columns (`array`s)
 of a few bytes a row, so that even the whole tree expanded costs
 little. Rows are made when the view asks for them; their text is read
-by id, as the track list's (`roquette.modules.rows`): the album
+by id, as the cover grid's (`roquette.modules.rows`): the album
 artists' names are in the index, the text of releases, media and
 tracks is read for the rows around the ones shown.
 
@@ -273,7 +273,7 @@ class Tree:
     """The rows of the tree.
 
     `rows_loaded` is called with rows shown without their text once it
-    has arrived; `copies` repeats the library, as TrackList's `scale`.
+    has arrived; `copies` repeats the library, as CoverGrid's `scale`.
     """
 
     def __init__(

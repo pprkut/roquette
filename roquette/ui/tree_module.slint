@@ -37,7 +37,8 @@ export global TreeModule {
     callback select(row: int);
     callback toggle(row: int);
     callback activate(row: int);
-    // A navigation key, as TrackTable's, and "left", "right", "expand-all".
+    // A navigation key: "up", "down", "page-up", "page-down", "home",
+    // "end", "left", "right", "expand-all".
     callback navigate(key: string, page: int);
     // An entry of a row's context menu: "append", "play-next",
     // "replace", "expand-all", "collapse-all".

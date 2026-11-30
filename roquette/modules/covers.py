@@ -4,8 +4,8 @@
 """The cover grid: every release of the library with its cover.
 
 The cells are release ids in the collection's order; their text and
-cover paths are read by id for the cells the view shows, as the track
-list's (`roquette.modules.rows`).
+cover paths are read by id for the cells the view shows, as the tree's
+(`roquette.modules.rows`).
 """
 
 from array import array
@@ -27,7 +27,8 @@ def cover_text(text: ReleaseText) -> CoverText:
 
 
 class CoverGrid:
-    """The cells of the grid; `scale` repeats the library, as in TrackList."""
+    """The cells of the grid; `scale` repeats the library that many times,
+    to try the view with a larger library than the one at hand."""
 
     def __init__(
         self,

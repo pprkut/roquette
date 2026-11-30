@@ -31,7 +31,7 @@ FILE_NAME = "state.json"
 
 REPEATS = ("off", "track", "playlist")
 SHUFFLES = ("off", "tracks", "releases")
-MODULES = ("tree", "tracks", "covers")
+MODULES = ("tree", "covers")
 
 
 @dataclass(frozen=True, slots=True)

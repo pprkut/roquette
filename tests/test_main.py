@@ -201,5 +201,5 @@ def test_measured_runs_leave_the_ui_state(
     path = tmp_path / "roquette" / state.FILE_NAME
     state.write(path, state.UiState(module="covers"))
     assert app.read_ui_state(parse_args([])) == (state.UiState(module="covers"), path)
-    for args in (["--measure"], ["--autoscroll", "tracks"]):
+    for args in (["--measure"], ["--autoscroll", "tree"]):
         assert app.read_ui_state(parse_args(args)) == (state.UiState(), None)

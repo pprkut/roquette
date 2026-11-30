@@ -7,13 +7,12 @@ import { Splitter } from "splitter.slint";
 import { PlaylistPane, PlaylistRow, PlaylistRowKind } from "playlist_pane.slint";
 import { PlayState, Transport, TransportBar } from "transport_bar.slint";
 import { Autoscroll } from "autoscroll.slint";
-import { TrackRow, TracksModule, TracksView } from "tracks_module.slint";
 import { CoverCell, CoverRow, CoversModule, CoversView } from "covers_module.slint";
 import { TreeModule, TreeRow, TreeView } from "tree_module.slint";
 
 export { Theme, PlaylistRow, PlaylistRowKind, PlayState, Transport, Autoscroll }
 // The modules' interfaces (roquette/ui/modules/).
-export { TreeRow, TreeModule, TrackRow, TracksModule, CoverCell, CoverRow, CoversModule }
+export { TreeRow, TreeModule, CoverCell, CoverRow, CoversModule }
 
 component NavEntry inherits Rectangle {
     in property <string> title;
@@ -136,7 +135,7 @@ export component MainWindow inherits Window {
 
     // Navigation: the modules' titles, the one shown, and its id
     // (roquette.modules.host), which decides the view made below.
-    in property <[string]> modules: ["Tree", "Tracks", "Covers"];
+    in property <[string]> modules: ["Tree", "Covers"];
     in property <int> module: 0;
     in property <string> module-id: "tree";
     in property <string> status;
@@ -213,14 +212,12 @@ export component MainWindow inherits Window {
 
             // Only the module shown exists (`module-id`); the others are
             // made when they're selected. What's wider than the space it
-            // has (the track table's header) doesn't cover the panes
-            // beside it.
+            // has doesn't cover the panes beside it.
             Rectangle {
                 horizontal-stretch: 1;
                 clip: true;
 
                 if root.module-id == "tree": TreeView { }
-                if root.module-id == "tracks": TracksView { }
                 if root.module-id == "covers": CoversView { }
             }
 
