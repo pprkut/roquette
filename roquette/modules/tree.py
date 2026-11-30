@@ -64,16 +64,20 @@ class Outline:
     The shown tracks are numbered by offset: their `positions` in the
     index, in its order (None: all of them). `groups` are the
     collection's groups that have any, `starts` the offset where each
-    one's tracks start (and the end); `artists` the index in `groups`
-    where each album artist's start (and the end). `copies` repeats it
-    all (the views' `scale`): offsets, groups and artists count on
-    through the copies.
+    one's tracks start (and the end). `order` is the shown groups by
+    album artist, `artists` the index in `order` where each artist's
+    start (and the end): an artist's groups are one run in the index,
+    unless the sort names beets has for them differ, and the tree shows
+    each artist once, where it first comes. `copies` repeats it all
+    (the views' `scale`): offsets, groups and artists count on through
+    the copies.
     """
 
     collection: Collection
     positions: array[int] | None
     groups: array[int]
     starts: array[int]
+    order: array[int]
     artists: array[int]
     copies: int = 1
 
@@ -111,20 +115,17 @@ class Outline:
         base = copy * self.size
         return range(self.starts[number] + base, self.starts[number + 1] + base)
 
-    def artist_groups(self, artist: int) -> range:
+    def artist_groups(self, artist: int) -> list[int]:
+        """An artist's shown groups."""
         copy, number = divmod(artist, len(self.artists) - 1)
         base = copy * len(self.groups)
-        return range(self.artists[number] + base, self.artists[number + 1] + base)
+        order = self.order[self.artists[number] : self.artists[number + 1]]
+        return [group + base for group in order]
 
     def group_of(self, offset: int) -> int:
         copy, rest = divmod(offset, self.size)
         number = bisect_right(self.starts, rest, hi=len(self.groups)) - 1
         return number + copy * len(self.groups)
-
-    def artist_of(self, group: int) -> int:
-        copy, number = divmod(group, len(self.groups))
-        artists = len(self.artists) - 1
-        return bisect_right(self.artists, number, hi=artists) - 1 + copy * artists
 
     def artist_name(self, group: int) -> str:
         """The album artist of a shown group (a singleton's artist)."""
@@ -194,15 +195,19 @@ def outline(
                 groups.append(number)
                 starts.append(offset)
         starts.append(len(positions))
+    # The groups of each album artist, in the order the artists come.
+    by_artist: dict[int, list[int]] = {}
     names = all_groups.artists
-    artists = array("I")
-    previous = -1
     for number, group in enumerate(groups):
-        if names[group] != previous:
-            artists.append(number)
-            previous = names[group]
-    artists.append(len(groups))
-    return Outline(collection, positions, groups, starts, artists, max(1, copies))
+        by_artist.setdefault(names[group], []).append(number)
+    order, artists = array("I"), array("I")
+    for numbers in by_artist.values():
+        artists.append(len(order))
+        order.extend(numbers)
+    artists.append(len(order))
+    return Outline(
+        collection, positions, groups, starts, order, artists, max(1, copies)
+    )
 
 
 def positions_of(collection: Collection, ids: Iterable[int]) -> array[int]:
@@ -430,7 +435,7 @@ class Tree:
         expanded = self.is_expanded(row)
         out = self.outline
         if kind == Kind.ARTIST:
-            group = out.artist_groups(ref).start
+            group = out.artist_groups(ref)[0]
             name = out.artist_name(group)
             return TreeRowText(kind, depth, True, expanded, "", name, "", "")
         if kind == Kind.RELEASE:
@@ -507,10 +512,7 @@ class Tree:
         kind, ref = self.kind(row), self._refs[row]
         if kind is Kind.ARTIST:
             groups = out.artist_groups(ref)
-            span = range(
-                out.group_tracks(groups.start).start,
-                out.group_tracks(groups.stop - 1).stop,
-            )
+            span: Iterable[int] = [o for g in groups for o in out.group_tracks(g)]
             pinned = True
         elif kind is Kind.RELEASE:
             span = out.group_tracks(ref)
@@ -528,7 +530,7 @@ class Tree:
         out = self.outline
         kind, ref = self.kind(row), self._refs[row]
         if kind is Kind.ARTIST:
-            name = out.artist_name(out.artist_groups(ref).start)
+            name = out.artist_name(out.artist_groups(ref)[0])
             return Context(artist=name or None)
         group = ref if kind is Kind.RELEASE else out.group_of(ref)
         artist = out.artist_name(group) or None
@@ -594,7 +596,7 @@ class Tree:
         out = self.outline
         if kind is Kind.ARTIST:
             copy = ref // (len(out.artists) - 1)
-            return ("artist", out.artist_name(out.artist_groups(ref).start), copy)
+            return ("artist", out.artist_name(out.artist_groups(ref)[0]), copy)
         if kind is Kind.RELEASE:
             copy = out.copy_of_group(ref)
             album_id = out.album_id(ref)

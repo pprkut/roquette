@@ -417,3 +417,39 @@ def test_rows_wait_for_their_text_where_they_moved(library: Library) -> None:
         tree.close()
 
     run(main)
+
+
+def test_an_artist_is_shown_once(library: Library) -> None:
+    """Groups of one album artist apart in the index (sort names that
+    differ) are one artist, where it first comes."""
+    import beets.library
+
+    writable = beets.library.Library(str(library.path), str(library.music))
+    writable.add(
+        beets.library.Item(
+            path=b"/Let It Be.flac",
+            title="Let It Be",
+            artist="The Beatles",
+            albumartist="The Beatles",
+        )
+    )
+    writable._close()
+
+    async def main(setup: Setup) -> None:
+        tree = setup.tree(copies=2)
+        assert titles(tree)[:4] == [
+            "Aphex Twin",
+            "The Beatles",
+            "Pink Floyd",
+            "Various Artists",
+        ]
+        tree.expand(1)
+        assert titles(tree)[2:4] == ["  Abbey Road", "  Singletons"]
+        ids, _ = tree.tracks_of(1)
+        assert len(ids) == 4
+        assert tree.tracks_of(3) == ([ids[-1]], False)
+        assert tree.row(7).title == "The Beatles"
+        assert not tree.is_expanded(7)
+        tree.close()
+
+    run(main)
