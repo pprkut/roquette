@@ -441,35 +441,55 @@ def test_rows_wait_for_their_text_where_they_moved(library: Library) -> None:
 
 def test_an_artist_is_shown_once(library: Library) -> None:
     """Groups of one album artist apart in the index (sort names that
-    differ) are one artist, where it first comes."""
+    differ) are one artist, where it first comes; two groups of its
+    singletons are two rows, each its own."""
     import beets.library
 
     writable = beets.library.Library(str(library.path), str(library.music))
-    writable.add(
-        beets.library.Item(
-            path=b"/Let It Be.flac",
-            title="Let It Be",
-            artist="The Beatles",
-            albumartist="The Beatles",
+    added: dict[str, int] = {}
+    # As "Tom Waits" and "Waits, Tom": Various Artists come between.
+    for title, sort in (("Downtown Train", ""), ("Jersey Girl", "Waits, Tom")):
+        item_id = writable.add(
+            beets.library.Item(
+                path=f"/{title}.flac".encode(),
+                title=title,
+                artist="Tom Waits",
+                albumartist="Tom Waits",
+                albumartist_sort=sort,
+            )
         )
-    )
+        assert item_id is not None
+        added[title] = item_id
     writable._close()
 
     async def main(setup: Setup) -> None:
         tree = setup.tree(copies=2)
-        assert titles(tree)[:4] == [
+        assert titles(tree)[:5] == [
             "Aphex Twin",
             "The Beatles",
             "Pink Floyd",
+            "Tom Waits",
             "Various Artists",
         ]
-        tree.expand(1)
-        assert titles(tree)[2:4] == ["  Abbey Road", "  Singletons"]
-        ids, _ = tree.tracks_of(1)
-        assert len(ids) == 4
-        assert tree.tracks_of(3) == ([ids[-1]], False)
-        assert tree.row(7).title == "The Beatles"
-        assert not tree.is_expanded(7)
+        tree.expand(3)
+        assert titles(tree)[4:6] == ["  Singletons", "  Singletons"]
+        downtown, jersey = added["Downtown Train"], added["Jersey Girl"]
+        assert tree.tracks_of(3) == ([downtown, jersey], False)
+        # Each row is found as itself.
+        first, second = tree.key(4), tree.key(5)
+        assert first != second
+        assert (tree.row_of(first), tree.row_of(second)) == (4, 5)
+        assert tree.tracks_of(5) == ([jersey], False)
+        # What's expanded and selected stays with its row.
+        tree.expand(5)
+        tree.current = 5
+        tree.collapse(3)
+        tree.expand(3)
+        assert (tree.is_expanded(4), tree.is_expanded(5)) == (False, True)
+        tree.collapse_all()
+        assert tree.current == 3
+        assert tree.row(8).title == "Tom Waits"
+        assert not tree.is_expanded(8)
         tree.close()
 
     run(main)

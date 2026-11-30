@@ -52,7 +52,8 @@ class Kind(IntEnum):
 
 
 # What a row is, whatever its place: ("artist", name, copy),
-# ("release", album id, copy), ("singletons", name, copy),
+# ("release", album id, copy), ("singletons", name, first item id, copy)
+# (an album artist's singletons can be in more than one group),
 # ("medium", album id, disc, copy), ("track", item id, copy).
 type Key = tuple[str | int, ...]
 
@@ -636,7 +637,8 @@ class Tree:
             album_id = out.album_id(ref)
             if album_id:
                 return ("release", album_id, copy)
-            return ("singletons", out.artist_name(ref), copy)
+            first = out.item_id(out.group_tracks(ref).start)
+            return ("singletons", out.artist_name(ref), first, copy)
         copy = ref // out.size
         if kind is Kind.MEDIUM:
             return ("medium", out.album_id(out.group_of(ref)), out.disc(ref), copy)
