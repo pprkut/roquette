@@ -51,6 +51,9 @@ a release and with the names and sort names position by position.
   name without accents or case, then id. The letter is the sort name's
   first, without its accent ("Édith Piaf" under E), or "#" for a digit
   or a sign, which comes first; so each letter's artists are together.
+- **Various Artists first**, as in Amarok 1.4: above "#", without a
+  separator of its own; known by MusicBrainz' id for it
+  (`89ad4ac3-39f7-470e-963a-56509c546377`), not its name.
 - **Letter separators** in the tree, as in Amarok 1.4: a row with the
   letter and a rule before each letter's artists, and one without a
   letter before "Unknown". They can't be selected, added or dragged;
