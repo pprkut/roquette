@@ -500,7 +500,8 @@ class Tree:
             release = self._text(self.releases, _RELEASE, album_id, row)
             if release is None:
                 return TreeRowText(kind, depth, True, expanded, "", "", "", "")
-            year = release.original_year or release.year
+            # Its own year, a reissue's too.
+            year = release.year or release.original_year
             return TreeRowText(
                 kind,
                 depth,

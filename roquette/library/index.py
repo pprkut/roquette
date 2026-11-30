@@ -173,17 +173,16 @@ _RELEASE_CREDITS = """
         GROUP BY album_id)
 """
 
-# The newest first, by the full date: the original release's (the
-# release group's first, the same for a reissue), then the release's
-# own; an unknown month or day after the known ones of its year, and
-# without a year, last.
-_ORIGINAL = "IFNULL(original_year, 0) > 0"
+# The newest first, by the release's own full date: a reissue by when
+# it was reissued, not by its release group's first date (`original_*`),
+# which is only for a release without a date of its own. An unknown
+# month or day after the known ones of its year; without a year, last.
+_OWN_DATE = "IFNULL(year, 0) > 0"
 _RANKS = f"""
     SELECT id FROM albums
-    ORDER BY COALESCE(NULLIF(original_year, 0), year, 0) DESC,
-        IFNULL(CASE WHEN {_ORIGINAL} THEN original_month ELSE month END, 0) DESC,
-        IFNULL(CASE WHEN {_ORIGINAL} THEN original_day ELSE day END, 0) DESC,
-        IFNULL(year, 0) DESC, IFNULL(month, 0) DESC, IFNULL(day, 0) DESC,
+    ORDER BY COALESCE(NULLIF(year, 0), original_year, 0) DESC,
+        IFNULL(CASE WHEN {_OWN_DATE} THEN month ELSE original_month END, 0) DESC,
+        IFNULL(CASE WHEN {_OWN_DATE} THEN day ELSE original_day END, 0) DESC,
         album COLLATE NOCASE, id
 """
 

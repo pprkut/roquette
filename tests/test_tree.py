@@ -566,3 +566,34 @@ def test_a_release_of_two_artists_is_under_each(library: Library) -> None:
         tree.close()
 
     run(main)
+
+
+def test_a_reissue_shows_and_sorts_by_its_own_year(library: Library) -> None:
+    import beets.library
+
+    writable = beets.library.Library(str(library.path), str(library.music))
+    for album, year in (("The Wall", 1979), ("The Wall (Immersion)", 2012)):
+        item = beets.library.Item(
+            path=f"/{album}.flac".encode(),
+            title=album,
+            album=album,
+            albumartist="Roger Waters",
+            original_year=1979,
+            year=year,
+        )
+        writable.add_album([item])
+    writable._close()
+
+    async def main(setup: Setup) -> None:
+        tree = setup.tree()
+        # Without MusicBrainz ids: the unknown artist's.
+        waters = find(tree, "Unknown")
+        tree.expand(waters)
+        rows = [tree.row(r) for r in (waters + 1, waters + 2)]
+        assert [(r.number, r.title) for r in rows] == [
+            ("2012", "The Wall (Immersion)"),
+            ("1979", "The Wall"),
+        ]
+        tree.close()
+
+    run(main)

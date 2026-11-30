@@ -217,25 +217,28 @@ def test_credits(library: Library, index: LibraryIndex) -> None:
     ]
 
 
-def test_releases_are_ranked_by_their_full_dates(library: Library) -> None:
-    """By the original date, then the release's own, the newest first;
-    an unknown month after the known ones of its year."""
+def test_releases_are_ranked_by_their_own_dates(library: Library) -> None:
+    """By the release's own full date, the newest first, a reissue's too;
+    the original date only without one; an unknown month after the
+    known ones of its year."""
     import beets.library
 
     writable = beets.library.Library(str(library.path), str(library.music))
     added: dict[str, int] = {}
     for album, original, released in (
-        # A reissue: the release group's original date, its own later.
-        ("Good Girl Gone Bad", (2007, 3, 31), (2007, 6, 1)),
-        ("Good Girl Gone Bad: Reloaded", (2007, 3, 31), (2008, 0, 0)),
-        ("Umbrella", (2007, 3, 29), (2007, 3, 29)),
-        ("Undated", (2007, 0, 0), (2007, 0, 0)),
+        ("The Sickness", (2000, 3, 7), (2000, 0, 0)),
+        # A reissue, with its release group's original date.
+        ("The Sickness (10th anniversary edition)", (2000, 3, 7), (2010, 3, 23)),
+        ("Believe", (2002, 9, 16), (2002, 9, 16)),
+        ("Undated", (2000, 5, 1), (0, 0, 0)),
+        ("Ten Thousand Fists", (2005, 8, 20), (2005, 9, 20)),
+        ("Stricken", (2005, 9, 12), (2005, 0, 0)),
     ):
         item = beets.library.Item(
             path=f"/{album}.flac".encode(),
             title=album,
             album=album,
-            albumartist="Rihanna",
+            albumartist="Disturbed",
             original_year=original[0],
             original_month=original[1],
             original_day=original[2],
@@ -254,10 +257,13 @@ def test_releases_are_ranked_by_their_full_dates(library: Library) -> None:
         reader._close()
     ranks = dict(zip(index.releases.ids, index.credits.ranks, strict=True))
     assert sorted(added, key=lambda album: ranks[added[album]]) == [
-        "Good Girl Gone Bad: Reloaded",
-        "Good Girl Gone Bad",
-        "Umbrella",
+        "The Sickness (10th anniversary edition)",
+        "Ten Thousand Fists",
+        "Stricken",
+        "Believe",
+        # By its original date, 2000-05-01.
         "Undated",
+        "The Sickness",
     ]
 
 
