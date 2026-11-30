@@ -435,8 +435,15 @@ class Tree:
         return [(row + 1, -removed), (row + 1, inserted)]
 
     def collapse_all(self) -> None:
+        """Collapse every row; a row selected within an album artist
+        gives its selection to the artist."""
+        top = self.current
+        if 0 <= top < len(self):
+            while self._depths[top]:
+                top = self.parent(top)
+        selected = self.key(top) if 0 <= top < len(self) else None
         self._expanded.clear()
-        self._relayout()
+        self._relayout(selected)
 
     # Rows
 

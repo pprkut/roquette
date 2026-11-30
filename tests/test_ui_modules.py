@@ -539,9 +539,12 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         # The tracks are those of what the row is, wherever it is now.
         hits = (items["Wish You Were Here (hits)"], items["Windowlicker"])
         assert dragged(various_drag)[0] == DraggedTracks(hits, True)
+        module._select(echoes)
         module._menu(2, "collapse-all")
         assert model.row_count() == 4
-        # The row selected is shown.
+        # The artist the track is in is selected, and shown.
+        assert module.view.current == 2
+        assert setup.selected[-1] == Context(artist="Pink Floyd")
         assert module.view.reveal == reveal + 1
         # Not shown any more: nothing.
         assert dragged(echoes_drag)[0] is None

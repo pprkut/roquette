@@ -163,6 +163,9 @@ def test_collapsing_keeps_what_s_expanded_within(library: Library) -> None:
         selected = tree.key(tree.current)
         assert tree.expand_within(floyd) == [(floyd + 1, -14), (floyd + 1, 14)]
         assert tree.key(tree.current) == selected
+        # Collapsing all, the album artist it's in is selected.
+        tree.collapse_all()
+        assert tree.current == floyd
         tree.expand_all()
         assert len(tree) == 4 + 7 + 2 + len(library.items)
         tree.collapse_all()
@@ -173,6 +176,9 @@ def test_collapsing_keeps_what_s_expanded_within(library: Library) -> None:
         # A track has nothing within.
         assert tree.expand_within(floyd + 5) == []
         assert len(tree) == 4 + 4 + 2 + 4
+        tree.current = -1
+        tree.collapse_all()
+        assert tree.current == -1
         tree.close()
 
     run(main)
