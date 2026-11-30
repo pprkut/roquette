@@ -23,9 +23,9 @@ from roquette.library.query import QueryError
 from roquette.library.search import Search
 from roquette.library.service import Collection
 from roquette.modules.host import Module, Services
-from roquette.modules.tree import Kind, Tree, TreeRowText, positions_of
+from roquette.modules.tree import Key, Kind, Tree, positions_of
 from roquette.ui.models import LazyModel, RowData
-from roquette.ui.modules import DraggedTracks, ModuleUi
+from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
 
 
 def create(services: Services, ui: ModuleUi) -> "TreeModule":
@@ -259,22 +259,33 @@ class TreeModule(Module):
             return None
         return self.tree.tracks_of(row)
 
-    def _drag_data(self, row: int) -> slint.DataTransfer:
+    def _drag_data(self, row: int, title: str, detail: str) -> slint.DataTransfer:
+        """What dragging the row carries, made for every row shown (with
+        the row's `title` and `detail`, as shown): its tracks are looked
+        up only once it's dropped."""
         data = slint.DataTransfer()
         tree = self.tree
-        tracks = self._tracks(row)
-        if tree is not None and tracks is not None:
-            ids, pinned = tracks
-            data.user_data = DraggedTracks(tuple(ids), pinned)
-            text = tree.row(row)
-            data.plain_text = _plain_text(tree, row, text)
+        if tree is not None and 0 <= row < len(tree):
+            key = tree.key(row)
+            data.user_data = DraggedLater(lambda: self._dragged(key))
+            data.plain_text = _plain_text(tree, row, title, detail)
         return data
 
+    def _dragged(self, key: Key) -> DraggedTracks | None:
+        """The tracks of the row dragged, if it's still shown."""
+        tree = self.tree
+        row = tree.row_of(key) if tree is not None else -1
+        tracks = self._tracks(row)
+        if tracks is None:
+            return None
+        ids, pinned = tracks
+        return DraggedTracks(tuple(ids), pinned)
 
-def _plain_text(tree: Tree, row: int, text: TreeRowText) -> str:
+
+def _plain_text(tree: Tree, row: int, title: str, detail: str) -> str:
     """What a row dragged elsewhere is as text: "artist – title"."""
-    if tree.kind(row) is Kind.ARTIST:
-        return text.title
-    context = tree.context(row)
-    artist = text.detail if tree.kind(row) is Kind.TRACK and text.detail else None
-    return f"{artist or context.artist or ''} – {text.title}"
+    kind = tree.kind(row)
+    if kind is Kind.ARTIST:
+        return title
+    artist = detail if kind is Kind.TRACK and detail else tree.context(row).artist
+    return f"{artist or ''} – {title}"

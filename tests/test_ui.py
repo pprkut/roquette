@@ -482,7 +482,7 @@ def test_the_window_with_the_library_and_the_engine(
 
     from roquette.library.config import read_config
     from roquette.library.service import LibraryService
-    from roquette.ui.modules import DraggedTracks
+    from roquette.ui.modules import DraggedLater, DraggedTracks
     from tests.test_transport import FakeEngine
 
     class Engine(FakeEngine):
@@ -518,10 +518,15 @@ def test_the_window_with_the_library_and_the_engine(
             xtal = library.items["Xtal"]
             data.user_data = DraggedTracks((xtal,))
             window._playlist_dropped(data)
+            # Looked up when it's dropped; nothing if it's gone.
+            data.user_data = DraggedLater(lambda: DraggedTracks((xtal,)))
+            window._playlist_dropped(data)
+            data.user_data = DraggedLater(lambda: None)
+            window._playlist_dropped(data)
             # Anything else dropped is no track.
             window._playlist_dropped(slint.DataTransfer())
             await settle(window)
-            assert [e.item.id for e in live.playlist] == [xtal]
+            assert [e.item.id for e in live.playlist] == [xtal, xtal]
             finished: list[bool] = []
             window.on_autoscroll_finished = lambda: finished.append(True)
             window.start_autoscroll("tracks", 4000.0)

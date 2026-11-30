@@ -33,6 +33,14 @@ class DraggedTracks(NamedTuple):
     pinned: bool | tuple[bool, ...] = False
 
 
+class DraggedLater(NamedTuple):
+    """A drag whose tracks are looked up when it's dropped: a view's
+    drag data is made for every row shown, and a row can have many
+    tracks (an album artist's); None if they're gone by then."""
+
+    tracks: Callable[[], DraggedTracks | None]
+
+
 @dataclass(frozen=True, slots=True)
 class ModuleUi:
     """What the modules' UI code gets from the window."""

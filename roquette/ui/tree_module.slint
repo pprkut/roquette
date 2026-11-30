@@ -40,7 +40,9 @@ export global TreeModule {
     // An entry of a row's context menu: "append", "play-next",
     // "replace", "expand-all", "collapse-all".
     callback menu(row: int, action: string);
-    pure callback drag-data(row: int) -> data-transfer;
+    // What dragging a row carries; with the row's title and detail, so
+    // that it's made again once they're read.
+    pure callback drag-data(row: int, title: string, detail: string) -> data-transfer;
 }
 
 // The triangle of a row that has rows within: right while collapsed,
@@ -219,7 +221,7 @@ component TreeList inherits FocusScope {
     callback activate(row: int);
     callback navigate(key: string, page: int);
     callback menu(row: int, action: string);
-    pure callback drag-data(row: int) -> data-transfer;
+    pure callback drag-data(row: int, title: string, detail: string) -> data-transfer;
     // Ctrl+F: to the search field.
     callback find();
 
@@ -269,7 +271,7 @@ component TreeList inherits FocusScope {
             index: i;
             selected: i == root.current;
             focused: root.has-focus;
-            drag-data: root.drag-data(i);
+            drag-data: root.drag-data(i, row.title, row.detail);
             clicked => {
                 root.focus();
                 root.select(i);
@@ -363,8 +365,8 @@ export component TreeView inherits Rectangle {
             menu(row, action) => {
                 TreeModule.menu(row, action);
             }
-            drag-data(row) => {
-                return TreeModule.drag-data(row);
+            drag-data(row, title, detail) => {
+                return TreeModule.drag-data(row, title, detail);
             }
             find => {
                 search.focus();

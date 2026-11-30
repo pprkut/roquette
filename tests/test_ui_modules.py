@@ -8,7 +8,7 @@ import asyncio
 from array import array
 from collections.abc import Awaitable, Callable, Sequence
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import beets.library
 import slint
@@ -19,9 +19,12 @@ from roquette.library.service import Collection, LibraryService
 from roquette.measure import Stopwatch
 from roquette.modules.host import Context
 from roquette.threads import Inbox
-from roquette.ui.modules import DraggedTracks, ModuleUi
+from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
 from tests.conftest import Library
 from tests.test_ui import stub_window
+
+if TYPE_CHECKING:
+    from roquette.ui.modules.tree import TreeModule
 
 
 class Actions:
@@ -99,7 +102,20 @@ def beets_library(library: Library) -> beets.library.Library:
 
 
 def dragged(data: slint.DataTransfer) -> tuple[DraggedTracks | None, str | None]:
-    return cast(DraggedTracks | None, data.user_data), data.plain_text
+    """What a drag carries: its tracks, looked up as when it's dropped,
+    and its text."""
+    tracks = data.user_data
+    if isinstance(tracks, DraggedLater):
+        tracks = tracks.tracks()
+    return cast(DraggedTracks | None, tracks), data.plain_text
+
+
+def tree_drag(module: "TreeModule", row: int) -> slint.DataTransfer:
+    """A tree row's drag data, with its text as the view has it."""
+    if module.tree is None or not 0 <= row < len(module.tree):
+        return module._drag_data(row, "", "")
+    text = module.tree.row(row)
+    return module._drag_data(row, text.title, text.detail)
 
 
 # Covers
@@ -434,7 +450,7 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         ]
         for call in calls:
             call()
-        assert dragged(module._drag_data(0)) == (None, None)
+        assert dragged(tree_drag(module, 0)) == (None, None)
         assert module.measurements() == ""
         module.collection_changed(setup.collection)
         model = module.model
@@ -499,29 +515,40 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
             ("play_next", floyd, pinned, None),
             ("replace", floyd, pinned, 0),
         ]
-        assert dragged(module._drag_data(2)) == (
+        assert dragged(tree_drag(module, 2)) == (
             DraggedTracks(tuple(floyd), pinned),
             "Pink Floyd",
         )
+        assert module.tree is not None
+        reads = module.tree.reads
+        various_drag = module._drag_data(3, "Various Artists", "")
+        # Made without reading the row.
+        assert module.tree.reads == reads
         module._menu(2, "expand-all")
         assert model.row_count() == 4 + 4 + 2 + 1 + 2 + 4 + 1
         echoes = model.row_count() - 2
-        assert dragged(module._drag_data(echoes)) == (
+        echoes_drag = tree_drag(module, echoes)
+        assert dragged(echoes_drag) == (
             DraggedTracks((items["Echoes (live)"],), False),
             "Pink Floyd – Echoes (live)",
         )
+        # The tracks are those of what the row is, wherever it is now.
+        hits = (items["Wish You Were Here (hits)"], items["Windowlicker"])
+        assert dragged(various_drag)[0] == DraggedTracks(hits, True)
         module._menu(2, "collapse-all")
         assert model.row_count() == 4
+        # Not shown any more: nothing.
+        assert dragged(echoes_drag)[0] is None
         module._menu(9, "expand-all")
         module._select(3)
         module._navigate("expand-all", 10)
         various = 3
         assert module.tree is not None
         assert module.tree.row(various + 2).title == "Wish You Were Here (hits)"
-        assert dragged(module._drag_data(various + 2))[1] == (
+        assert dragged(tree_drag(module, various + 2))[1] == (
             "Pink Floyd – Wish You Were Here (hits)"
         )
-        assert dragged(module._drag_data(various + 1))[1] == "Various Artists – Hits"
+        assert dragged(tree_drag(module, various + 1))[1] == "Various Artists – Hits"
         module._select(99)
         module.tree.current = -1
         module._navigate("expand-all", 10)

@@ -35,7 +35,7 @@ from roquette.threads import Inbox
 from roquette.ui import modules
 from roquette.ui.checked import checked
 from roquette.ui.models import PlaylistModel
-from roquette.ui.modules import DraggedTracks, ModuleUi
+from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
 from roquette.ui.transport import TransportControls
 
 if TYPE_CHECKING:
@@ -410,6 +410,8 @@ class MainWindow:
 
     def _playlist_dropped(self, data: slint.DataTransfer) -> None:
         dragged = data.user_data
+        if isinstance(dragged, DraggedLater):
+            dragged = dragged.tracks()
         if isinstance(dragged, DraggedTracks):
             self.actions.append(dragged.ids, pinned=dragged.pinned)
 
