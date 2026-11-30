@@ -256,6 +256,15 @@ def release_detail(release: ReleaseText) -> str:
     return " · ".join(part for part in (types, release.disambig) if part)
 
 
+# The kind of row of each key.
+_KINDS = {
+    "artist": Kind.ARTIST,
+    "release": Kind.RELEASE,
+    "singletons": Kind.RELEASE,
+    "medium": Kind.MEDIUM,
+    "track": Kind.TRACK,
+}
+
 # Which text a row's text is: the releases', the media's, the tracks'.
 _RELEASE, _MEDIUM, _TRACK = 0, 1, 2
 
@@ -490,8 +499,11 @@ class Tree:
 
     def row_of(self, key: Key) -> int:
         """The row of what `key` is, or -1 if it isn't shown."""
+        kind = _KINDS[str(key[0])]
+        kinds = self._kinds
         for row in range(len(self)):
-            if self._key(Kind(self._kinds[row]), self._refs[row]) == key:
+            # Only the rows of its kind make a key.
+            if kinds[row] == kind and self._key(kind, self._refs[row]) == key:
                 return row
         return -1
 
