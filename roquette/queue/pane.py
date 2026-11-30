@@ -16,7 +16,7 @@ from enum import IntEnum
 from typing import NamedTuple
 
 from roquette.library.index import TrackText
-from roquette.modules.tracks import format_length
+from roquette.modules.rows import format_length
 from roquette.queue import playlist
 
 

@@ -35,8 +35,7 @@ from typing import NamedTuple, Protocol
 from roquette.library.index import MediumText, ReleaseText, TrackText
 from roquette.library.service import Collection
 from roquette.modules.host import Context
-from roquette.modules.rows import BLOCK, RowText
-from roquette.modules.tracks import format_length
+from roquette.modules.rows import BLOCK, RowText, format_length
 
 # A search expands what it found down to the tracks if that's at most
 # this many rows, else down to the releases if they fit.

@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from roquette.library.index import TrackText
-from roquette.modules.rows import Ahead, Load, ReadNow, RowText
+from roquette.modules.rows import Ahead, Load, ReadNow, RowText, format_length
 
 
 class TrackRowText(NamedTuple):
@@ -25,15 +25,6 @@ class TrackRowText(NamedTuple):
 
 
 EMPTY_ROW = TrackRowText("", "", "", "", "")
-
-
-def format_length(seconds: float) -> str:
-    total = round(seconds)
-    hours, rest = divmod(total, 3600)
-    minutes, secs = divmod(rest, 60)
-    if hours:
-        return f"{hours}:{minutes:02}:{secs:02}"
-    return f"{minutes}:{secs:02}"
 
 
 def row_text(text: TrackText) -> TrackRowText:

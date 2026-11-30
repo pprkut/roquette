@@ -8,11 +8,10 @@ from typing import Any
 
 from roquette.library.index import ReleaseText, TrackText
 from roquette.modules.covers import CoverGrid, cover_text
-from roquette.modules.rows import BLOCK, RowText
+from roquette.modules.rows import BLOCK, RowText, format_length
 from roquette.modules.tracks import (
     EMPTY_ROW,
     TrackList,
-    format_length,
     row_text,
     sort_query,
 )

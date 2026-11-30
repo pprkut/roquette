@@ -38,6 +38,16 @@ type Load[T] = Callable[[list[int]], Awaitable[dict[int, T]]]
 type ReadNow[T] = Callable[[list[int]], dict[int, T] | None]
 
 
+def format_length(seconds: float) -> str:
+    """A length as the views show it: m:ss, or h:mm:ss."""
+    total = round(seconds)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02}:{secs:02}"
+    return f"{minutes}:{secs:02}"
+
+
 class RowText[T]:
     def __init__(
         self,

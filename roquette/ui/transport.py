@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import slint
 
 from roquette.library.index import ReleaseText
-from roquette.modules.tracks import format_length
+from roquette.modules.rows import format_length
 from roquette.playback import volume as volumes
 from roquette.playback.gain import AppliedGain
 from roquette.playback.source import PlaybackError, State
