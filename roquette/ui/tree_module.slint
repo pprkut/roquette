@@ -7,8 +7,8 @@ import { AutoscrollTimer } from "autoscroll.slint";
 
 // A row of the tree (roquette.modules.tree.TreeRowText).
 export struct TreeRow {
-    // 0 an album artist, 1 a release (or the singletons), 2 a medium,
-    // 3 a track.
+    // 0 an artist, 1 a release (or the singletons), 2 a medium, 3 a
+    // track, 4 a separator: the letter (`title`) of the artists after it.
     kind: int,
     depth: int,
     expandable: bool,
@@ -17,7 +17,7 @@ export struct TreeRow {
     number: string,
     title: string,
     // A release's types and disambiguation, a medium's media, a track's
-    // artist where it isn't the album artist.
+    // artist where it isn't the artist it's under.
     detail: string,
     length: string,
 }
@@ -62,6 +62,31 @@ component Expander inherits Path {
     opacity: Theme.dim;
 }
 
+// The letter of the artists after it, and a rule: not a row to select.
+component LetterSeparator inherits HorizontalLayout {
+    in property <string> letter;
+
+    padding-left: 8px;
+    padding-right: Theme.row-padding + 10px;
+    spacing: 8px;
+
+    Text {
+        text: root.letter;
+        vertical-alignment: center;
+        font-weight: 700;
+        color: Palette.accent-background;
+    }
+
+    VerticalLayout {
+        alignment: center;
+
+        Rectangle {
+            height: 1px;
+            background: Theme.separator;
+        }
+    }
+}
+
 component TreeItem inherits Rectangle {
     in property <TreeRow> entry;
     in property <int> index;
@@ -75,10 +100,16 @@ component TreeItem inherits Rectangle {
 
     property <length> indent: 6px + root.entry.depth * 18px;
 
-    height: Theme.row-height;
-    background: Math.mod(root.index, 2) == 1 ? Theme.alternate-row : transparent;
+    property <bool> separator: root.entry.kind == 4;
 
-    Rectangle {
+    height: Theme.row-height;
+    background: Math.mod(root.index, 2) == 1 && !root.separator ? Theme.alternate-row : transparent;
+
+    if root.separator: LetterSeparator {
+        letter: root.entry.title;
+    }
+
+    if !root.separator: Rectangle {
         x: 2px;
         width: parent.width - 4px;
         border-radius: Theme.selection-radius;
@@ -88,6 +119,8 @@ component TreeItem inherits Rectangle {
     }
 
     menu-area := ContextMenuArea {
+        enabled: !root.separator;
+
         Menu {
             MenuItem {
                 title: "Append to Playlist";
@@ -126,8 +159,10 @@ component TreeItem inherits Rectangle {
         DragArea {
             data: root.drag-data;
             allow-copy: true;
+            enabled: !root.separator;
 
             touch := TouchArea {
+                enabled: !root.separator;
                 clicked => {
                     root.clicked();
                 }
@@ -145,7 +180,7 @@ component TreeItem inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    if !root.separator: HorizontalLayout {
         padding-left: root.indent;
         // Clear of the list's scroll bar.
         padding-right: Theme.row-padding + 10px;

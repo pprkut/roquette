@@ -304,6 +304,48 @@ def test_groups_by_artist(library: Library, index: LibraryIndex) -> None:
     assert len(grouping.by_artist(Tracks(), Releases(), Credits(), Groups())) == 0
 
 
+def test_letters() -> None:
+    assert [
+        grouping.letter(sort)
+        for sort in (
+            "Beatles, The",
+            "édith",
+            "Ångström",
+            "2WEI",
+            "\u2018Til",
+            "Бит",
+            "",
+        )
+    ] == ["B", "E", "A", "#", "#", "Б", "#"]
+
+
+def test_artists_by_letter() -> None:
+    """ "#" first, then by letter, without accents or case; the unknown
+    artist last."""
+    credits = Credits()
+    for name in ("Zola", "édith", "Abba", "2WEI", "Elbow", "ABC"):
+        credits.mbids.append(f"id-{name}")
+        credits.names.append(name)
+        credits.sorts.append(name)
+    # A singleton of each, the unknown artist's too.
+    tracks = Tracks()
+    for number in range(len(credits.mbids)):
+        tracks.ids.append(100 + number)
+        tracks.album_ids.append(0)
+        tracks.artists.append(0)
+        credits.singletons.append(100 + number)
+        credits.singleton_artists.append(number)
+        credits.singleton_starts.append(len(credits.singleton_artists))
+    for array_ in (tracks.discs, tracks.numbers):
+        array_.extend([0] * len(tracks.ids))
+    tracks.lengths.extend([0.0] * len(tracks.ids))
+    groups = grouping.group(tracks)
+    by_artist = grouping.by_artist(tracks, Releases(), credits, groups)
+    names = [credits.names[a] for a in by_artist.artists]
+    assert names == ["2WEI", "Abba", "ABC", "édith", "Elbow", "Zola", "Unknown"]
+    assert by_artist.letters == ["#", "A", "A", "E", "E", "Z", ""]
+
+
 def test_grouping_of_nothing() -> None:
     groups = grouping.group(Tracks())
     assert len(groups) == 0

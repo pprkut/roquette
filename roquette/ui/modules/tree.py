@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 # SPDX-License-Identifier: MIT
 
-"""The Tree module: the collection by album artist, release, medium and
-track (`roquette.modules.tree`), searched with a beets query, in
-`tree_module.slint`.
+"""The Tree module: the collection by artist, release, medium and track
+(`roquette.modules.tree`), searched with a beets query, in
+`tree_module.slint`. Separators with the artists' letters are rows the
+view shows but that can't be selected, added or dragged.
 
 A double-click (or Return) adds what the row is to the live playlist
 and plays it if nothing plays; the context menu appends, plays next or
@@ -208,8 +209,9 @@ class TreeModule(Module):
             self._selected()
 
     def _select(self, row: int) -> None:
-        if self.tree is None or not 0 <= row < len(self.tree):
+        if not self._is_row(row):
             return
+        assert self.tree is not None
         self.tree.current = row
         self.view.current = row
         self._selected()
@@ -275,9 +277,19 @@ class TreeModule(Module):
         else:
             actions.append(ids, pinned=pinned)
 
+    def _is_row(self, row: int) -> bool:
+        """Whether it's a row to select or add: not a separator."""
+        tree = self.tree
+        return (
+            tree is not None
+            and 0 <= row < len(tree)
+            and tree.kind(row) is not Kind.SEPARATOR
+        )
+
     def _tracks(self, row: int) -> tuple[list[int], bool | tuple[bool, ...]] | None:
-        if self.tree is None or not 0 <= row < len(self.tree):
+        if not self._is_row(row):
             return None
+        assert self.tree is not None
         return self.tree.tracks_of(row)
 
     def _drag_data(self, row: int, title: str, detail: str) -> slint.DataTransfer:
@@ -286,7 +298,7 @@ class TreeModule(Module):
         up only once it's dropped."""
         data = slint.DataTransfer()
         tree = self.tree
-        if tree is not None and 0 <= row < len(tree):
+        if tree is not None and self._is_row(row):
             key = tree.key(row)
             data.user_data = DraggedLater(lambda: self._dragged(key))
             data.plain_text = _plain_text(tree, row, title, detail)

@@ -6,7 +6,10 @@ its tracks, as beets groups them (`roquette.library.grouping`).
 
 The artists are the ones credited, by MusicBrainz id: a release of
 Christina Aguilera feat. Redman is under Christina Aguilera and under
-Redman, and nothing without ids is under "Unknown", at the end.
+Redman, and nothing without ids is under "Unknown", at the end. A
+separator row with the letter of their sort names comes before each
+letter's artists, as in Amarok 1.4's collection browser; it's passed
+over by the keys and can't be selected or added.
 Releases are beets albums, so an album and a single of the same name
 stay apart; an artist's singletons are a node of their own, after the
 artist's releases; a release shows its media only if it has more than
@@ -33,6 +36,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
+from itertools import groupby
 from typing import NamedTuple, Protocol
 
 from roquette.library.index import MediumText, ReleaseText, TrackText
@@ -51,9 +55,12 @@ class Kind(IntEnum):
     RELEASE = 1
     MEDIUM = 2
     TRACK = 3
+    # The letter the artists after it are under; not a row to select.
+    SEPARATOR = 4
 
 
-# What a row is, whatever its place: ("artist", id, copy),
+# What a row is, whatever its place: ("letter", letter, copy) for a
+# separator, ("artist", id, copy),
 # ("release", artist id, album id, copy), ("singletons", artist id,
 # copy), ("medium", artist id, album id, disc, copy), ("track", artist
 # id, item id, copy). The artist id is the MusicBrainz id of the artist
@@ -84,6 +91,8 @@ class Outline:
     starts: array[int]
     artists: array[int]
     artist_starts: array[int]
+    # Each shown artist's letter (`ArtistGroups.letters`).
+    letters: list[str]
     searching: bool = False
     copies: int = 1
 
@@ -139,6 +148,10 @@ class Outline:
 
     def artist_name(self, artist: int) -> str:
         return self.collection.index.credits.names[self._credited(artist)]
+
+    def artist_letter(self, artist: int) -> str:
+        """The letter the artist is under, "" for the unknown artist."""
+        return self.letters[artist % len(self.artists)]
 
     def artist_id(self, artist: int) -> str:
         """The artist's MusicBrainz id, "" for the unknown artist."""
@@ -196,6 +209,7 @@ def outline(
     positions, starts = array("I"), array("I")
     shown_groups, album_ids = array("I"), array("q")
     artists, artist_starts = array("I"), array("I")
+    letters: list[str] = []
     wanted = set(found) if found is not None else None
     for n, artist in enumerate(by_artist.artists):
         first = len(album_ids)
@@ -223,6 +237,7 @@ def outline(
         if len(album_ids) > first:
             artists.append(artist)
             artist_starts.append(first)
+            letters.append(by_artist.letters[n])
     starts.append(len(positions))
     artist_starts.append(len(album_ids))
     return Outline(
@@ -233,6 +248,7 @@ def outline(
         starts,
         artists,
         artist_starts,
+        letters,
         found is not None,
         max(1, copies),
     )
@@ -291,7 +307,11 @@ _KINDS = {
     "singletons": Kind.RELEASE,
     "medium": Kind.MEDIUM,
     "track": Kind.TRACK,
+    "letter": Kind.SEPARATOR,
 }
+
+# The rows with nothing within.
+_LEAVES = (Kind.TRACK, Kind.SEPARATOR)
 
 # Which text a row's text is: the releases', the media's, the tracks'.
 _RELEASE, _MEDIUM, _TRACK = 0, 1, 2
@@ -401,7 +421,7 @@ class Tree:
 
     def expand(self, row: int) -> int:
         """Expand a row; returns how many rows were inserted after it."""
-        if self.is_expanded(row) or self.kind(row) is Kind.TRACK:
+        if self.is_expanded(row) or self.kind(row) in _LEAVES:
             return 0
         self._expanded.add(self.key(row))
         kinds, refs, depths = array("B"), array("I"), array("B")
@@ -447,7 +467,7 @@ class Tree:
         """Expand a row and everything within it. Only the rows after it
         change: returns the changes, in order, each as `toggle` does."""
         kind = self.kind(row)
-        if kind is Kind.TRACK:
+        if kind in _LEAVES:
             return []
         selected = self._selected()
         removed = self.collapse(row)
@@ -486,6 +506,9 @@ class Tree:
         depth = self._depths[row]
         expanded = self.is_expanded(row)
         out = self.outline
+        if kind == Kind.SEPARATOR:
+            letter = out.artist_letter(ref)
+            return TreeRowText(kind, depth, False, False, "", letter, "", "")
         if kind == Kind.ARTIST:
             name = out.artist_name(ref)
             return TreeRowText(kind, depth, True, expanded, "", name, "", "")
@@ -567,6 +590,8 @@ class Tree:
         artist with both has a flag for each track."""
         out = self.outline
         kind, ref = self.kind(row), self._refs[row]
+        if kind is Kind.SEPARATOR:
+            return [], False
         if kind is Kind.ARTIST:
             ids: list[int] = []
             flags: list[bool] = []
@@ -592,6 +617,8 @@ class Tree:
         """What the row is, for the modules that follow the selection."""
         out = self.outline
         kind, ref = self.kind(row), self._refs[row]
+        if kind is Kind.SEPARATOR:
+            return Context()
         if kind is Kind.ARTIST:
             return Context(artist=self._artist(ref))
         group = ref if kind is Kind.RELEASE else out.group_of(ref)
@@ -610,8 +637,8 @@ class Tree:
         last = len(self) - 1
         current = self.current
         if current < 0:
-            self.current = 0
-            return 0, None
+            self.current = self._selectable(0, 1)
+            return self.current, None
         if key == "right":
             if self.kind(current) is not Kind.TRACK:
                 if not self.is_expanded(current):
@@ -633,8 +660,23 @@ class Tree:
             "home": 0,
             "end": last,
         }
-        self.current = max(0, min(last, moves.get(key, current)))
+        target = max(0, min(last, moves.get(key, current)))
+        # Past a separator, in the direction of the move.
+        step = -1 if key in ("up", "page-up", "end") else 1
+        self.current = self._selectable(target, step)
         return self.current, None
+
+    def _selectable(self, row: int, step: int) -> int:
+        """The row, or the nearest one that isn't a separator: in the
+        direction of `step` first, then the other way."""
+        kinds = self._kinds
+        for direction in (step, -step):
+            found = row
+            while 0 <= found < len(kinds) and kinds[found] == Kind.SEPARATOR:
+                found += direction
+            if 0 <= found < len(kinds):
+                return found
+        return -1
 
     def drop_text(self) -> None:
         for text in self._texts:
@@ -661,6 +703,8 @@ class Tree:
 
     def _key(self, kind: Kind, ref: int) -> Key:
         out = self.outline
+        if kind is Kind.SEPARATOR:
+            return ("letter", out.artist_letter(ref), ref // len(out.artists))
         if kind is Kind.ARTIST:
             return ("artist", out.artist_id(ref), ref // len(out.artists))
         group = ref if kind is Kind.RELEASE else out.group_of(ref)
@@ -686,7 +730,7 @@ class Tree:
     def _expand_found(self) -> None:
         """Expand a search's tree as far as it fits in `EXPAND_FOUND` rows."""
         out = self.outline
-        to_releases = out.artist_count + out.group_count
+        to_releases = self._separators() + out.artist_count + out.group_count
         if to_releases > EXPAND_FOUND:
             return
         media = sum(
@@ -700,6 +744,12 @@ class Tree:
             if everything:
                 for group in out.artist_groups(artist):
                     self._expand_group(group)
+
+    def _separators(self) -> int:
+        """How many separators the artists shown have."""
+        out = self.outline
+        letters = (out.artist_letter(a) for a in range(out.artist_count))
+        return sum(1 for _ in groupby(letters))
 
     def _selected(self) -> Key | None:
         return self.key(self.current) if 0 <= self.current < len(self) else None
@@ -717,7 +767,14 @@ class Tree:
         expanded = self._expanded
         out = self.outline
         if out.size:
+            letter = None
             for artist in range(out.artist_count):
+                # A separator where the letter changes.
+                if out.artist_letter(artist) != letter:
+                    letter = out.artist_letter(artist)
+                    kinds.append(Kind.SEPARATOR)
+                    refs.append(artist)
+                    depths.append(0)
                 kinds.append(Kind.ARTIST)
                 refs.append(artist)
                 depths.append(0)
