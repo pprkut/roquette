@@ -13,10 +13,12 @@ from roquette.library.config import read_config
 from roquette.library.database import ReadLibrary, open_reader
 from roquette.library.index import (
     LibraryIndex,
+    MediumText,
     TrackText,
     load_index,
     load_playables,
     load_playlist_items,
+    medium_text,
     playlist_items_by_path,
     release_text,
     track_text,
@@ -163,6 +165,41 @@ def test_text_by_id(library: Library, reader: ReadLibrary) -> None:
     assert releases[wall].year == 1979
     # Stored relative to the music directory, read back absolute.
     assert releases[wall].cover == library.music / "The Wall" / "cover.jpg"
+    # Without `albumtypes`, its `albumtype`.
+    assert (releases[wall].albumtypes, releases[wall].disambig) == (("album",), "")
+
+
+def test_release_details_and_media_by_id(library: Library) -> None:
+    import beets.library
+
+    writable = beets.library.Library(str(library.path), str(library.music))
+    wall = library.albums[("The Wall", "album")]
+    album = writable.get_album(wall)
+    assert album is not None
+    album.albumtypes = ["album", "live"]
+    album.albumdisambig = "remaster"
+    album.original_year = 1978
+    album.store()
+    hey_you = library.items["Hey You"]
+    item = writable.get_item(hey_you)
+    assert item is not None
+    item.media = "CD"
+    item.disctitle = "Side C"
+    item.store()
+    writable._close()
+    reader = open_reader(read_config())
+    try:
+        release = release_text(reader, [wall])[wall]
+        assert release.albumtypes == ("album", "live")
+        assert release.disambig == "remaster"
+        assert release.original_year == 1978
+        come_together = library.items["Come Together"]
+        assert medium_text(reader, [hey_you, come_together, 9999]) == {
+            hey_you: MediumText(2, "CD", "Side C"),
+            come_together: MediumText(1, "", ""),
+        }
+    finally:
+        reader._close()
 
 
 def test_text_by_id_on_another_thread(library: Library, reader: ReadLibrary) -> None:

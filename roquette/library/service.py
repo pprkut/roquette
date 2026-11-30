@@ -32,6 +32,7 @@ import beets.library
 from roquette.library import LibraryError, config, database, grouping, recordings
 from roquette.library.index import (
     LibraryIndex,
+    MediumText,
     Playable,
     PlaylistItem,
     ReleaseText,
@@ -39,6 +40,7 @@ from roquette.library.index import (
     load_index,
     load_playables,
     load_playlist_items,
+    medium_text,
     playlist_items_by_path,
     release_text,
     track_text,
@@ -225,6 +227,11 @@ class LibraryService:
         wanted = list(ids)
         return await self._reader.run(lambda library: release_text(library, wanted))
 
+    async def medium_text(self, ids: Iterable[int]) -> dict[int, MediumText]:
+        """The media of the tracks `ids` (one track of each medium)."""
+        wanted = list(ids)
+        return await self._reader.run(lambda library: medium_text(library, wanted))
+
     def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
         """`track_text` on the event loop's thread, without waiting: None
         while another program holds a lock (`roquette.library.screen`)."""
@@ -232,6 +239,9 @@ class LibraryService:
 
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         return self.screen.release_text(ids)
+
+    def medium_text_now(self, ids: Iterable[int]) -> dict[int, MediumText] | None:
+        return self.screen.medium_text(ids)
 
     async def playables(self, ids: Sequence[int]) -> list[Playable]:
         wanted = list(ids)

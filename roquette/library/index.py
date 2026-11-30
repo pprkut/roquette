@@ -151,6 +151,20 @@ class ReleaseText(NamedTuple):
     albumartist: str
     year: int
     cover: Path | None
+    # The year of the original release, 0 if unknown.
+    original_year: int = 0
+    # beets' `albumtypes` (MusicBrainz' primary and secondary types:
+    # "album", "live", …), or its `albumtype`, and `albumdisambig`.
+    albumtypes: tuple[str, ...] = ()
+    disambig: str = ""
+
+
+class MediumText(NamedTuple):
+    """What the views show of a medium, from one of its tracks."""
+
+    disc: int
+    media: str
+    disctitle: str
 
 
 # SQLite's limit of variables in a statement is 999 in older builds.
@@ -210,19 +224,49 @@ def read_release_text(
 ) -> dict[int, ReleaseText]:
     """`release_text` through a connection of the caller's, within
     beets' music directory context (`beets.context.music_dir`)."""
-    sql = "SELECT id, album, albumartist, year, artpath FROM albums WHERE id IN ({})"
-    artpath = beets.library.Album._fields["artpath"]
+    sql = (
+        "SELECT id, album, albumartist, year, artpath,"
+        " original_year, albumtypes, albumtype, albumdisambig"
+        " FROM albums WHERE id IN ({})"
+    )
+    fields = beets.library.Album._fields
+    artpath, albumtypes = fields["artpath"], fields["albumtypes"]
     found = {}
     # Paths are stored relative to the music directory.
     for row in _rows_by_id(connection, sql, list(ids)):
         cover = artpath.from_sql(row[4])
+        # Releases imported before beets had `albumtypes` have one type.
+        types = albumtypes.from_sql(row[6]) if row[6] else [row[7]]
         found[_int(row[0])] = ReleaseText(
             _str(row[1]),
             _str(row[2]),
             _int(row[3]),
             Path(os.fsdecode(cover)) if cover else None,
+            _int(row[5]),
+            tuple(_str(t) for t in types if t),
+            _str(row[8]),
         )
     return found
+
+
+def medium_text(
+    library: beets.library.Library, ids: Iterable[int]
+) -> dict[int, MediumText]:
+    """The disc, media and disc title of the tracks `ids` (one track of
+    each medium), as `track_text`."""
+    with library.music_dir_context(), library.transaction():
+        return read_medium_text(library._connection(), ids)
+
+
+def read_medium_text(
+    connection: sqlite3.Connection, ids: Iterable[int]
+) -> dict[int, MediumText]:
+    """`medium_text` through a connection of the caller's."""
+    sql = "SELECT id, disc, media, disctitle FROM items WHERE id IN ({})"
+    return {
+        _int(row[0]): MediumText(_int(row[1]), _str(row[2]), _str(row[3]))
+        for row in _rows_by_id(connection, sql, list(ids))
+    }
 
 
 class Playable(NamedTuple):

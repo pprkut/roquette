@@ -30,8 +30,10 @@ from beets import context
 
 from roquette.library.config import LibraryConfig
 from roquette.library.index import (
+    MediumText,
     ReleaseText,
     TrackText,
+    read_medium_text,
     read_release_text,
     read_track_text,
 )
@@ -62,6 +64,10 @@ class ScreenReader:
     def release_text(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         wanted = list(ids)
         return self._read(lambda connection: read_release_text(connection, wanted))
+
+    def medium_text(self, ids: Iterable[int]) -> dict[int, MediumText] | None:
+        wanted = list(ids)
+        return self._read(lambda connection: read_medium_text(connection, wanted))
 
     def close(self) -> None:
         """Close the connection; the next read opens another (the
