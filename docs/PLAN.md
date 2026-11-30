@@ -589,8 +589,11 @@ From here on every milestone ships with tests.
   of 0 that falls back to the reader while `beet` holds a lock, which
   would amend `docs/decisions/0003-library.md` ("a view waits for its
   rows without blocking the event loop").
-- **M6 — Tree module.** The collection tree with beets-query search,
-  adding to the playlist (double-click, context menu, drag and drop).
+- **M6 — Tree module.** *(done: the rows laid out only where expanded,
+  a search with its own expansions, a double-click adds and plays only
+  if nothing plays, see `docs/decisions/0008-tree.md`)* The collection
+  tree with beets-query search, adding to the playlist (double-click,
+  context menu, drag and drop).
 - **M7 — Playlist pane, basic.** One line per track, reordering, removing,
   current track marker, jump to track.
 - **M8 — Desktop integration.** MPRIS (media keys, Plasma's media
