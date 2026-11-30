@@ -18,7 +18,8 @@ of looking at a collection.
 Current status
 --------------
 
-Roquette is being restarted. The Tree shows the collection by album artist,
+Roquette is being restarted. The Tree shows the collection by artist (a
+release of several artists under each of them, as MusicBrainz credits them),
 release, disc and track, and searches it with a beets query as you type
 (``artist:floyd year:1970..1979``; Escape clears it). A double click (or Return)
 on a row adds its tracks to the playlist and plays them if nothing plays; the

@@ -594,7 +594,9 @@ From here on every milestone ships with tests.
   if nothing plays, see `docs/decisions/0008-tree.md`)* The collection
   tree with beets-query search, adding to the playlist (double-click,
   context menu, drag and drop). The Tracks module (S1's track list) is
-  removed afterwards: the tree replaces it.
+  removed afterwards: the tree replaces it. Afterwards too, artists are
+  their MusicBrainz ids, and a release of several is under each
+  (`docs/decisions/0009-artists.md`).
 - **M7 — Playlist pane, basic.** One line per track, reordering, removing,
   current track marker, jump to track.
 - **M8 — Desktop integration.** MPRIS (media keys, Plasma's media

@@ -1,0 +1,70 @@
+<!--
+SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+SPDX-License-Identifier: MIT
+-->
+
+# 0009 — Artists by MusicBrainz id
+
+**Status:** proposed (2026-11-30).
+
+## Context
+
+M6's tree grouped by the album artist tag: "Christina Aguilera feat.
+Redman" was an artist of its own, rather than the release showing up
+under Christina Aguilera and under Redman. 58 of the dev library's 807
+releases have more than one album artist; about 90 of their artists
+have no release of their own.
+
+beets has the artists one by one: `albumartists`, `albumartists_sort`
+and `mb_albumartistids` on the items (`artists`, `artists_sort`,
+`mb_artistids` for the track artists), lists joined by beets'
+`MULTI_VALUE_DELIMITER`. On the dev library the albums' own
+`mb_albumartistids` is empty, while every item has it, agreeing within
+a release and with the names and sort names position by position.
+
+## Decisions
+
+- **Artists are their MusicBrainz ids**, never their names: two artists
+  of one name are two, and a name spelt two ways is one artist
+  (`roquette.library.index.Credits`). A release's artists are read from
+  its first item. The name and sort name shown are the first release's
+  (or singleton's) with the id.
+- **A release of several artists is under each of them**, as is a
+  singleton. The rows under each artist are expanded and selected on
+  their own: the tree's keys carry the artist's id.
+- **Without ids, "Unknown"**: releases and singletons without
+  MusicBrainz ids go under one artist, "Unknown", after all the others,
+  rather than being matched to an artist by name. A singleton without
+  album artist ids takes its artist ids when its album artist tag is
+  empty or its artist tag (as `beet import -s` leaves them).
+- **An artist's releases by year, then title**, its own and the shared
+  ones mixed; its singletons last, by title, in one row (an artist's
+  singletons in two groups of the index were two rows,
+  `docs/decisions/0008-tree.md`).
+- **Artists by sort name**, then name (SQLite's `NOCASE`, as before),
+  then id.
+- The index keeps its order by the album artist tag, and its groups;
+  the tree's order is the `ArtistGroups` of `roquette.library.grouping`,
+  and the `Outline` lists each track once for each artist it's under.
+- The context of a row is the artist it's under; "Unknown" is none.
+
+## Measurements
+
+On the dev library, `load_collection` best of five: 98 ms against 76
+on `master` (the credits' two more queries), and about 0.1 MiB more
+kept (56 KiB the artists' ids, names and sort names). The tree's
+outline of the whole library takes 1 ms and 50 KiB (12,549 tracks
+listed for 11,849). On the fake library: 84 ms against 72.
+
+`just fake-library` makes 7% of the releases shared ("A feat. B",
+`--shared`), from a random generator of its own: the rest of the fake
+library is as before.
+
+## Consequences and open issues
+
+- **Artists without ids** in a library that has many would all be in
+  "Unknown".
+- The **track artist** isn't split: a track by "A feat. B" on A's
+  release is under A only (as the release is).
+- `Context.artist` is a name; modules that follow an artist will want
+  its id once they look it up (Related, Browse).
