@@ -278,9 +278,11 @@ class CoversModule(Module):
         )
 
     def _activate(self, index: int) -> None:
-        """Add the release to the playlist and play it."""
+        """Add the release to the playlist; play it if nothing plays."""
         if self.grid is not None and index >= 0:
-            self.services.actions.append(self._tracks(index), pinned=True, play=0)
+            self.services.actions.append(
+                self._tracks(index), pinned=True, play=0, if_stopped=True
+            )
 
     def _navigate(self, key: str, columns: int) -> None:
         if self.grid is not None and len(self.grid):

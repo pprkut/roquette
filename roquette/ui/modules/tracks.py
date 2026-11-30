@@ -124,13 +124,12 @@ class TracksModule(Module):
         )
 
     def _activate(self, row: int) -> None:
-        """Add the track's release to the playlist and play it from the
-        track on (until the tree module decides, M6)."""
-        if self.tracks is None or self.collection is None or row < 0:
+        """Add the track to the playlist, on its own, as the tree does
+        (docs/decisions/0008-tree.md); play it if nothing plays."""
+        if self.tracks is None or row < 0:
             return
-        item_id = self.tracks.id(row)
-        ids = self.collection.release_of_track(item_id, self.tracks.position(row))
-        self.services.actions.append(ids, pinned=len(ids) > 1, play=ids.index(item_id))
+        ids = [self.tracks.id(row)]
+        self.services.actions.append(ids, play=0, if_stopped=True)
 
     def _sort(self, column: int) -> None:
         if self.tracks is None:

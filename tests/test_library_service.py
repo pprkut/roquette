@@ -358,10 +358,6 @@ def test_tracks_of_a_release() -> None:
     tracks = SimpleNamespace(ids=array("q", [5, 6, 7]), artists=array("I", [0, 0, 1]))
     index = SimpleNamespace(tracks=tracks, artists=["A", "B"])
     collection = Collection(cast(Any, index), groups, {})
-    assert collection.release_of_track(6) == [5, 6]
-    assert collection.release_of_track(6, 1) == [5, 6]
-    assert collection.release_of_track(7) == [7]
-    assert collection.release_of_track(8) == [8]
     assert collection.album_tracks(9) == [5, 6]
     assert collection.album_tracks(1) == []
     assert collection.position(7) == 2

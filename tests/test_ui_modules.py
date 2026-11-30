@@ -220,7 +220,7 @@ def test_selecting_and_playing_a_release(library: Library) -> None:
         assert setup.actions.calls == []
         module._activate(0)
         tracks = collection.album_tracks(ids[0])
-        assert setup.actions.calls == [("append", tracks, True, 0)]
+        assert setup.actions.calls == [("append-if-stopped", tracks, True, 0)]
         dragged_tracks, text = dragged(module._drag_data(0))
         assert dragged_tracks == DraggedTracks(tuple(tracks), True)
         assert module.grid is not None
@@ -300,10 +300,7 @@ def test_selecting_and_playing_a_track(library: Library) -> None:
         module._menu(-1, "append")
         assert setup.actions.calls == []
         module._activate(row)
-        release = collection.release_of_track(come_together)
-        assert setup.actions.calls == [
-            ("append", release, True, release.index(come_together))
-        ]
+        assert setup.actions.calls == [("append-if-stopped", [come_together], False, 0)]
         module._menu(row, "play-next")
         module._menu(row, "append")
         assert setup.actions.calls[1:] == [

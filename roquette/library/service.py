@@ -78,17 +78,6 @@ class Collection:
         group = self.groups.of_album(album_id)
         return [] if group is None else self._group_tracks(group)
 
-    def release_of_track(self, item_id: int, position: int | None = None) -> list[int]:
-        """The ids of the tracks of a track's release; the track alone if
-        it's a singleton. `position` is the track's in the index, if
-        known; otherwise it's looked up."""
-        if position is None:
-            position = self.position(item_id)
-            if position is None:
-                return [item_id]
-        group = self.groups.of_track(position)
-        return self._group_tracks(group) if self.groups.album_ids[group] else [item_id]
-
     def album_artist(self, position: int) -> str:
         """The album artist of the track at `position` (a singleton's
         artist when it has none)."""
