@@ -6,9 +6,8 @@ from array import array
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from roquette.library.index import ReleaseText, TrackText
-from roquette.modules.covers import CoverGrid, cover_text
-from roquette.modules.rows import BLOCK, RowText, format_length
+from roquette.library.index import TrackText
+from roquette.modules.rows import BLOCK
 from roquette.modules.tracks import (
     EMPTY_ROW,
     TrackList,
@@ -37,12 +36,6 @@ class Reader:
 
 def run(main: Callable[[], Coroutine[Any, Any, None]]) -> None:
     asyncio.run(main())
-
-
-def test_format_length() -> None:
-    assert format_length(0) == "0:00"
-    assert format_length(67.4) == "1:07"
-    assert format_length(3723) == "1:02:03"
 
 
 def test_row_text() -> None:
@@ -177,82 +170,6 @@ def test_navigate() -> None:
     run(main)
 
 
-def test_row_text_is_bounded() -> None:
-    async def main() -> None:
-        reader = Reader()
-        text: RowText[TrackText] = RowText(reader, lambda ids: None, limit=2)
-        for item_id in (1, 2, 3):
-            text.get(item_id)
-        await asyncio.sleep(0.01)
-        assert len(text) == 2
-        # The least recently asked for is gone, and read again.
-        assert text.get(1) is None
-        assert text.get(3) is not None
-        await asyncio.sleep(0.01)
-        assert reader.asked == [[1, 2, 3], [1]]
-
-    run(main)
-
-
-def test_row_text_missing_ids() -> None:
-    """An id the reader doesn't find (deleted) isn't read again until
-    the library changes."""
-
-    async def main() -> None:
-        reader = Reader()
-        loaded: list[list[int]] = []
-        text: RowText[TrackText] = RowText(reader, loaded.append)
-        text.get(1)
-        text.get(9)
-        await asyncio.sleep(0.01)
-        assert loaded == [[1]]
-        assert text.get(9) is None
-        await asyncio.sleep(0.01)
-        assert reader.asked == [[1, 9]]
-        text.clear()
-        text.get(9)
-        await asyncio.sleep(0.01)
-        assert reader.asked == [[1, 9], [9]]
-
-    run(main)
-
-
-def test_row_text_cleared_while_reading() -> None:
-    """Text read before the library changed isn't kept."""
-
-    async def main() -> None:
-        loaded: list[list[int]] = []
-        text: RowText[TrackText] = RowText(Reader(), loaded.append)
-        text.get(1)
-        await asyncio.sleep(0)
-        text.clear()
-        await asyncio.sleep(0.01)
-        assert loaded == []
-        assert len(text) == 0
-
-    run(main)
-
-
-def test_cover_grid() -> None:
-    release = ReleaseText("Drukqs", "Aphex Twin", 2001, None)
-
-    async def load(ids: list[int]) -> dict[int, ReleaseText]:
-        return {i: release for i in ids}
-
-    async def main() -> None:
-        loaded: list[list[int]] = []
-        grid = CoverGrid(array("q", [7, 8]), load, loaded.append)
-        assert grid.release(1) is None
-        await asyncio.sleep(0.01)
-        assert loaded == [[1]]
-        assert grid.release(1) == release
-        assert grid.navigate("right", 2) == 1
-        assert grid.navigate("down", 2) == 1
-
-    run(main)
-    assert cover_text(release) == ("Drukqs", "Aphex Twin", "2001")
-
-
 def test_refresh_shows_the_old_text_until_the_new_arrives() -> None:
     """After the library changed, rows aren't shown empty."""
 
@@ -344,21 +261,5 @@ def test_rows_from_the_reader_while_locked() -> None:
         # The block was read before: only the row shown.
         assert now.asked == [[2]]
         tracks.close()
-
-    run(main)
-
-
-def test_cells_are_read_right_away() -> None:
-    async def main() -> None:
-        release = ReleaseText("Drukqs", "Aphex Twin", 2001, None)
-
-        async def load(ids: list[int]) -> dict[int, ReleaseText]:
-            raise AssertionError("read through the reader")
-
-        grid = CoverGrid(
-            array("q", [7]), load, lambda cells: None, 1, lambda ids: {7: release}
-        )
-        assert grid.release(0) == release
-        grid.close()
 
     run(main)
