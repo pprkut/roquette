@@ -37,6 +37,15 @@ class LazyModel(slint.Model[RowData]):
         if count:
             self.notify_row_added(0, count)
 
+    def rows_changed(self, start: int, count: int) -> None:
+        """`count` rows were inserted at `start`, or removed if negative."""
+        if count > 0:
+            self._count += count
+            self.notify_row_added(start, count)
+        elif count < 0:
+            self._count += count
+            self.notify_row_removed(start, -count)
+
     def row_data(self, row: int) -> RowData | None:
         raise NotImplementedError
 
@@ -79,12 +88,3 @@ class PlaylistModel(LazyModel):
         data = self.pane.row(row)._asdict()
         data["kind"] = self._kinds[data["kind"]]
         return data
-
-    def rows_changed(self, start: int, count: int) -> None:
-        """`count` rows were inserted at `start`, or removed if negative."""
-        if count > 0:
-            self._count += count
-            self.notify_row_added(start, count)
-        elif count < 0:
-            self._count += count
-            self.notify_row_removed(start, -count)
