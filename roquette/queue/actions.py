@@ -4,9 +4,9 @@
 """What the modules do to the live playlist (`roquette.modules.host.Actions`).
 
 Tracks are added by id: their items are looked up on the library's
-reader first, then added. An "append" can play what it adds only if
-nothing plays (or is paused) by then. A later "replace" wins over one whose look-up
-was slower, wherever it was held up.
+reader first, then added. An "append" with `if_stopped` plays what it
+adds only if nothing plays (or is paused) by then. A later "replace"
+wins over one whose look-up was slower, wherever it was held up.
 """
 
 import asyncio
