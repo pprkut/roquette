@@ -18,9 +18,13 @@ of looking at a collection.
 Current status
 --------------
 
-Roquette is being restarted. A double click on a track or a cover adds its
-release to the playlist and plays it, gapless and with ReplayGain; the
-playlist is kept from one start to the next. The transport bar has Stop (its
+Roquette is being restarted. The Tree shows the collection by album artist,
+release, disc and track, and searches it with a beets query as you type
+(``artist:floyd year:1970..1979``; Escape clears it). A double click (or Return)
+on a row adds its tracks to the playlist and plays them if nothing plays; the
+context menu appends, plays next or replaces the playlist, and rows can be
+dragged onto it. Playback is gapless and with ReplayGain; the playlist is kept
+from one start to the next. The transport bar has Stop (its
 menu stops after the current track), repeat and shuffle (a click goes to the
 next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
