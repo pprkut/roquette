@@ -215,6 +215,12 @@ def main() -> int:
     parser.add_argument(
         "--no-covers", action="store_true", help="make no covers (faster)"
     )
+    parser.add_argument(
+        "--shared",
+        type=float,
+        default=0.07,
+        help="the share of releases of two artists (default: %(default)s)",
+    )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--force", action="store_true", help="replace an existing one")
     args = parser.parse_args()
@@ -247,6 +253,9 @@ def main() -> int:
     import beets.library
 
     rng = random.Random(args.seed)
+    # Which releases are shared, from a generator of their own: the rest
+    # of the library is the same as without them.
+    shared_rng = random.Random(args.seed + 1)
     artists = []
     for _ in range(250):
         first, last = name(rng, 2), name(rng, rng.randint(1, 3))
@@ -295,6 +304,12 @@ def main() -> int:
                 remaining -= count
                 others -= 1
             albumartist = various if albumtype == "compilation" else rng.choice(artists)
+            # "A feat. B", credited to both.
+            credited = [albumartist]
+            if albumartist is not various and shared_rng.random() < args.shared:
+                credited.append(shared_rng.choice(artists))
+            credit = " feat. ".join(a.name for a in credited)
+            credit_sort = " feat. ".join(a.sort for a in credited)
             fmt = rng.choices(FORMATS, [f[4] for f in FORMATS])[0]
             year = rng.randint(1960, 2026)
             original_year = year if rng.random() < 0.8 else rng.randint(1960, year)
@@ -309,12 +324,12 @@ def main() -> int:
             added += rng.uniform(0, 2 * 6 * 365 * 86400 / args.releases)
             release_fields: dict[str, Any] = {
                 "album": album,
-                "albumartist": albumartist.name,
-                "albumartist_sort": albumartist.sort,
-                "albumartists": [albumartist.name],
-                "albumartists_sort": [albumartist.sort],
+                "albumartist": credit,
+                "albumartist_sort": credit_sort,
+                "albumartists": [a.name for a in credited],
+                "albumartists_sort": [a.sort for a in credited],
                 "mb_albumartistid": albumartist.mbid,
-                "mb_albumartistids": [albumartist.mbid],
+                "mb_albumartistids": [a.mbid for a in credited],
                 "mb_albumid": mbid(rng),
                 "mb_releasegroupid": mbid(rng),
                 "release_group_title": album,
@@ -349,7 +364,7 @@ def main() -> int:
                     "disc": disc + 1,
                     "track": track + 1,
                     "tracktotal": min(per_disc, count - disc * per_disc),
-                    "path": path(albumartist.name, album, f"{n + 1:02} {rec.title}"),
+                    "path": path(credit, album, f"{n + 1:02} {rec.title}"),
                 }
                 flex_fields(rng, fields)
                 items.append(beets.library.Item(**fields))
