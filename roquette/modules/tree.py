@@ -516,18 +516,25 @@ class Tree:
                 return row
         return -1
 
-    def tracks_of(self, row: int) -> tuple[list[int], bool]:
+    def tracks_of(self, row: int) -> tuple[list[int], bool | tuple[bool, ...]]:
         """The ids of the tracks of a row (those shown), and whether they're
-        pinned to these versions: a release's, a medium's, an artist's,
-        but not a track on its own or the singletons."""
+        pinned to these versions: a release's, a medium's, an artist's
+        releases', but not a track on its own or the singletons. An
+        artist with both has a flag for each track."""
         out = self.outline
         kind, ref = self.kind(row), self._refs[row]
         if kind is Kind.ARTIST:
-            groups = out.artist_groups(ref)
-            span: Iterable[int] = [o for g in groups for o in out.group_tracks(g)]
-            pinned = True
-        elif kind is Kind.RELEASE:
-            span = out.group_tracks(ref)
+            ids: list[int] = []
+            flags: list[bool] = []
+            for group in out.artist_groups(ref):
+                tracks = out.group_tracks(group)
+                ids.extend(out.item_id(offset) for offset in tracks)
+                flags.extend([bool(out.album_id(group))] * len(tracks))
+            if len(set(flags)) > 1:
+                return ids, tuple(flags)
+            return ids, all(flags)
+        if kind is Kind.RELEASE:
+            span: Iterable[int] = out.group_tracks(ref)
             pinned = bool(out.album_id(ref))
         elif kind is Kind.MEDIUM:
             span = out.medium_tracks(ref)

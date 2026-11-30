@@ -45,17 +45,23 @@ class PlaylistActions:
         self,
         ids: Sequence[int],
         *,
-        pinned: bool = False,
+        pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
     ) -> None:
         self._add(ids, "append", pinned, play, if_stopped)
 
-    def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
+    def play_next(
+        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+    ) -> None:
         self._add(ids, "next", pinned, None)
 
     def replace(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = 0
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        play: int | None = 0,
     ) -> None:
         self._add(ids, "replace", pinned, play)
 
@@ -67,7 +73,7 @@ class PlaylistActions:
         self,
         ids: Sequence[int],
         how: str,
-        pinned: bool,
+        pinned: bool | Sequence[bool],
         play: int | None,
         if_stopped: bool = False,
     ) -> None:
@@ -83,6 +89,11 @@ class PlaylistActions:
             live = self._live()
             if live is None or not items or request != self._replaces:
                 return
+            flags = pinned
+            if not isinstance(pinned, bool):
+                # The items found, by id: some may be gone.
+                by_id = dict(zip(wanted, pinned, strict=True))
+                flags = [by_id.get(item.id, False) for item in items]
             offset = None
             # Whether something plays once the tracks are there.
             play_now = None if if_stopped and not live.stopped else play
@@ -91,12 +102,12 @@ class PlaylistActions:
                 offset = next((n for n, i in enumerate(items) if i.id == first), 0)
             if how == "replace":
                 # Shuffled, what plays comes first in the play order.
-                live.replace(items, pinned=pinned, first=offset)
+                live.replace(items, pinned=flags, first=offset)
                 start = 0
             elif how == "next":
-                start = live.play_next(items, pinned=pinned)
+                start = live.play_next(items, pinned=flags)
             else:
-                start = live.append(items, pinned=pinned)
+                start = live.append(items, pinned=flags)
             if offset is not None:
                 live.play(live.playlist[start + offset])
 

@@ -29,8 +29,8 @@ class DraggedTracks(NamedTuple):
     """What a drag from a module to the live playlist carries."""
 
     ids: tuple[int, ...]
-    # A whole release, pinned to its versions.
-    pinned: bool = False
+    # A whole release, pinned to its versions; or a flag for each track.
+    pinned: bool | tuple[bool, ...] = False
 
 
 @dataclass(frozen=True, slots=True)

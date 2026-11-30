@@ -204,9 +204,11 @@ class LivePlaylist:
 
     # Changes
 
-    def append(self, items: Iterable[PlaylistItem], *, pinned: bool = False) -> int:
-        """Add tracks at the end (`pinned` for a whole release or medium);
-        returns the position of the first."""
+    def append(
+        self, items: Iterable[PlaylistItem], *, pinned: bool | Sequence[bool] = False
+    ) -> int:
+        """Add tracks at the end (`pinned` for a whole release or medium,
+        or a flag for each item); returns the position of the first."""
         entries = self._entries(items, pinned)
         start = len(self.playlist)
         self.playlist.append(entries)
@@ -214,12 +216,18 @@ class LivePlaylist:
         return start
 
     def insert(
-        self, index: int, items: Iterable[PlaylistItem], *, pinned: bool = False
+        self,
+        index: int,
+        items: Iterable[PlaylistItem],
+        *,
+        pinned: bool | Sequence[bool] = False,
     ) -> None:
         self.playlist.insert(index, self._entries(items, pinned))
         self._changed()
 
-    def play_next(self, items: Iterable[PlaylistItem], *, pinned: bool = False) -> int:
+    def play_next(
+        self, items: Iterable[PlaylistItem], *, pinned: bool | Sequence[bool] = False
+    ) -> int:
         position = self.playlist.play_next(self._entries(items, pinned))
         self._changed()
         return position
@@ -240,7 +248,7 @@ class LivePlaylist:
         self,
         items: Iterable[PlaylistItem],
         *,
-        pinned: bool = False,
+        pinned: bool | Sequence[bool] = False,
         first: int | None = None,
     ) -> None:
         """The playlist becomes `items`; shuffled, the one at `first` (to
@@ -263,8 +271,12 @@ class LivePlaylist:
         self._changed()
 
     @staticmethod
-    def _entries(items: Iterable[PlaylistItem], pinned: bool) -> list[Entry]:
-        return [Entry(item, pinned) for item in items]
+    def _entries(
+        items: Iterable[PlaylistItem], pinned: bool | Sequence[bool]
+    ) -> list[Entry]:
+        if isinstance(pinned, bool):
+            return [Entry(item, pinned) for item in items]
+        return [Entry(item, flag) for item, flag in zip(items, pinned, strict=True)]
 
     async def reload(self) -> None:
         """Read the entries' items again, after the library changed: the

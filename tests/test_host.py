@@ -50,17 +50,23 @@ class NoActions:
         self,
         ids: Sequence[int],
         *,
-        pinned: bool = False,
+        pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
     ) -> None:
         pass
 
-    def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
+    def play_next(
+        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+    ) -> None:
         pass
 
     def replace(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = 0
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        play: int | None = 0,
     ) -> None:
         pass
 

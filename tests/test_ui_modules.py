@@ -28,13 +28,13 @@ class Actions:
     """What the modules ask of the live playlist."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, list[int], bool, int | None]] = []
+        self.calls: list[tuple[str, list[int], bool | Sequence[bool], int | None]] = []
 
     def append(
         self,
         ids: Sequence[int],
         *,
-        pinned: bool = False,
+        pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
     ) -> None:
@@ -42,11 +42,17 @@ class Actions:
         how = "append-if-stopped" if if_stopped else "append"
         self.calls.append((how, list(ids), pinned, play))
 
-    def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
+    def play_next(
+        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+    ) -> None:
         self.calls.append(("play_next", list(ids), pinned, None))
 
     def replace(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = 0
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        play: int | None = 0,
     ) -> None:
         self.calls.append(("replace", list(ids), pinned, play))
 
@@ -485,14 +491,16 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         module._menu(2, "replace")
         module._activate(-1)
         module._menu(9, "append")
+        # The releases are pinned, the singletons aren't.
+        pinned = (True,) * 7 + (False,)
         assert setup.actions.calls == [
-            ("append-if-stopped", floyd, True, 0),
-            ("append", floyd, True, None),
-            ("play_next", floyd, True, None),
-            ("replace", floyd, True, 0),
+            ("append-if-stopped", floyd, pinned, 0),
+            ("append", floyd, pinned, None),
+            ("play_next", floyd, pinned, None),
+            ("replace", floyd, pinned, 0),
         ]
         assert dragged(module._drag_data(2)) == (
-            DraggedTracks(tuple(floyd), True),
+            DraggedTracks(tuple(floyd), pinned),
             "Pink Floyd",
         )
         module._menu(2, "expand-all")

@@ -176,7 +176,8 @@ def test_the_tracks_of_a_row(library: Library) -> None:
         items = library.items
         floyd = find(tree, "Pink Floyd")
         ids, pinned = tree.tracks_of(floyd)
-        assert pinned
+        # The releases' tracks are pinned, the singletons' aren't.
+        assert pinned == (True,) * 7 + (False,)
         assert ids == [
             items["Have a Cigar"],
             items["Wish You Were Here (album)"],
@@ -198,6 +199,11 @@ def test_the_tracks_of_a_row(library: Library) -> None:
         )
         tree.expand(floyd + 5)
         assert tree.tracks_of(floyd + 6) == ([items["Hey You"]], False)
+        # An artist with only releases, or only singletons: one flag.
+        beatles = find(tree, "The Beatles")
+        assert tree.tracks_of(beatles)[1] is True
+        aphex = find(tree, "Aphex Twin")
+        assert tree.tracks_of(aphex)[1] is False
         tree.close()
 
     run(main)

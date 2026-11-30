@@ -60,24 +60,31 @@ class Follow(Enum):
 class Actions(Protocol):
     """What modules can do to the live playlist. `ids` are tracks, in
     the order they're added; `pinned` keeps them to these versions (a
-    whole release or medium, docs/PLAN.md, "Recording versions")."""
+    whole release or medium, docs/PLAN.md, "Recording versions"): all
+    of them, or each one whose flag (in the order of `ids`) is set."""
 
     def append(
         self,
         ids: Sequence[int],
         *,
-        pinned: bool = False,
+        pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
     ) -> None:
         """Add the tracks at the end; play the one at `play` (with
         `if_stopped`, only if nothing plays or is paused)."""
 
-    def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
+    def play_next(
+        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+    ) -> None:
         """Add the tracks after the current one."""
 
     def replace(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = 0
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        play: int | None = 0,
     ) -> None:
         """Replace the live playlist with the tracks; play the one at
         `play`."""

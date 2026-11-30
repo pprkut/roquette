@@ -56,6 +56,15 @@ def test_actions() -> None:
         actions.play_next([7])
         await settle(actions, live)
         assert [e.item.id for e in live.playlist] == [4, 2, 3, 5, 6, 7]
+        # A flag for each track, by id.
+        actions.append([10, 11, 12], pinned=[True, False, True])
+        await settle(actions, live)
+        assert [(e.item.id, e.pinned) for e in live.playlist][6:] == [
+            (10, True),
+            (11, False),
+            (12, True),
+        ]
+        live.remove(range(6, 9))
         actions.replace([8, 9], play=1)
         await settle(actions, live)
         assert [e.item.id for e in live.playlist] == [8, 9]

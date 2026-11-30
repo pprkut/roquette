@@ -8,8 +8,8 @@ track (`roquette.modules.tree`), searched with a beets query, in
 A double-click (or Return) adds what the row is to the live playlist
 and plays it if nothing plays; the context menu appends, plays next or
 replaces; a row dragged to the playlist is appended. A release, a
-medium or an artist is pinned to its versions, a track on its own isn't
-(docs/PLAN.md, "Recording versions").
+medium or an artist's releases are pinned to their versions, a track on
+its own or the singletons aren't (docs/PLAN.md, "Recording versions").
 """
 
 import sqlite3
@@ -254,7 +254,7 @@ class TreeModule(Module):
         else:
             actions.append(ids, pinned=pinned)
 
-    def _tracks(self, row: int) -> tuple[list[int], bool] | None:
+    def _tracks(self, row: int) -> tuple[list[int], bool | tuple[bool, ...]] | None:
         if self.tree is None or not 0 <= row < len(self.tree):
             return None
         return self.tree.tracks_of(row)
