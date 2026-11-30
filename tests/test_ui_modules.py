@@ -530,3 +530,69 @@ def test_the_tree_s_search_reports_a_database_error(library: Library) -> None:
         module.close()
 
     run(main)
+
+
+def test_the_tree_s_release_covers(library: Library) -> None:
+    """A release's row shows its cover once it's loaded, wherever the row
+    is by then; the placeholder for a release without one."""
+    from roquette.modules.tree import Kind
+    from roquette.ui.modules.tree import TreeModule
+
+    beets = beets_library(library)
+    [abbey] = beets.albums("album:Abbey")
+    abbey.artpath = None
+    abbey.store()
+    beets._close()
+    wall = library.music / "The Wall" / "cover.jpg"
+    wall.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (100, 100), "red").save(wall)
+
+    async def main(setup: Setup) -> None:
+        module = TreeModule(setup.services, setup.ui)
+        module.collection_changed(setup.collection)
+        tree, model = module.tree, module.model
+        assert tree is not None
+        floyd = next(r for r in range(len(tree)) if tree.row(r).title == "Pink Floyd")
+        module._toggle(floyd)
+        beatles = next(
+            r for r in range(len(tree)) if tree.row(r).title == "The Beatles"
+        )
+        module._toggle(beatles)
+        rows = {
+            tree.row(r).title: r
+            for r in range(len(tree))
+            if tree.kind(r) is Kind.RELEASE
+        }
+        # Asked for: a frame, until it's loaded (or can't be).
+        shown = {title: model.row_data(row) for title, row in rows.items()}
+        assert shown["The Wall"] is not None and shown["The Wall"]["has-cover"]
+        assert shown["Ambient Floyd"] is not None
+        assert shown["Ambient Floyd"]["has-cover"]
+        # Without a cover, or the singletons: the placeholder at once.
+        assert shown["Abbey Road"] is not None
+        assert not shown["Abbey Road"]["has-cover"]
+        assert shown["Singletons"] is not None
+        assert not shown["Singletons"]["has-cover"]
+        # Rows removed before them meanwhile: the rows where they are now.
+        changed: list[int] = []
+        cast(Any, model).notify_row_changed = changed.append
+        module._toggle(beatles)
+        # The Wall's, and two that can't be read (Ambient Floyd's and one of
+        # the two Wish You Were Here, by title).
+        await until(lambda: model.loaded == 1 and len(model._missing) == 2)
+        moved = rows["The Wall"] - 1
+        assert tree.row(moved).title == "The Wall"
+        assert moved in changed
+        data = model.row_data(moved)
+        assert data is not None and data["has-cover"]
+        # At the size shown, from the stub window's 40 px.
+        assert (data["cover"].width, data["cover"].height) == (40, 40)
+        # A cover that can't be read: the placeholder.
+        ambient = model.row_data(rows["Ambient Floyd"] - 1)
+        assert ambient is not None and not ambient["has-cover"]
+        assert "covers loaded: 1, cached: 1" in module.measurements()
+        module.drop_caches()
+        assert model.cached == (0, 0)
+        module.close()
+
+    run(main)

@@ -85,7 +85,9 @@ def stub_window() -> SimpleNamespace:
         window_width=0,
         window_height=0,
         scale_factor=1.0,
-        Theme=SimpleNamespace(cover_size=160),
+        Theme=SimpleNamespace(
+            cover_size=160, tree_cover_size=40, row_height=26, tree_release_height=48
+        ),
         TreeModule=SimpleNamespace(query="", reveal=0),
         CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),

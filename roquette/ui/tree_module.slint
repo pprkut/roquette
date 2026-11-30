@@ -20,12 +20,18 @@ export struct TreeRow {
     // artist where it isn't the artist it's under.
     detail: string,
     length: string,
+    // A release's cover, once it's loaded; whether there's one to show
+    // (or to wait for) rather than the placeholder.
+    cover: image,
+    has-cover: bool,
 }
 
 // The Tree module's interface to roquette/ui/modules/tree.py.
 export global TreeModule {
     in property <[TreeRow]> rows;
     in property <int> current: -1;
+    // How many releases' rows, which are taller, are before it.
+    in property <int> releases-before-current;
     // Changed to show the row selected, after all the rows changed.
     in property <int> reveal;
     // The search's text, kept while the view isn't made.
@@ -87,6 +93,58 @@ component LetterSeparator inherits HorizontalLayout {
     }
 }
 
+// A release's cover (or the placeholder), title, and year with its
+// types.
+component ReleaseLabel inherits HorizontalLayout {
+    in property <TreeRow> entry;
+
+    spacing: 8px;
+
+    Rectangle {
+        width: Theme.tree-cover-size;
+        height: Theme.tree-cover-size;
+        y: (parent.height - self.height) / 2;
+        background: root.entry.has-cover && root.entry.cover.width > 0 ? transparent : Theme.cover-placeholder;
+
+        if root.entry.has-cover: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.entry.cover;
+            image-fit: contain;
+        }
+
+        if !root.entry.has-cover: Text {
+            text: "♪";
+            font-size: 18px;
+            color: Palette.foreground;
+            opacity: 0.3;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 1px;
+
+        Text {
+            min-width: 0px;
+            text: root.entry.title;
+            overflow: elide;
+            color: Palette.foreground;
+        }
+
+        Text {
+            min-width: 0px;
+            text: root.entry.number != "" && root.entry.detail != "" ? root.entry.number + " · " + root.entry.detail : root.entry.number + root.entry.detail;
+            overflow: elide;
+            font-size: 0.85rem;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+    }
+}
+
 component TreeItem inherits Rectangle {
     in property <TreeRow> entry;
     in property <int> index;
@@ -101,8 +159,9 @@ component TreeItem inherits Rectangle {
     property <length> indent: 6px + root.entry.depth * 18px;
 
     property <bool> separator: root.entry.kind == 4;
+    property <bool> release: root.entry.kind == 1;
 
-    height: Theme.row-height;
+    height: root.release ? Theme.tree-release-height : Theme.row-height;
     background: Math.mod(root.index, 2) == 1 && !root.separator ? Theme.alternate-row : transparent;
 
     if root.separator: LetterSeparator {
@@ -194,8 +253,13 @@ component TreeItem inherits Rectangle {
             }
         }
 
-        if root.entry.kind == 1 || root.entry.kind == 3: Text {
-            width: root.entry.kind == 1 ? 34px : 22px;
+        if root.release: ReleaseLabel {
+            horizontal-stretch: 1;
+            entry: root.entry;
+        }
+
+        if root.entry.kind == 3: Text {
+            width: 22px;
             text: root.entry.number;
             horizontal-alignment: right;
             vertical-alignment: center;
@@ -203,7 +267,7 @@ component TreeItem inherits Rectangle {
             opacity: Theme.dim;
         }
 
-        Text {
+        if !root.release: Text {
             horizontal-stretch: 1;
             min-width: 0px;
             text: root.entry.title;
@@ -213,7 +277,7 @@ component TreeItem inherits Rectangle {
             color: Palette.foreground;
         }
 
-        if root.entry.detail != "": Text {
+        if !root.release && root.entry.detail != "": Text {
             max-width: root.width * 0.4;
             text: root.entry.detail;
             overflow: elide;
@@ -249,6 +313,8 @@ component TreeItem inherits Rectangle {
 component TreeList inherits FocusScope {
     in property <[TreeRow]> rows;
     in property <int> current: -1;
+    // How many releases' rows, which are taller, are before it.
+    in property <int> releases-before-current;
     in property <int> reveal;
 
     // For the autoscroll measurement.
@@ -264,16 +330,18 @@ component TreeList inherits FocusScope {
     // Ctrl+F: to the search field.
     callback find();
 
-    // Keep the selected row in view.
+    // Keep the selected row in view: rows are Theme.row-height high,
+    // releases' Theme.tree-release-height.
     function show-current() {
         if root.current < 0 {
             return;
         }
-        let top = root.current * Theme.row-height;
+        let top = root.current * Theme.row-height + root.releases-before-current * (Theme.tree-release-height - Theme.row-height);
+        let height = root.rows[root.current].kind == 1 ? Theme.tree-release-height : Theme.row-height;
         if top < -list.content-y {
             list.content-y = -top;
-        } else if top + Theme.row-height > -list.content-y + list.visible-height {
-            list.content-y = -(top + Theme.row-height - list.visible-height);
+        } else if top + height > -list.content-y + list.visible-height {
+            list.content-y = -(top + height - list.visible-height);
         }
     }
 
@@ -396,6 +464,7 @@ export component TreeView inherits Rectangle {
             vertical-stretch: 1;
             rows: TreeModule.rows;
             current: TreeModule.current;
+            releases-before-current: TreeModule.releases-before-current;
             reveal: TreeModule.reveal;
             init => {
                 self.focus();

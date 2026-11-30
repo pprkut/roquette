@@ -38,6 +38,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
 from itertools import groupby
+from pathlib import Path
 from typing import NamedTuple, Protocol
 
 from roquette.library.index import MediumText, ReleaseText, TrackText
@@ -316,7 +317,8 @@ _KINDS = {
 _LEAVES = (Kind.TRACK, Kind.SEPARATOR)
 
 # Which text a row's text is: the releases', the media's, the tracks'.
-_RELEASE, _MEDIUM, _TRACK = 0, 1, 2
+# And the covers of releases, by album id.
+_RELEASE, _MEDIUM, _TRACK, _COVER = 0, 1, 2, 3
 
 
 class Tree:
@@ -334,6 +336,9 @@ class Tree:
         copies: int = 1,
     ) -> None:
         self.copies = copies
+        # The height of a release's row, in rows (the view's are taller),
+        # for the page keys.
+        self.release_height = 1.0
         self.outline = outline(collection, copies=copies)
         self._rows_loaded = rows_loaded
         self.releases: RowText[ReleaseText] = RowText(
@@ -387,6 +392,32 @@ class Tree:
 
     def depth(self, row: int) -> int:
         return self._depths[row]
+
+    def releases_before(self, row: int) -> int:
+        """How many releases' rows (the singletons' too), which the view
+        shows taller, come before `row`."""
+        return self._kinds[: max(0, row)].count(Kind.RELEASE)
+
+    def cover(self, row: int) -> tuple[int, Path | None] | None:
+        """A release row's album id and cover file (None if it has none);
+        None for other rows, the singletons, and a release whose text
+        isn't read yet."""
+        if self._kinds[row] != Kind.RELEASE:
+            return None
+        album_id = self.outline.album_id(self._refs[row])
+        release = self.releases.get(album_id) if album_id else None
+        if release is None:
+            return None
+        return album_id, release.cover
+
+    def wait_for_cover(self, row: int, album_id: int) -> None:
+        """The row shows the release's cover once it's loaded
+        (`covers_loaded`), wherever the row is by then."""
+        self._waiting.setdefault((_COVER, album_id), set()).add(row)
+
+    def covers_loaded(self, album_ids: Iterable[int]) -> None:
+        """`rows_loaded` is called with the rows waiting for them."""
+        self._loaded(_COVER, album_ids)
 
     def is_expanded(self, row: int) -> bool:
         return row + 1 < len(self) and self._depths[row + 1] > self._depths[row]
@@ -657,8 +688,8 @@ class Tree:
         moves = {
             "up": current - 1,
             "down": current + 1,
-            "page-up": current - page,
-            "page-down": current + page,
+            "page-up": self._paged(current, page, -1),
+            "page-down": self._paged(current, page, 1),
             "home": 0,
             "end": last,
         }
@@ -667,6 +698,20 @@ class Tree:
         step = -1 if key in ("up", "page-up", "end") else 1
         self.current = self._selectable(target, step)
         return self.current, None
+
+    def _paged(self, row: int, page: int, step: int) -> int:
+        """The row a page (of `page` rows' height) away, in the direction
+        of `step`: fewer rows where releases' rows are taller."""
+        kinds = self._kinds
+        start, height = row, 0.0
+        while 0 <= row + step < len(kinds):
+            kind = kinds[row + step]
+            height += self.release_height if kind == Kind.RELEASE else 1.0
+            # At least a row.
+            if height > page and row != start:
+                break
+            row += step
+        return row
 
     def _selectable(self, row: int, step: int) -> int:
         """The row, or the nearest one that isn't a separator: in the

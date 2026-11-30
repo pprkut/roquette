@@ -639,3 +639,54 @@ def test_a_reissue_shows_and_sorts_by_its_own_year(library: Library) -> None:
         tree.close()
 
     run(main)
+
+
+def test_releases_rows_and_their_covers(library: Library) -> None:
+    async def main(setup: Setup) -> None:
+        tree = setup.tree()
+        floyd = find(tree, "Pink Floyd")
+        tree.expand(floyd)
+        # Releases' rows are taller in the view: how many come before.
+        assert tree.releases_before(floyd + 1) == 0
+        assert tree.releases_before(floyd + 3) == 2
+        assert tree.releases_before(len(tree)) == 5
+        assert tree.releases_before(-1) == 0
+        # A release's cover, once its text is read; not the singletons'.
+        assert tree.cover(floyd) is None
+        wall = find(tree, "The Wall")
+        found = tree.cover(wall)
+        album = setup.collection.groups.album_ids
+        assert found is not None
+        assert found[0] in album
+        assert found[1] is not None and found[1].name == "cover.jpg"
+        assert tree.cover(find(tree, "Singletons")) is None
+        # Rows waiting for it are told where they are once it's loaded.
+        tree.wait_for_cover(wall, found[0])
+        assert tree.expand(find(tree, "Aphex Twin")) == 2
+        setup.loaded.clear()
+        tree.covers_loaded([found[0]])
+        assert setup.loaded == [[wall + 2]]
+        assert find(tree, "The Wall") == wall + 2
+        tree.close()
+
+    run(main)
+
+
+def test_a_page_is_fewer_rows_where_releases_are_taller(library: Library) -> None:
+    async def main(setup: Setup) -> None:
+        tree = setup.tree()
+        tree.release_height = 2.0
+        floyd = find(tree, "Pink Floyd")
+        tree.expand(floyd)
+        tree.current = floyd
+        # Two releases' rows of two rows each.
+        assert tree.navigate("page-down", 4) == (floyd + 2, None)
+        # The release's row and the artist's.
+        assert tree.navigate("page-up", 3) == (floyd, None)
+        # A page smaller than a row still moves.
+        assert tree.navigate("page-down", 1) == (floyd + 1, None)
+        tree.release_height = 1.0
+        assert tree.navigate("page-up", 3) == (floyd - 2, None)
+        tree.close()
+
+    run(main)
