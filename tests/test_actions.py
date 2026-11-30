@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import Sequence
 
 from roquette.library.index import PlaylistItem
+from roquette.playback.source import State
 from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist
 from tests.test_live import FakeLibrary, FakePlayer
@@ -59,6 +60,38 @@ def test_actions() -> None:
         await settle(actions, live)
         assert [e.item.id for e in live.playlist] == [8, 9]
         assert live.current is live.playlist[1]
+        live.close()
+
+    asyncio.run(main())
+
+
+def test_append_plays_only_if_stopped() -> None:
+    """What's added plays if nothing plays or is paused, not otherwise."""
+
+    async def main() -> None:
+        library = FakeLibrary()
+        live = LivePlaylist(library)
+        player = FakePlayer()
+        actions = PlaylistActions(lambda: library, lambda: live)
+        # Without a player, nothing can play.
+        actions.append([1], play=0, if_stopped=True)
+        await settle(actions, live)
+        assert live.current is None
+        live.attach(player)
+        actions.append([2, 3], play=0, if_stopped=True)
+        # The second look-up finds the first's play on its way.
+        actions.append([4], play=0, if_stopped=True)
+        await settle(actions, live)
+        assert live.current is live.playlist[1]
+        assert player.target is State.PLAYING
+        player.pause()
+        actions.append([5], play=0, if_stopped=True)
+        await settle(actions, live)
+        assert live.current is live.playlist[1]
+        live.stop()
+        actions.append([6], play=0, if_stopped=True)
+        await settle(actions, live)
+        assert live.current is live.playlist[5]
         live.close()
 
     asyncio.run(main())

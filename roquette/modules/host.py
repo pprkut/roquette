@@ -63,9 +63,15 @@ class Actions(Protocol):
     whole release or medium, docs/PLAN.md, "Recording versions")."""
 
     def append(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = None
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool = False,
+        play: int | None = None,
+        if_stopped: bool = False,
     ) -> None:
-        """Add the tracks at the end; play the one at `play`."""
+        """Add the tracks at the end; play the one at `play` (with
+        `if_stopped`, only if nothing plays or is paused)."""
 
     def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
         """Add the tracks after the current one."""

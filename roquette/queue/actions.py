@@ -4,7 +4,8 @@
 """What the modules do to the live playlist (`roquette.modules.host.Actions`).
 
 Tracks are added by id: their items are looked up on the library's
-reader first, then added. A later "replace" wins over one whose look-up
+reader first, then added. An "append" can play what it adds only if
+nothing plays (or is paused) by then. A later "replace" wins over one whose look-up
 was slower, wherever it was held up.
 """
 
@@ -41,9 +42,14 @@ class PlaylistActions:
         return bool(self._tasks)
 
     def append(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = None
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool = False,
+        play: int | None = None,
+        if_stopped: bool = False,
     ) -> None:
-        self._add(ids, "append", pinned, play)
+        self._add(ids, "append", pinned, play, if_stopped)
 
     def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
         self._add(ids, "next", pinned, None)
@@ -58,7 +64,12 @@ class PlaylistActions:
             task.cancel()
 
     def _add(
-        self, ids: Sequence[int], how: str, pinned: bool, play: int | None
+        self,
+        ids: Sequence[int],
+        how: str,
+        pinned: bool,
+        play: int | None,
+        if_stopped: bool = False,
     ) -> None:
         library = self._library()
         if not ids or library is None:
@@ -73,8 +84,10 @@ class PlaylistActions:
             if live is None or not items or request != self._replaces:
                 return
             offset = None
-            if play is not None and 0 <= play < len(wanted):
-                first = wanted[play]
+            # Whether something plays once the tracks are there.
+            play_now = None if if_stopped and not live.stopped else play
+            if play_now is not None and 0 <= play_now < len(wanted):
+                first = wanted[play_now]
                 offset = next((n for n, i in enumerate(items) if i.id == first), 0)
             if how == "replace":
                 # Shuffled, what plays comes first in the play order.

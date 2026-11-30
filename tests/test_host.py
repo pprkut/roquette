@@ -47,7 +47,12 @@ class Recorder(Module):
 
 class NoActions:
     def append(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = None
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool = False,
+        play: int | None = None,
+        if_stopped: bool = False,
     ) -> None:
         pass
 

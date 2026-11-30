@@ -31,9 +31,16 @@ class Actions:
         self.calls: list[tuple[str, list[int], bool, int | None]] = []
 
     def append(
-        self, ids: Sequence[int], *, pinned: bool = False, play: int | None = None
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool = False,
+        play: int | None = None,
+        if_stopped: bool = False,
     ) -> None:
-        self.calls.append(("append", list(ids), pinned, play))
+        # Shown as "append-if-stopped" when it plays only then.
+        how = "append-if-stopped" if if_stopped else "append"
+        self.calls.append((how, list(ids), pinned, play))
 
     def play_next(self, ids: Sequence[int], *, pinned: bool = False) -> None:
         self.calls.append(("play_next", list(ids), pinned, None))

@@ -166,6 +166,16 @@ class LivePlaylist:
         return self._source
 
     @property
+    def stopped(self) -> bool:
+        """Whether nothing plays, is paused or is on its way to play."""
+        player = self.player
+        return (
+            self._pending is None
+            and player is not None
+            and player.target is State.STOPPED
+        )
+
+    @property
     def repeat(self) -> Repeat:
         return self.playlist.repeat
 
