@@ -47,8 +47,15 @@ a release and with the names and sort names position by position.
   one row (an artist's
   singletons in two groups of the index were two rows,
   `docs/decisions/0008-tree.md`).
-- **Artists by sort name**, then name (SQLite's `NOCASE`, as before),
-  then id.
+- **Artists by the letter of their sort name**, then sort name and
+  name without accents or case, then id. The letter is the sort name's
+  first, without its accent ("Édith Piaf" under E), or "#" for a digit
+  or a sign, which comes first; so each letter's artists are together.
+- **Letter separators** in the tree, as in Amarok 1.4: a row with the
+  letter and a rule before each letter's artists, and one without a
+  letter before "Unknown". They can't be selected, added or dragged;
+  the keys pass over them, and a search's tree has them too (they
+  count towards what fits expanded).
 - The index keeps its order by the album artist tag, and its groups;
   the tree's order is the `ArtistGroups` of `roquette.library.grouping`,
   and the `Outline` lists each track once for each artist it's under.
