@@ -37,7 +37,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
-from itertools import groupby
+from itertools import accumulate, groupby
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
@@ -336,8 +336,8 @@ class Tree:
         copies: int = 1,
     ) -> None:
         self.copies = copies
-        # The height of a release's row, in rows (the view's are taller),
-        # for the page keys.
+        # The height of a release's row, in rows (the view shows it as
+        # two, `ViewRows`), for the page keys.
         self.release_height = 1.0
         self.outline = outline(collection, copies=copies)
         self._rows_loaded = rows_loaded
@@ -393,10 +393,10 @@ class Tree:
     def depth(self, row: int) -> int:
         return self._depths[row]
 
-    def releases_before(self, row: int) -> int:
-        """How many releases' rows (the singletons' too), which the view
-        shows taller, come before `row`."""
-        return self._kinds[: max(0, row)].count(Kind.RELEASE)
+    @property
+    def kinds(self) -> bytes:
+        """The kind of each row, for `ViewRows`."""
+        return self._kinds.tobytes()
 
     def cover(self, row: int) -> tuple[int, Path | None] | None:
         """A release row's album id and cover file (None if it has none);
@@ -965,3 +965,41 @@ class Tree:
             rows.extend(self._waiting.pop((kind, text_id), ()))
         if rows:
             self._rows_loaded(sorted(rows))
+
+
+# A release's row is two of the view's.
+_VIEW_HEIGHTS = bytes(2 if kind == Kind.RELEASE else 1 for kind in range(256))
+
+
+class ViewRows:
+    """The view's rows of the tree's: a release's row is two, its top and
+    bottom halves, so that all the view's rows are of one height.
+
+    Slint's ListView places the rows it hasn't made by the average height
+    of those it has: with rows of two heights, expanding an artist far
+    down the list (and its taller releases' rows coming into view) moved
+    what it showed rows away.
+    """
+
+    def __init__(self, kinds: bytes = b"") -> None:
+        self.starts = array("I", accumulate(kinds.translate(_VIEW_HEIGHTS), initial=0))
+
+    def __len__(self) -> int:
+        return self.starts[-1]
+
+    def view_row(self, row: int) -> int:
+        """The view's (first) row of the tree's `row`; -1 for -1."""
+        return self.starts[row] if row >= 0 else -1
+
+    def view_rows(self, row: int) -> range:
+        """The view's rows of the tree's `row`."""
+        return range(self.starts[row], self.starts[row + 1])
+
+    def tree_row(self, view_row: int) -> tuple[int, int]:
+        """The tree's row of the view's, and which half of it the view's
+        is: 0 the top (or the whole row), 1 the bottom; (-1, 0) for a row
+        that isn't there."""
+        if not 0 <= view_row < len(self):
+            return -1, 0
+        row = bisect_right(self.starts, view_row) - 1
+        return row, view_row - self.starts[row]

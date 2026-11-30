@@ -15,7 +15,13 @@ from roquette.library.index import ReleaseText
 from roquette.library.service import Collection, LibraryService
 from roquette.modules import tree as tree_module
 from roquette.modules.host import Context
-from roquette.modules.tree import Kind, Tree, positions_of, release_detail
+from roquette.modules.tree import (
+    Kind,
+    Tree,
+    ViewRows,
+    positions_of,
+    release_detail,
+)
 from roquette.threads import Inbox
 from tests.conftest import Library
 
@@ -646,11 +652,16 @@ def test_releases_rows_and_their_covers(library: Library) -> None:
         tree = setup.tree()
         floyd = find(tree, "Pink Floyd")
         tree.expand(floyd)
-        # Releases' rows are taller in the view: how many come before.
-        assert tree.releases_before(floyd + 1) == 0
-        assert tree.releases_before(floyd + 3) == 2
-        assert tree.releases_before(len(tree)) == 5
-        assert tree.releases_before(-1) == 0
+        # The view shows a release's row as two.
+        rows = ViewRows(tree.kinds)
+        assert len(rows) == len(tree) + 5
+        assert rows.view_row(floyd + 1) == floyd + 1
+        assert rows.view_rows(floyd + 2) == range(floyd + 3, floyd + 5)
+        assert rows.tree_row(floyd + 4) == (floyd + 2, 1)
+        assert rows.tree_row(floyd + 5) == (floyd + 3, 0)
+        assert rows.tree_row(len(rows)) == (-1, 0)
+        assert rows.view_row(-1) == -1
+        assert len(ViewRows()) == 0
         # A release's cover, once its text is read; not the singletons'.
         assert tree.cover(floyd) is None
         wall = find(tree, "The Wall")

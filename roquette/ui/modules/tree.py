@@ -15,7 +15,7 @@ its own or the singletons aren't (docs/PLAN.md, "Recording versions").
 
 import sqlite3
 from array import array
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +26,7 @@ from roquette.library.query import QueryError
 from roquette.library.search import Search
 from roquette.library.service import Collection
 from roquette.modules.host import Context, Module, Services
-from roquette.modules.tree import Key, Kind, Tree, positions_of
+from roquette.modules.tree import Key, Kind, Tree, ViewRows, positions_of
 from roquette.threads import Inbox
 from roquette.ui.models import LazyModel, RowData
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
@@ -42,9 +42,10 @@ COVER_CACHE_BYTES = 4 << 20
 
 
 class TreeModel(LazyModel):
-    """The tree's rows; a release's cover is loaded when its row is shown,
-    on a worker made once the first one is, and kept in a cache bounded
-    by its size in bytes."""
+    """The view's rows of the tree's (`ViewRows`: a release's row is two);
+    a release's cover is loaded when its row is shown, on a worker made
+    once the first one is, and kept in a cache bounded by its size in
+    bytes."""
 
     def __init__(
         self,
@@ -54,6 +55,7 @@ class TreeModel(LazyModel):
     ) -> None:
         super().__init__()
         self.tree: Tree | None = None
+        self.rows = ViewRows()
         self._size = size
         self._thumbnails = thumbnails
         self._inbox = inbox
@@ -66,18 +68,57 @@ class TreeModel(LazyModel):
 
     def set_tree(self, tree: Tree) -> None:
         self.tree = tree
-        self.reset(len(tree))
+        self.reset_rows()
+
+    def reset_rows(self) -> None:
+        """All the tree's rows changed."""
+        assert self.tree is not None
+        self.rows = ViewRows(self.tree.kinds)
+        self.reset(len(self.rows))
+
+    def tree_changed(self, changes: Iterable[tuple[int, int]]) -> None:
+        """The tree's rows from `start` on were inserted (`count`), or
+        removed (if negative), in turn: the view's are."""
+        assert self.tree is not None
+        before = self.rows
+        self.rows = ViewRows(self.tree.kinds)
+        for start, count in changes:
+            if count > 0:
+                rows = self.rows
+                self.rows_changed(
+                    rows.view_row(start),
+                    rows.starts[start + count] - rows.starts[start],
+                )
+            elif count < 0:
+                end = before.starts[start - count]
+                self.rows_changed(before.view_row(start), before.view_row(start) - end)
+
+    def row_changed(self, row: int) -> None:
+        """The tree's `row` changed: its view's rows."""
+        if 0 <= row < len(self.rows.starts) - 1:
+            for view_row in self.rows.view_rows(row):
+                if view_row < self._count:
+                    self.notify_row_changed(view_row)
+
+    def tree_row(self, view_row: int) -> int:
+        return self.rows.tree_row(view_row)[0]
+
+    def view_row(self, row: int) -> int:
+        return self.rows.view_row(row)
 
     @property
     def cached(self) -> tuple[int, int]:
         """How many covers are cached, and their size in bytes."""
         return len(self._cache), self._cache.bytes
 
-    def row_data(self, row: int) -> RowData | None:
+    def row_data(self, view_row: int) -> RowData | None:
         tree = self.tree
+        row, part = self.rows.tree_row(view_row)
         if tree is None or not 0 <= row < len(tree):
             return None
         data: RowData = tree.row(row)._asdict()
+        data["part"] = part
+        data["stripe"] = row % 2 == 1
         cover, has_cover = self._empty, False
         found = tree.cover(row)
         if found is not None:
@@ -132,10 +173,10 @@ class TreeModel(LazyModel):
             self.tree.covers_loaded([album_id])
 
     def rows_loaded(self, rows: list[int]) -> None:
-        """The text of rows shown empty has arrived."""
+        """The text (or the cover) of the tree's rows shown without it has
+        arrived."""
         for row in rows:
-            if row < self._count:
-                self.notify_row_changed(row)
+            self.row_changed(row)
 
 
 # What a search found: the positions of its tracks in the index of the
@@ -160,14 +201,18 @@ class TreeModule(Module):
         self._shown_text = ""
         # The context of the row selected the modules were told last.
         self._context: Context | None = None
+        # The view's rows are the model's, the methods' the tree's.
+        tree_row = self.model.tree_row
         v = self.view
         v.search = self._search
-        v.select = self._select
-        v.toggle = self._toggle
-        v.activate = self._activate
+        v.select = lambda row: self._select(tree_row(row))
+        v.toggle = lambda row: self._toggle(tree_row(row))
+        v.activate = lambda row: self._activate(tree_row(row))
         v.navigate = self._navigate
-        v.menu = self._menu
-        v.drag_data = self._drag_data
+        v.menu = lambda row, action: self._menu(tree_row(row), action)
+        v.drag_data = lambda row, title, detail: self._drag_data(
+            tree_row(row), title, detail
+        )
 
     def collection_changed(self, collection: Collection) -> None:
         """The rows show their text from before until it's read again; a
@@ -177,8 +222,8 @@ class TreeModule(Module):
             self.tree = Tree(
                 collection, self.services.library, self.model.rows_loaded, self.ui.scale
             )
-            theme = self.ui.window.Theme
-            self.tree.release_height = theme.tree_release_height / theme.row_height
+            # As the view shows it.
+            self.tree.release_height = 2.0
             self.model.set_tree(self.tree)
             # The text of the view made before, if any.
             if self.view.query:
@@ -275,23 +320,21 @@ class TreeModule(Module):
     def _show(self) -> None:
         """All the rows changed: the row selected is shown."""
         assert self.tree is not None
-        self.model.reset(len(self.tree))
+        self.model.reset_rows()
         self._show_current()
         self.view.reveal += 1
         self._selected(again=False)
 
     def _show_current(self) -> None:
-        """The row selected, and where it is: the releases' rows before
-        it are taller."""
+        """The row selected, as the view's row."""
         tree = self.tree
         assert tree is not None
-        self.view.releases_before_current = tree.releases_before(tree.current)
-        self.view.current = tree.current
+        self.view.current = self.model.view_row(tree.current)
 
     def _changed(self, row: int, change: tuple[int, int] | None) -> None:
         if change is not None:
-            self.model.notify_row_changed(row)
-            self.model.rows_changed(*change)
+            self.model.row_changed(row)
+            self.model.tree_changed([change])
         assert self.tree is not None
         self._show_current()
 
@@ -302,9 +345,8 @@ class TreeModule(Module):
             return
         before = tree.current
         changes = tree.expand_within(row)
-        self.model.notify_row_changed(row)
-        for change in changes:
-            self.model.rows_changed(*change)
+        self.model.row_changed(row)
+        self.model.tree_changed(changes)
         self._show_current()
         if tree.current != before:
             self._selected()

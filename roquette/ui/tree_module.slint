@@ -24,14 +24,18 @@ export struct TreeRow {
     // (or to wait for) rather than the placeholder.
     cover: image,
     has-cover: bool,
+    // A release's row is two of the view's, so that all are of one
+    // height: 0 its top half (or a whole row), 1 its bottom half.
+    part: int,
+    // An odd row of the tree's, shaded.
+    stripe: bool,
 }
 
 // The Tree module's interface to roquette/ui/modules/tree.py.
 export global TreeModule {
     in property <[TreeRow]> rows;
+    // The view's row: a release's top half.
     in property <int> current: -1;
-    // How many releases' rows, which are taller, are before it.
-    in property <int> releases-before-current;
     // Changed to show the row selected, after all the rows changed.
     in property <int> reveal;
     // The search's text, kept while the view isn't made.
@@ -145,36 +149,105 @@ component ReleaseLabel inherits HorizontalLayout {
     }
 }
 
+// A row, or half of a release's: it shows its half of the release's
+// content, which is two rows high.
 component TreeItem inherits Rectangle {
     in property <TreeRow> entry;
-    in property <int> index;
     in property <bool> selected;
     in property <bool> focused;
+    // The row is hovered, the other half of a release's too.
+    in property <bool> hovered;
     in property <data-transfer> drag-data;
     callback clicked();
     callback double-clicked();
     callback toggle();
     callback menu(action: string);
+    callback hover-changed(hovered: bool);
 
     property <length> indent: 6px + root.entry.depth * 18px;
 
     property <bool> separator: root.entry.kind == 4;
     property <bool> release: root.entry.kind == 1;
 
-    height: root.release ? Theme.tree-release-height : Theme.row-height;
-    background: Math.mod(root.index, 2) == 1 && !root.separator ? Theme.alternate-row : transparent;
+    height: Theme.row-height;
+    clip: root.release;
+    background: root.entry.stripe && !root.separator ? Theme.alternate-row : transparent;
 
     if root.separator: LetterSeparator {
         letter: root.entry.title;
     }
 
-    if !root.separator: Rectangle {
-        x: 2px;
-        width: parent.width - 4px;
-        border-radius: Theme.selection-radius;
-        background: root.selected ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
-        border-width: root.selected && root.focused ? 1px : 0px;
-        border-color: Theme.selection-border;
+    // The row's content; a release's, both its halves, moved up for the
+    // bottom one.
+    content := Rectangle {
+        y: -root.entry.part * Theme.row-height;
+        height: root.release ? 2 * Theme.row-height : Theme.row-height;
+
+        if !root.separator: Rectangle {
+            x: 2px;
+            width: parent.width - 4px;
+            border-radius: Theme.selection-radius;
+            background: root.selected ? Theme.selection(root.focused) : root.hovered || touch.has-hover ? Theme.hover : transparent;
+            border-width: root.selected && root.focused ? 1px : 0px;
+            border-color: Theme.selection-border;
+        }
+
+        if !root.separator: HorizontalLayout {
+            padding-left: root.indent;
+            // Clear of the list's scroll bar.
+            padding-right: Theme.row-padding + 10px;
+            spacing: 6px;
+
+            Rectangle {
+                width: 14px;
+
+                if root.entry.expandable: Expander {
+                    expanded: root.entry.expanded;
+                }
+            }
+
+            if root.release: ReleaseLabel {
+                horizontal-stretch: 1;
+                entry: root.entry;
+            }
+
+            if root.entry.kind == 3: Text {
+                width: 22px;
+                text: root.entry.number;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                color: Palette.foreground;
+                opacity: Theme.dim;
+            }
+
+            if !root.release: Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.entry.title;
+                overflow: elide;
+                vertical-alignment: center;
+                font-weight: root.entry.kind == 0 ? 600 : 400;
+                color: Palette.foreground;
+            }
+
+            if !root.release && root.entry.detail != "": Text {
+                max-width: root.width * 0.4;
+                text: root.entry.detail;
+                overflow: elide;
+                vertical-alignment: center;
+                color: Palette.foreground;
+                opacity: Theme.dim;
+            }
+
+            if root.entry.kind == 3: Text {
+                width: 44px;
+                text: root.entry.length;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                color: Palette.foreground;
+                opacity: Theme.dim;
+            }
+        }
     }
 
     menu-area := ContextMenuArea {
@@ -222,6 +295,9 @@ component TreeItem inherits Rectangle {
 
             touch := TouchArea {
                 enabled: !root.separator;
+                changed has-hover => {
+                    root.hover-changed(self.has-hover);
+                }
                 clicked => {
                     root.clicked();
                 }
@@ -239,68 +315,13 @@ component TreeItem inherits Rectangle {
         }
     }
 
-    if !root.separator: HorizontalLayout {
-        padding-left: root.indent;
-        // Clear of the list's scroll bar.
-        padding-right: Theme.row-padding + 10px;
-        spacing: 6px;
-
-        Rectangle {
-            width: 14px;
-
-            if root.entry.expandable: Expander {
-                expanded: root.entry.expanded;
-            }
-        }
-
-        if root.release: ReleaseLabel {
-            horizontal-stretch: 1;
-            entry: root.entry;
-        }
-
-        if root.entry.kind == 3: Text {
-            width: 22px;
-            text: root.entry.number;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            color: Palette.foreground;
-            opacity: Theme.dim;
-        }
-
-        if !root.release: Text {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            text: root.entry.title;
-            overflow: elide;
-            vertical-alignment: center;
-            font-weight: root.entry.kind == 0 ? 600 : 400;
-            color: Palette.foreground;
-        }
-
-        if !root.release && root.entry.detail != "": Text {
-            max-width: root.width * 0.4;
-            text: root.entry.detail;
-            overflow: elide;
-            vertical-alignment: center;
-            color: Palette.foreground;
-            opacity: Theme.dim;
-        }
-
-        if root.entry.kind == 3: Text {
-            width: 44px;
-            text: root.entry.length;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            color: Palette.foreground;
-            opacity: Theme.dim;
-        }
-    }
-
     // On top of the row's: a click on the triangle expands or collapses
     // the row, a double-click doesn't add it to the playlist.
     if root.entry.expandable: TouchArea {
         x: root.indent - 4px;
+        y: content.y;
         width: 22px;
+        height: content.height;
         clicked => {
             root.clicked();
             root.toggle();
@@ -312,10 +333,11 @@ component TreeItem inherits Rectangle {
 // navigation and expanding are handled by the view model.
 component TreeList inherits FocusScope {
     in property <[TreeRow]> rows;
+    // The view's row: a release's top half.
     in property <int> current: -1;
-    // How many releases' rows, which are taller, are before it.
-    in property <int> releases-before-current;
     in property <int> reveal;
+    // The row hovered: a release's top half.
+    property <int> hovered: -1;
 
     // For the autoscroll measurement.
     in-out property <length> content-y <=> list.content-y;
@@ -330,14 +352,13 @@ component TreeList inherits FocusScope {
     // Ctrl+F: to the search field.
     callback find();
 
-    // Keep the selected row in view: rows are Theme.row-height high,
-    // releases' Theme.tree-release-height.
+    // Keep the selected row in view, both halves of a release's.
     function show-current() {
         if root.current < 0 {
             return;
         }
-        let top = root.current * Theme.row-height + root.releases-before-current * (Theme.tree-release-height - Theme.row-height);
-        let height = root.rows[root.current].kind == 1 ? Theme.tree-release-height : Theme.row-height;
+        let top = root.current * Theme.row-height;
+        let height = root.rows[root.current].kind == 1 ? 2 * Theme.row-height : Theme.row-height;
         if top < -list.content-y {
             list.content-y = -top;
         } else if top + height > -list.content-y + list.visible-height {
@@ -384,10 +405,19 @@ component TreeList inherits FocusScope {
 
     list := ListView {
         for row[i] in root.rows: TreeItem {
+            // A release's halves are selected and hovered together.
+            property <int> top: i - row.part;
             entry: row;
-            index: i;
-            selected: i == root.current;
+            selected: self.top == root.current;
+            hovered: self.top == root.hovered;
             focused: root.has-focus;
+            hover-changed(hovered) => {
+                if hovered {
+                    root.hovered = self.top;
+                } else if root.hovered == self.top {
+                    root.hovered = -1;
+                }
+            }
             drag-data: root.drag-data(i, row.title, row.detail);
             clicked => {
                 root.focus();
@@ -464,7 +494,6 @@ export component TreeView inherits Rectangle {
             vertical-stretch: 1;
             rows: TreeModule.rows;
             current: TreeModule.current;
-            releases-before-current: TreeModule.releases-before-current;
             reveal: TreeModule.reveal;
             init => {
                 self.focus();

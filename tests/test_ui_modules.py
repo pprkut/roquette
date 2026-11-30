@@ -346,8 +346,9 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         cast(Any, model).notify_row_changed = changed.append
         cast(Any, model).notify_row_added = lambda s, c: added.append((s, c))
         cast(Any, model).notify_row_removed = lambda s, c: removed.append((s, c))
+        # Its five releases, each two of the view's rows.
         module._toggle(6)
-        assert (changed, added, model.row_count()) == ([6], [(7, 5)], 14)
+        assert (changed, added, model.row_count()) == ([6], [(7, 10)], 19)
         model.rows_loaded([1, 99])
         assert changed == [6, 1]
         assert setup.selected == []
@@ -359,7 +360,7 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         assert setup.selected[-1] == Context(release=ambient, artist="Pink Floyd")
         module._navigate("left", 10)
         module._navigate("left", 10)
-        assert removed == [(7, 5)]
+        assert removed == [(7, 10)]
         assert module.view.current == 6
         # Without a move, the selection is the same.
         module._navigate("left", 10)
@@ -404,12 +405,12 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         assert module.tree.reads == reads
         reveal = module.view.reveal
         module._menu(6, "expand-all")
-        assert model.row_count() == 9 + 5 + 2 + 9
+        assert model.row_count() == 9 + 5 * 2 + 2 + 9
         # The rows after the artist are inserted, the rest stay.
-        assert added[-1] == (7, 16)
+        assert added[-1] == (7, 21)
         assert module.view.reveal == reveal
         # Before the unknown artist and its separator.
-        echoes = model.row_count() - 3
+        echoes = len(module.tree) - 3
         echoes_drag = tree_drag(module, echoes)
         assert dragged(echoes_drag) == (
             DraggedTracks((items["Echoes (live)"],), False),
@@ -441,8 +442,8 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         module.tree.current = -1
         module._navigate("expand-all", 10)
         module.prepare_autoscroll()
-        # The release of two artists twice.
-        assert model.row_count() == 9 + 10 + 2 + len(items) + 1
+        # The release of two artists twice; the releases' rows two each.
+        assert model.row_count() == 9 + 10 * 2 + 2 + len(items) + 1
         assert module.measurements().startswith("tree rows read: ")
         module.drop_caches()
         assert len(module.tree.tracks) == 0
@@ -462,18 +463,20 @@ def test_searching_the_tree(library: Library) -> None:
         await module.search.wait()
         view = module.view
         assert (view.status, view.failed) == ("3 tracks found", False)
-        assert module.model.row_count() == 9
+        # Three releases, each two of the view's rows.
+        assert module.model.row_count() == 12
         # One that doesn't parse keeps what was found.
         module._search('"wish')
         await module.search.wait()
         assert view.failed
         assert view.status
-        assert module.model.row_count() == 9
+        assert module.model.row_count() == 12
         module._search("title:hey")
         await module.search.wait()
         assert (view.status, view.failed) == ("1 track found", False)
-        # The letter, the artist, the release, the medium, the track.
-        assert module.model.row_count() == 5
+        # The letter, the artist, the release (two rows), the medium, the
+        # track.
+        assert module.model.row_count() == 6
         module._search("title:nothing")
         await module.search.wait()
         assert (view.status, module.model.row_count()) == ("Nothing found", 0)
@@ -564,7 +567,9 @@ def test_the_tree_s_release_covers(library: Library) -> None:
             if tree.kind(r) is Kind.RELEASE
         }
         # Asked for: a frame, until it's loaded (or can't be).
-        shown = {title: model.row_data(row) for title, row in rows.items()}
+        shown = {
+            title: model.row_data(model.view_row(row)) for title, row in rows.items()
+        }
         assert shown["The Wall"] is not None and shown["The Wall"]["has-cover"]
         assert shown["Ambient Floyd"] is not None
         assert shown["Ambient Floyd"]["has-cover"]
@@ -582,15 +587,22 @@ def test_the_tree_s_release_covers(library: Library) -> None:
         await until(lambda: model.loaded == 1 and len(model._missing) == 2)
         moved = rows["The Wall"] - 1
         assert tree.row(moved).title == "The Wall"
-        assert moved in changed
-        data = model.row_data(moved)
+        # Both its halves.
+        assert {model.view_row(moved), model.view_row(moved) + 1} <= set(changed)
+        data = model.row_data(model.view_row(moved) + 1)
+        assert data is not None and data["part"] == 1
+        data = model.row_data(model.view_row(moved))
         assert data is not None and data["has-cover"]
         # At the size shown, from the stub window's 40 px.
         assert (data["cover"].width, data["cover"].height) == (40, 40)
         # A cover that can't be read: the placeholder.
-        ambient = model.row_data(rows["Ambient Floyd"] - 1)
+        ambient = model.row_data(model.view_row(rows["Ambient Floyd"] - 1))
         assert ambient is not None and not ambient["has-cover"]
         assert "covers loaded: 1, cached: 1" in module.measurements()
+        # A click on a release's bottom half selects the release; the view
+        # is told its top half.
+        module.view.select(model.view_row(moved) + 1)
+        assert (tree.current, module.view.current) == (moved, model.view_row(moved))
         module.drop_caches()
         assert model.cached == (0, 0)
         module.close()

@@ -14,7 +14,7 @@ tree showed releases as one line of text, the year before the title.
 
 ## Decisions
 
-- **A release's row is taller**: 48 px against 26, with its cover at
+- **A release's row is taller**: 52 px against 26, with its cover at
   40 px, the title, and under it the year and the types. The
   singletons' row is as tall, with the cover's placeholder ("♪"), as is
   a release without a cover or whose cover can't be read.
@@ -30,10 +30,15 @@ tree showed releases as one line of text, the year before the title.
 - **A row waiting for its cover** is kept with the rows waiting for their
   text (`Tree._waiting`), and is shown again where it is once the cover
   is loaded, even if rows were inserted or removed before it meanwhile.
-- **The selection in view, and the page keys**, count the taller rows:
-  the view is told how many releases' rows are before the row selected
-  (`releases-before-current`), and the tree how tall a release's row is
-  in rows, for Page Up and Down.
+- **The view's rows are all of one height: a release's row is two**
+  (`ViewRows`), each showing its half of the release's content,
+  clipped; they're selected and hovered together. Slint's ListView
+  places the rows it hasn't made by the average height of those it has:
+  with rows of 26 and 48 px, expanding an artist far down the list
+  (Rihanna) moved what it showed back to L and M, as the taller rows
+  coming into view raised the average. The tree keeps a release as one
+  row; the module maps the view's rows to the tree's and back. The
+  page keys count a release's row as two.
 
 ## Measurements
 
@@ -68,7 +73,9 @@ written to it), filled for ten times the tree.
 - The tree reads about 760 rows more: each release's row again once its
   cover is loaded.
 
-One run each: differences of a few percent are within the noise.
+One run each: differences of a few percent are within the noise. These
+were measured with releases' rows of 48 px in one row of the view,
+before they became two.
 
 ## Consequences and open issues
 
