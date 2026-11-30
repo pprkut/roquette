@@ -593,7 +593,8 @@ From here on every milestone ships with tests.
   a search with its own expansions, a double-click adds and plays only
   if nothing plays, see `docs/decisions/0008-tree.md`)* The collection
   tree with beets-query search, adding to the playlist (double-click,
-  context menu, drag and drop).
+  context menu, drag and drop). The Tracks module (S1's track list) is
+  removed afterwards: the tree replaces it.
 - **M7 — Playlist pane, basic.** One line per track, reordering, removing,
   current track marker, jump to track.
 - **M8 — Desktop integration.** MPRIS (media keys, Plasma's media
