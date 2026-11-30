@@ -72,6 +72,37 @@ def test_index_in_the_collections_order(library: Library, index: LibraryIndex) -
     assert all(length > 100 for length in tracks.lengths)
 
 
+def test_a_singleton_without_an_album_artist_sort_name(library: Library) -> None:
+    """It sorts with its album artist's releases by the artist's sort name
+    when the album artist is the artist."""
+    import beets.library
+
+    writable = beets.library.Library(str(library.path), str(library.music))
+    for title, artist_sort in (("Get Back", "Beatles, The"), ("Let It Be", "")):
+        writable.add(
+            beets.library.Item(
+                path=f"/{title}.flac".encode(),
+                title=title,
+                artist="The Beatles",
+                artist_sort=artist_sort,
+                albumartist="The Beatles",
+                albumartist_sort="",
+            )
+        )
+    writable._close()
+    reader = open_reader(read_config())
+    try:
+        tracks = load_index(reader).tracks
+        names = {i: n for n, i in library.items.items()}
+        order = [names.get(i, "?") for i in tracks.ids]
+    finally:
+        reader._close()
+    # After the Beatles' releases; without a sort name at all, as "The
+    # Beatles" (after Pink Floyd, before Various Artists).
+    assert order[2:6] == ["Come Together", "Something", "Octopus's Garden", "?"]
+    assert order[-3:] == ["?", "Wish You Were Here (hits)", "Windowlicker"]
+
+
 def test_releases(library: Library, index: LibraryIndex) -> None:
     releases = index.releases
     by_id = {v: k for k, v in library.albums.items()}

@@ -13,8 +13,16 @@ ALBUMARTIST_SORT = "COALESCE(NULLIF(albumartist_sort, ''), albumartist) COLLATE 
 _SINGLETON = "IFNULL(items.album_id, 0) = 0"
 ARTIST = f"""CASE WHEN {_SINGLETON} AND IFNULL(items.albumartist, '') = ''
     THEN items.artist ELSE items.albumartist END"""
+# A singleton's album artist often has no sort name (`beet import -s`
+# leaves the file's tags): when it's the artist, the artist's sort name
+# counts, so that it sorts with the artist's releases.
 _ARTIST_SORT = f"""CASE WHEN {_SINGLETON} AND IFNULL(items.albumartist, '') = ''
     THEN COALESCE(NULLIF(items.artist_sort, ''), items.artist)
+    WHEN {_SINGLETON} THEN COALESCE(
+        NULLIF(items.albumartist_sort, ''),
+        CASE WHEN items.albumartist = items.artist
+            THEN NULLIF(items.artist_sort, '') END,
+        items.albumartist)
     ELSE COALESCE(NULLIF(items.albumartist_sort, ''), items.albumartist)
     END COLLATE NOCASE"""
 
