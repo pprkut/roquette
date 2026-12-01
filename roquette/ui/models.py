@@ -3,7 +3,6 @@
 
 """Slint models over the view models; rows are built when a view asks."""
 
-from enum import Enum
 from typing import Any
 
 import slint
@@ -50,16 +49,20 @@ class LazyModel(slint.Model[RowData]):
 
 
 class PlaylistModel(LazyModel):
-    def __init__(self, pane: PlaylistPane, kinds: type[Enum]) -> None:
+    """The rows of the playlist's pane; empty until it has a pane."""
+
+    def __init__(self) -> None:
         super().__init__()
-        self.pane = pane
-        # The Slint enum PlaylistRowKind, by RowKind's values.
-        self._kinds = list(kinds)
-        self.reset(len(pane))
+        self.pane: PlaylistPane | None = None
 
     def row_data(self, row: int) -> RowData | None:
-        if not 0 <= row < len(self.pane):
+        pane = self.pane
+        if pane is None or not 0 <= row < len(pane):
             return None
-        data = self.pane.row(row)._asdict()
-        data["kind"] = self._kinds[data["kind"]]
-        return data
+        return pane.row(row)._asdict()
+
+    def rows_loaded(self, rows: list[int]) -> None:
+        """The text of `rows` arrived."""
+        for row in rows:
+            if row < self._count:
+                self.notify_row_changed(row)

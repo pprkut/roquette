@@ -1,238 +1,358 @@
 # SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 # SPDX-License-Identifier: MIT
 
-"""The playlist pane's rows: releases, their tracks, and the versions of
-a track's recording when they're expanded.
+"""The playlist pane's rows: a line for each entry of the live playlist
+(docs/PLAN.md, M7), the selection, and the edits the pane makes.
 
-The live playlist's entries, grouped into runs of the same release, with
-the text the window has read for them. Versions are shown from M11 on
-(docs/PLAN.md, "Recording versions"); M7 and M10 make the pane what the
-plan has, and only rebuild what changed.
+The rows are the live playlist's entries, in its order; nothing is made
+for an entry until the view asks for its row. The text of a row (title,
+artist, length) is read by id when it's shown, a block of rows at a
+time (`roquette.modules.rows`), and kept for a few screens' worth: for
+a playlist of the whole library the pane holds a list of its entries,
+not their text. After a change, `update` compares the entries with the
+ones it had and says what was inserted and removed, so that the view
+reads only the rows that changed.
+
+The selection is of entries, not rows, so it stays with them when they
+move. One entry has the focus (the keyboard's), and one is the anchor
+of a range selected with Shift. The entry playing, or that Play would
+play, is marked (`Marker`).
+
+M10 groups the rows by release; M11 shows the versions of a recording.
 """
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+import os
+from collections.abc import Callable, Iterable, Sequence
 from enum import IntEnum
-from typing import NamedTuple
+from pathlib import Path
+from typing import NamedTuple, Protocol
 
 from roquette.library.index import TrackText
-from roquette.modules.rows import format_length
-from roquette.queue import playlist
+from roquette.modules.rows import Ahead, RowText, format_length
+from roquette.queue.playlist import Entry
+
+# The rows around the one shown last whose text is read again after
+# the library changed: more than a screen's worth either way.
+SHOWN_AROUND = 128
 
 
-class RowKind(IntEnum):
-    RELEASE = 0
-    TRACK = 1
-    VERSION = 2
-
-
-@dataclass(slots=True)
-class Version:
-    release: str
-    format: str
-    length: float
-
-
-@dataclass(slots=True)
-class Entry:
-    number: int
-    title: str
-    artist: str
-    length: float
-    # 0–1 in steps of 0.1 (half stars), as `fmps_rating`.
-    rating: float | None = None
-    versions: list[Version] = field(default_factory=list)
-    chosen: int = 0
-    expanded: bool = False
-    # The entry's position in the live playlist.
-    index: int = -1
-
-
-@dataclass(slots=True)
-class Group:
-    title: str
-    albumartist: str
-    year: int
-    entries: list[Entry]
+class Marker(IntEnum):
+    NONE = 0
+    PLAYING = 1
+    PAUSED = 2
+    # The current entry while nothing plays: Play plays it.
+    STOPPED = 3
 
 
 class Row(NamedTuple):
-    kind: RowKind
     title: str
-    detail: str
-    number: str
-    rating: str
-    versions: int
-    expanded: bool
-    chosen: bool
-    playing: bool
+    artist: str
+    length: str
+    marker: int
+    selected: bool
+    # Not in the library (any more): the title is the file's name.
+    missing: bool
+    # Tells the entries apart, for the view's bindings (what a drag
+    # carries): changes when another entry is in the row.
+    key: int
 
 
-# Where a row comes from: group, entry (-1 for a release) and version (-1
-# for anything but a version).
-class _Ref(NamedTuple):
-    group: int
-    entry: int
-    version: int
+class Change(NamedTuple):
+    """Rows removed at `start`, and others inserted there."""
+
+    start: int
+    removed: int
+    inserted: int
 
 
-def stars(rating: float | None) -> str:
-    if rating is None:
-        return ""
-    halves = round(rating * 10)
-    return "★" * (halves // 2) + "½" * (halves % 2) + "☆" * ((10 - halves) // 2)
+class Texts(Protocol):
+    """The library's reads of the rows' text."""
 
+    async def track_text(self, ids: Iterable[int]) -> dict[int, TrackText]: ...
 
-def groups_for(
-    entries: Sequence[playlist.Entry],
-    text: Mapping[int, TrackText],
-    current: playlist.Entry | None = None,
-) -> tuple[list[Group], tuple[int, int] | None]:
-    """The live playlist's entries in groups of a release (singletons of
-    an artist together); and where the current entry is, as (group,
-    entry). Entries without text yet show without it."""
-    groups: list[Group] = []
-    keys: list[tuple[int, str]] = []
-    playing = None
-    empty = TrackText("", "", "", "", 0, 0, 0.0)
-    for n, entry in enumerate(entries):
-        item = entry.item
-        track = text.get(item.id, empty)
-        key = (item.album_id, "" if item.album_id else track.albumartist)
-        if not keys or keys[-1] != key:
-            keys.append(key)
-            groups.append(Group(track.album, track.albumartist, 0, []))
-        group = groups[-1]
-        if entry is current:
-            playing = (len(groups) - 1, len(group.entries))
-        group.entries.append(
-            Entry(track.track, track.title, track.artist, track.length, index=n)
-        )
-    return groups, playing
+    def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None: ...
 
 
 class PlaylistPane:
-    def __init__(
-        self, groups: list[Group], playing: tuple[int, int] | None = None
-    ) -> None:
-        self.groups = groups
-        # The entry playing, as (group, entry).
-        self.playing = playing
-        self.current = -1
-        self._refs: list[_Ref] = []
-        self._layout()
+    """On the event loop; `rows_loaded` is told of rows shown without
+    their text once it has arrived."""
 
-    def set_groups(
-        self, groups: list[Group], playing: tuple[int, int] | None = None
-    ) -> None:
-        """Show other groups; the selected row stays where it was, if
-        there are as many rows."""
-        self.groups = groups
-        self.playing = playing
-        self._layout()
-        if self.current >= len(self._refs):
-            self.current = -1
+    def __init__(self, texts: Texts, rows_loaded: Callable[[list[int]], None]) -> None:
+        self._entries: list[Entry] = []
+        # Each entry's row, made when it's needed after a change.
+        self._positions: dict[Entry, int] | None = None
+        self.text: RowText[TrackText] = RowText(
+            texts.track_text, self._loaded, read_now=texts.track_text_now
+        )
+        self._ahead = Ahead(self.text)
+        self._rows_loaded = rows_loaded
+        # Entries shown without their text (or with the text from before
+        # the library changed), by item id.
+        self._waiting: dict[int, set[Entry]] = {}
+        self._shown = 0
+        self.selected: set[Entry] = set()
+        self.focus: Entry | None = None
+        self.anchor: Entry | None = None
+        self.marked: Entry | None = None
+        self.marker = Marker.NONE
+        # Pressed while it was selected: it's selected alone once it's
+        # released, unless it was dragged.
+        self._pressed: Entry | None = None
+        # The selection was removed: the entry that gets the focus
+        # instead is selected.
+        self._reselect = False
+        # Rows asked for, and without their text, for the measurements.
+        self.reads = 0
+        self.empty = 0
 
     def __len__(self) -> int:
-        return len(self._refs)
+        return len(self._entries)
 
-    def row(self, index: int) -> Row:
-        ref = self._refs[index]
-        group = self.groups[ref.group]
-        if ref.entry < 0:
-            detail = group.albumartist
-            if group.year:
-                detail += f" · {group.year}"
+    @property
+    def entries(self) -> Sequence[Entry]:
+        return self._entries
+
+    def entry(self, row: int) -> Entry | None:
+        return self._entries[row] if 0 <= row < len(self._entries) else None
+
+    def index(self, entry: Entry | None) -> int:
+        """The entry's row; -1 if it isn't in the pane."""
+        if entry is None:
+            return -1
+        if self._positions is None:
+            self._positions = {e: n for n, e in enumerate(self._entries)}
+        return self._positions.get(entry, -1)
+
+    @property
+    def focus_row(self) -> int:
+        return self.index(self.focus)
+
+    def selected_rows(self) -> list[int]:
+        return sorted(r for r in map(self.index, self.selected) if r >= 0)
+
+    def close(self) -> None:
+        self.text.close()
+
+    # The rows
+
+    def row(self, row: int) -> Row:
+        entries = self._entries
+        entry = entries[row]
+        item_id = entry.item.id
+        self.reads += 1
+        self._shown = row
+        self._ahead.shown(row, len(entries), lambda r: entries[r].item.id)
+        texts = self.text
+        text = texts.get(item_id)
+        missing = text is None and texts.is_missing(item_id)
+        if (text is None and not missing) or texts.is_stale(item_id):
+            self._waiting.setdefault(item_id, set()).add(entry)
+        marker = self.marker if entry is self.marked else Marker.NONE
+        selected = entry in self.selected
+        key = id(entry) & 0x7FFFFFFF
+        if text is not None:
             return Row(
-                RowKind.RELEASE, group.title, detail, "", "", 0, False, False, False
-            )
-        entry = group.entries[ref.entry]
-        if ref.version >= 0:
-            version = entry.versions[ref.version]
-            return Row(
-                RowKind.VERSION,
-                version.release,
-                f"{version.format} · {format_length(version.length)}",
-                "",
-                "",
-                0,
+                text.title,
+                text.artist,
+                format_length(text.length),
+                marker,
+                selected,
                 False,
-                ref.version == entry.chosen,
-                False,
+                key,
             )
-        length = entry.versions[entry.chosen].length if entry.versions else entry.length
-        detail = format_length(length)
-        if entry.artist != group.albumartist:
-            detail = f"{entry.artist} · {detail}"
-        return Row(
-            RowKind.TRACK,
-            entry.title,
-            detail,
-            str(entry.number) if entry.number else "",
-            stars(entry.rating),
-            len(entry.versions),
-            entry.expanded,
-            False,
-            self.playing == (ref.group, ref.entry),
+        if missing:
+            name = Path(os.fsdecode(entry.item.path)).name
+            return Row(name, "", "", marker, selected, True, key)
+        self.empty += 1
+        return Row("", "", "", marker, selected, False, key)
+
+    def update(self, entries: Sequence[Entry]) -> Change | None:
+        """The live playlist's entries now; what changed in the rows,
+        None if nothing did."""
+        old, new = self._entries, list(entries)
+        reselect, self._reselect = self._reselect, False
+        common = min(len(old), len(new))
+        start = 0
+        while start < common and old[start] is new[start]:
+            start += 1
+        end = 0
+        while end < common - start and old[-1 - end] is new[-1 - end]:
+            end += 1
+        removed = len(old) - start - end
+        inserted = len(new) - start - end
+        if not removed and not inserted:
+            return None
+        self._entries = new
+        self._positions = None
+        self._ahead.reset()
+        if removed:
+            gone = set(old[start : len(old) - end]).difference(
+                new[start : len(new) - end]
+            )
+            self.selected -= gone
+            if self._pressed in gone:
+                self._pressed = None
+            if self.focus in gone:
+                # The entry after the ones removed, or the last.
+                at = min(start + inserted, len(new) - 1)
+                self.focus = new[at] if at >= 0 else None
+                if reselect and self.focus is not None:
+                    self.selected = {self.focus}
+                    self.anchor = self.focus
+            if self.anchor in gone:
+                self.anchor = self.focus
+        return Change(start, removed, inserted)
+
+    def set_marker(self, entry: Entry | None, marker: Marker) -> list[int]:
+        """Mark `entry` (none for None); returns the rows that changed."""
+        if entry is None:
+            marker = Marker.NONE
+        if entry is self.marked and marker is self.marker:
+            return []
+        rows = {self.index(self.marked), self.index(entry)}
+        self.marked, self.marker = entry, marker
+        return sorted(r for r in rows if r >= 0)
+
+    def library_changed(self) -> range:
+        """The library changed: the text is read again. Returns the rows
+        around the ones shown, which show the text from before until the
+        new text arrives."""
+        self.text.refresh()
+        self._waiting.clear()
+        self._ahead.reset()
+        return range(
+            max(0, self._shown - SHOWN_AROUND),
+            min(len(self._entries), self._shown + SHOWN_AROUND),
         )
 
-    def toggle(self, index: int) -> tuple[int, int]:
-        """Expand or collapse the versions of the track in row `index`.
+    def _loaded(self, ids: list[int]) -> None:
+        rows: list[int] = []
+        for item_id in ids:
+            for entry in self._waiting.pop(item_id, ()):
+                row = self.index(entry)
+                if row >= 0:
+                    rows.append(row)
+        if rows:
+            self._rows_loaded(sorted(rows))
 
-        Returns where rows were inserted (a positive count) or removed (a
-        negative one).
-        """
-        ref = self._refs[index]
-        entry = self.groups[ref.group].entries[ref.entry]
-        entry.expanded = not entry.expanded
-        self._layout()
-        count = len(entry.versions) if entry.expanded else -len(entry.versions)
-        if self.current > index:
-            self.current += count
-        return index + 1, count
+    # The selection; each returns the rows whose selection changed.
 
-    def choose(self, index: int) -> list[int]:
-        """Play the version in row `index`; returns the rows that changed."""
-        ref = self._refs[index]
-        entry = self.groups[ref.group].entries[ref.entry]
-        track_row = index - ref.version - 1
-        changed = [track_row, track_row + 1 + entry.chosen, index]
-        entry.chosen = ref.version
+    def _select(self, entries: set[Entry]) -> list[int]:
+        changed = self.selected.symmetric_difference(entries)
+        self.selected = entries
+        return sorted(r for r in map(self.index, changed) if r >= 0)
+
+    def _range(self, row: int) -> set[Entry]:
+        """The entries from the anchor's row to `row`."""
+        anchor = self.index(self.anchor)
+        if anchor < 0:
+            anchor = row
+            self.anchor = self._entries[row]
+        low, high = sorted((anchor, row))
+        return set(self._entries[low : high + 1])
+
+    def press(self, row: int, *, ctrl: bool = False, shift: bool = False) -> list[int]:
+        """The mouse button went down on `row`: Ctrl adds or takes the
+        row out of the selection, Shift selects up to it from the anchor.
+        A selected row stays selected with the others, to be dragged
+        together, until it's released."""
+        entry = self.entry(row)
+        self._pressed = None
+        if entry is None:
+            return []
+        if shift:
+            found = self._range(row)
+            self.focus = entry
+            return self._select(self.selected | found if ctrl else found)
+        self.focus = entry
+        if ctrl:
+            self.anchor = entry
+            return self._select(self.selected ^ {entry})
+        if entry in self.selected:
+            self._pressed = entry
+            return []
+        self.anchor = entry
+        return self._select({entry})
+
+    def release(
+        self, row: int, *, ctrl: bool = False, shift: bool = False
+    ) -> list[int]:
+        """The button came up on `row` without a drag."""
+        pressed, self._pressed = self._pressed, None
+        if pressed is None or ctrl or shift or self.entry(row) is not pressed:
+            return []
+        self.anchor = pressed
+        return self._select({pressed})
+
+    def select_for_menu(self, row: int) -> list[int]:
+        """The context menu opens on `row`: it acts on the selection if
+        the row is in it, else on the row alone."""
+        changed = self.press(row)
+        self._pressed = None
         return changed
 
-    def navigate(self, key: str) -> tuple[int, tuple[int, int] | None]:
-        """Moves the selection between tracks (up, down) or expands (right)
-        and collapses (left) the selected one's versions.
+    def navigate(self, key: str, page: int = 1, *, shift: bool = False) -> list[int]:
+        """Move the focus ("up", "down", "page-up", "page-down", "home",
+        "end"), selecting the row it moves to, or with Shift the rows
+        from the anchor; or select all ("select-all")."""
+        count = len(self._entries)
+        if not count:
+            return []
+        if key == "select-all":
+            return self._select(set(self._entries))
+        current = self.focus_row
+        if current < 0:
+            target = count - 1 if key == "end" else 0
+        else:
+            moves = {
+                "up": current - 1,
+                "down": current + 1,
+                "page-up": current - max(1, page),
+                "page-down": current + max(1, page),
+                "home": 0,
+                "end": count - 1,
+            }
+            target = moves.get(key, current)
+        target = max(0, min(count - 1, target))
+        entry = self._entries[target]
+        self._pressed = None
+        if shift:
+            found = self._range(target)
+            self.focus = entry
+            return self._select(found)
+        self.focus = self.anchor = entry
+        return self._select({entry})
 
-        Returns the selected row and, if versions were expanded or
-        collapsed, what `toggle` returns.
-        """
-        tracks = [
-            i for i, ref in enumerate(self._refs) if ref.entry >= 0 and ref.version < 0
-        ]
-        if not tracks:
-            return self.current, None
-        if self.current not in tracks:
-            self.current = tracks[0]
-            return self.current, None
-        position = tracks.index(self.current)
-        if key == "up":
-            self.current = tracks[max(0, position - 1)]
-        elif key == "down":
-            self.current = tracks[min(len(tracks) - 1, position + 1)]
-        elif key in ("left", "right"):
-            ref = self._refs[self.current]
-            entry = self.groups[ref.group].entries[ref.entry]
-            if entry.versions and entry.expanded == (key == "left"):
-                return self.current, self.toggle(self.current)
-        return self.current, None
+    # Edits, made by the live playlist: these say what to do.
 
-    def _layout(self) -> None:
-        refs = []
-        for g, group in enumerate(self.groups):
-            refs.append(_Ref(g, -1, -1))
-            for e, entry in enumerate(group.entries):
-                refs.append(_Ref(g, e, -1))
-                if entry.expanded:
-                    refs.extend(_Ref(g, e, v) for v in range(len(entry.versions)))
-        self._refs = refs
+    def removal(self) -> list[int]:
+        """The rows to remove: the selection's. Once they're gone, the
+        entry after them is selected."""
+        rows = self.selected_rows()
+        self._reselect = bool(rows)
+        return rows
+
+    def moved(self, step: int) -> tuple[list[int], int] | None:
+        """The selection moved up (`step` -1) or down (1) a row, as the
+        rows to move and where to (before the row, as
+        `Playlist.move` has it); None if it can't move."""
+        rows = self.selected_rows()
+        count = len(self._entries)
+        if not rows:
+            return None
+        together = rows[-1] - rows[0] + 1 == len(rows)
+        if step < 0:
+            if together and rows[0] == 0:
+                return None
+            return rows, max(0, rows[0] - 1)
+        if together and rows[-1] == count - 1:
+            return None
+        return rows, min(count, rows[-1] + 2)
+
+    def dragged(self, entry: Entry) -> list[int]:
+        """The rows a drag that started on `entry` moves: the selection,
+        if the entry is in it, else the entry's."""
+        if entry in self.selected:
+            return self.selected_rows()
+        row = self.index(entry)
+        return [row] if row >= 0 else []

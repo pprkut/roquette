@@ -11,7 +11,7 @@ for the Slint component.
 import asyncio
 import logging
 from array import array
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +26,7 @@ from roquette.playback.source import State
 from roquette.queue import m3u
 from roquette.queue.live import LivePlaylist
 from roquette.queue.m3u import Saved
+from roquette.queue.pane import Marker
 from roquette.settings import state
 from roquette.settings.state import UiState
 from roquette.threads import Inbox
@@ -71,7 +72,10 @@ class FakeLibrary:
             for i in ids
         ]
 
-    async def track_text(self, ids: Sequence[int]) -> dict[int, TrackText]:
+    async def track_text(self, ids: Iterable[int]) -> dict[int, TrackText]:
+        return {i: text(i) for i in ids}
+
+    def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
         return {i: text(i) for i in ids}
 
 
@@ -91,14 +95,13 @@ def stub_window() -> SimpleNamespace:
         TreeModule=SimpleNamespace(query="", reveal=0),
         CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
-        Playlist=SimpleNamespace(),
+        Playlist=SimpleNamespace(reveal=0),
         Autoscroll=SimpleNamespace(),
     )
 
 
 COMPILED = SimpleNamespace(
     MainWindow=stub_window,
-    PlaylistRowKind=Enum("PlaylistRowKind", "release track version"),
     PlayState=Enum("PlayState", "stopped playing paused"),
 )
 
@@ -120,6 +123,7 @@ def window_with_playlist(
     window.live.on_changed = window._playlist_changed
     window.live.attach(player)
     window.transport.set_live(window.live)
+    window.playlist.set_live(window.live, library)
     return window, library, player, inbox
 
 
@@ -195,20 +199,24 @@ def test_the_pane_shows_the_live_playlist() -> None:
         window.actions.append([2, 3])
         window.actions.play_next([4])
         await settle(window)
-        assert [window.pane.row(i).title for i in range(len(window.pane))] == [
-            "Album",
+        pane = window.playlist.pane
+        assert pane is not None
+        assert [pane.row(i).title for i in range(len(pane))] == [
             "Track 4",
             "Track 2",
             "Track 3",
         ]
-        assert window.playlist_model.row_count() == 4
-        # Playing: the marker moves, and so does the now-playing display.
+        assert window.playlist.model.row_count() == 3
+        assert window.window.Playlist.count == "3 tracks"
+        # Playing: the marker moves once the now-playing display does.
         window.actions.append([5], play=0)
         await settle(window)
-        assert window.pane.row(4).playing
+        assert pane.row(3).marker == Marker.STOPPED
         player.start(player.played[-1][0])
+        window._state_changed(State.PLAYING)
         await settle(window)
         assert window.window.Transport.title == "Track 5"
+        assert pane.row(3).marker == Marker.PLAYING
         window.transport._next()
         inbox.close()
 
@@ -469,14 +477,14 @@ def test_the_window_with_the_library_and_the_engine(
             data = slint.DataTransfer()
             xtal = library.items["Xtal"]
             data.user_data = DraggedTracks((xtal,))
-            window._playlist_dropped(data)
+            window.playlist._dropped(data, 0, True)
             # Looked up when it's dropped; nothing if it's gone.
             data.user_data = DraggedLater(lambda: DraggedTracks((xtal,)))
-            window._playlist_dropped(data)
+            window.playlist._dropped(data, 0, True)
             data.user_data = DraggedLater(lambda: None)
-            window._playlist_dropped(data)
+            window.playlist._dropped(data, 0, True)
             # Anything else dropped is no track.
-            window._playlist_dropped(slint.DataTransfer())
+            window.playlist._dropped(slint.DataTransfer(), 0, True)
             await settle(window)
             assert [e.item.id for e in live.playlist] == [xtal, xtal]
             finished: list[bool] = []

@@ -3,260 +3,273 @@
 
 import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
 
-export enum PlaylistRowKind { release, track, version }
-
+// A row of the pane (roquette.queue.pane.Row): an entry of the live
+// playlist.
 export struct PlaylistRow {
-    kind: PlaylistRowKind,
-    // Release: its title; track: its title; version: its release.
     title: string,
-    // Release: album artist and year; track: artist (where it differs from
-    // the album artist) and length; version: format and length.
-    detail: string,
-    number: string,
-    rating: string,
-    // Tracks: how many versions the recording has in the library.
-    versions: int,
-    expanded: bool,
-    // Versions: the one that plays.
-    chosen: bool,
-    playing: bool,
+    artist: string,
+    length: string,
+    // roquette.queue.pane.Marker: 0 none, 1 playing, 2 paused, 3 the
+    // current entry while nothing plays.
+    marker: int,
+    selected: bool,
+    // Not in the library (any more): the title is the file's name.
+    missing: bool,
+    // Changes when another entry is in the row.
+    key: int,
 }
 
-component ReleaseHeader inherits Rectangle {
-    in property <PlaylistRow> entry;
-
-    height: 60px;
-
-    HorizontalLayout {
-        padding: 6px;
-        padding-top: 10px;
-        spacing: 8px;
-
-        Rectangle {
-            width: 44px;
-            height: 44px;
-            background: Theme.cover-placeholder;
-
-            Text {
-                text: "♪";
-                font-size: 20px;
-                color: Palette.foreground;
-                opacity: 0.3;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-
-            Text {
-                text: root.entry.title;
-                overflow: elide;
-                font-weight: 700;
-                color: Palette.foreground;
-            }
-
-            Text {
-                text: root.entry.detail;
-                overflow: elide;
-                font-size: 0.85rem;
-                color: Palette.foreground;
-                opacity: Theme.dim;
-            }
-        }
-    }
+// The pane's interface to roquette/ui/playlist.py.
+export global Playlist {
+    in property <[PlaylistRow]> rows;
+    // The row with the focus.
+    in property <int> current: -1;
+    // Changed to scroll the row with the focus into view.
+    in property <int> reveal;
+    // How many entries there are, as text.
+    in property <string> count;
+    // The mouse button went down on a row, and came up without a drag.
+    callback press(row: int, ctrl: bool, shift: bool);
+    callback release(row: int, ctrl: bool, shift: bool);
+    // A row's context menu opens.
+    callback menu-opened(row: int);
+    // Play the row's entry: a double-click, Return, the menu's Play.
+    callback activate(row: int);
+    // "up", "down", "page-up", "page-down", "home", "end" (Shift: select
+    // the rows on the way), "select-all".
+    callback navigate(key: string, page: int, shift: bool);
+    // "remove" the selection, "move-up" or "move-down" it a row, or
+    // "clear" the playlist.
+    callback edit(action: string);
+    // What dragging a row carries; with the row's text, so that it's
+    // made again once it's read.
+    pure callback drag-data(row: int, key: int, title: string, artist: string) -> data-transfer;
+    // Dropped before `row` (the number of rows: at the end); `copy`
+    // unless the drag moves rows of the pane.
+    callback dropped(data: data-transfer, row: int, copy: bool);
 }
 
-component TrackEntry inherits Rectangle {
+component PlaylistEntry inherits Rectangle {
     in property <PlaylistRow> entry;
-    in property <bool> selected;
+    in property <bool> stripe;
+    // The pane has the keyboard's focus, and the row has the pane's.
+    in property <bool> active;
     in property <bool> focused;
-    callback clicked();
-    callback toggle();
+    in property <data-transfer> drag-data;
+    callback pressed(ctrl: bool, shift: bool);
+    callback released(ctrl: bool, shift: bool);
+    callback double-clicked();
+    callback menu-opened();
+    callback menu(action: string);
 
-    height: 42px;
+    // The modifiers of the press, for its release.
+    property <bool> ctrl;
+    property <bool> shift;
+
+    height: Theme.row-height;
+    background: root.stripe ? Theme.alternate-row : transparent;
 
     Rectangle {
         x: 2px;
         width: parent.width - 4px;
         border-radius: Theme.selection-radius;
-        background: root.selected ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
-        border-width: root.selected && root.focused ? 1px : 0px;
+        background: root.entry.selected ? Theme.selection(root.active) : touch.has-hover ? Theme.hover : transparent;
+        border-width: root.focused ? 1px : 0px;
         border-color: Theme.selection-border;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
     }
 
     HorizontalLayout {
         padding-left: Theme.row-padding;
-        padding-right: Theme.row-padding;
+        // Clear of the list's scroll bar.
+        padding-right: Theme.row-padding + 10px;
         spacing: 6px;
 
-        Text {
-            width: 26px;
-            text: root.entry.playing ? "▶" : root.entry.number;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            color: root.entry.playing ? Palette.accent-background : Palette.foreground;
-            opacity: root.entry.playing ? 1 : Theme.dim;
-        }
+        Rectangle {
+            width: 14px;
 
-        VerticalLayout {
-            alignment: center;
-            spacing: 1px;
-
-            HorizontalLayout {
-                spacing: 6px;
-
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.entry.title;
-                    overflow: elide;
-                    font-weight: root.entry.playing ? 600 : 400;
-                    color: Palette.foreground;
-                }
-
-                Text {
-                    text: root.entry.rating;
-                    color: Theme.rating;
-                }
+            if root.entry.marker != 0: Icon {
+                size: 14px;
+                shape: root.entry.marker == 2 ? Icons.pause : Icons.play;
+                outline: root.entry.marker == 3;
+                color: Palette.accent-background;
             }
-
-            HorizontalLayout {
-                spacing: 6px;
-
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.entry.detail;
-                    overflow: elide;
-                    font-size: 0.85rem;
-                    color: Palette.foreground;
-                    opacity: Theme.dim;
-                }
-
-                if root.entry.versions > 1: Rectangle {
-                    width: versions-text.preferred-width + 8px;
-                    border-radius: 3px;
-                    background: versions-touch.has-hover ? Theme.hover : transparent;
-
-                    versions-text := Text {
-                        text: (root.entry.expanded ? "▾ " : "▸ ") + root.entry.versions + " versions";
-                        font-size: 0.85rem;
-                        color: Palette.accent-background;
-                        horizontal-alignment: center;
-                    }
-
-                    versions-touch := TouchArea {
-                        clicked => {
-                            root.toggle();
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-component VersionEntry inherits Rectangle {
-    in property <PlaylistRow> entry;
-    callback clicked();
-
-    height: 26px;
-    background: touch.has-hover ? Theme.hover : transparent;
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-
-    HorizontalLayout {
-        padding-left: 38px;
-        padding-right: Theme.row-padding;
-        spacing: 6px;
-
-        Text {
-            text: root.entry.chosen ? "●" : "○";
-            vertical-alignment: center;
-            color: Palette.accent-background;
         }
 
         Text {
             horizontal-stretch: 1;
+            min-width: 0px;
             text: root.entry.title;
             overflow: elide;
             vertical-alignment: center;
-            font-size: 0.85rem;
+            font-weight: root.entry.marker != 0 ? 600 : 400;
+            font-italic: root.entry.missing;
             color: Palette.foreground;
+            opacity: root.entry.missing ? Theme.dim : 1;
+        }
+
+        if root.entry.artist != "" || root.entry.missing: Text {
+            max-width: root.width * 0.4;
+            text: root.entry.missing ? "not in the library" : root.entry.artist;
+            overflow: elide;
+            vertical-alignment: center;
+            font-italic: root.entry.missing;
+            color: Palette.foreground;
+            opacity: Theme.dim;
         }
 
         Text {
-            text: root.entry.detail;
+            width: 36px;
+            text: root.entry.length;
+            horizontal-alignment: right;
             vertical-alignment: center;
-            font-size: 0.85rem;
             color: Palette.foreground;
             opacity: Theme.dim;
         }
     }
+
+    menu-area := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "Play";
+                activated => {
+                    root.menu("play");
+                }
+            }
+            MenuItem {
+                title: "Remove from Playlist";
+                activated => {
+                    root.menu("remove");
+                }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Clear Playlist";
+                activated => {
+                    root.menu("clear");
+                }
+            }
+        }
+
+        // Moves the rows within the pane; copies them with Ctrl.
+        DragArea {
+            data: root.drag-data;
+            allow-move: true;
+            allow-copy: true;
+
+            touch := TouchArea {
+                double-clicked => {
+                    root.double-clicked();
+                }
+                clicked => {
+                    root.released(root.ctrl, root.shift);
+                }
+                pointer-event(event) => {
+                    if event.kind != PointerEventKind.down {
+                        return;
+                    }
+                    if event.button == PointerEventButton.left {
+                        root.ctrl = event.modifiers.control;
+                        root.shift = event.modifiers.shift;
+                        root.pressed(root.ctrl, root.shift);
+                    } else if event.button == PointerEventButton.right {
+                        root.menu-opened();
+                        menu-area.show({ x: self.mouse-x, y: self.mouse-y });
+                    }
+                }
+            }
+        }
+    }
 }
 
-// The live playlist's pane (roquette/ui/window.py), through the global
-// `Playlist`: releases with their tracks, tracks with the versions
-// of their recording. Rows have different heights per kind.
-export global Playlist {
-    in property <[PlaylistRow]> rows;
-    in property <int> current: -1;
-
-    callback select(row: int);
-    // Expand or collapse the versions of a track.
-    callback toggle(row: int);
-    // Play this version of the track above it.
-    callback choose(row: int);
-    // A navigation key: "up", "down", "left" or "right".
-    callback navigate(key: string);
-    callback dropped(data: data-transfer);
-}
-
+// The live playlist's pane (roquette/ui/playlist.py), through the
+// global `Playlist`: a line for each entry, rows of one height from a
+// lazy model; the selection and the keys are handled in Python.
 export component PlaylistPane inherits FocusScope {
-    property <[PlaylistRow]> rows: Playlist.rows;
     property <int> current: Playlist.current;
+    property <int> reveal: Playlist.reveal;
+    // Where rows dragged over the list would be dropped: before this row.
+    property <int> drop-row: -1;
+
+    function show-current() {
+        if root.current < 0 {
+            return;
+        }
+        let top = root.current * Theme.row-height;
+        if top < -list.content-y {
+            list.content-y = -top;
+        } else if top + Theme.row-height > -list.content-y + list.visible-height {
+            list.content-y = -(top + Theme.row-height - list.visible-height);
+        }
+    }
+
+    function row-at(y: length) -> int {
+        return max(0, min(Playlist.rows.length, round((y - list.content-y) / Theme.row-height)));
+    }
+
+    changed current => {
+        self.show-current();
+    }
+    changed reveal => {
+        self.show-current();
+    }
 
     key-pressed(event) => {
-        if event.text == Key.UpArrow {
-            Playlist.navigate("up");
+        let page = floor(list.visible-height / Theme.row-height);
+        let shift = event.modifiers.shift;
+        if event.modifiers.alt && event.text == Key.UpArrow {
+            Playlist.edit("move-up");
+        } else if event.modifiers.alt && event.text == Key.DownArrow {
+            Playlist.edit("move-down");
+        } else if event.text == Key.UpArrow {
+            Playlist.navigate("up", page, shift);
         } else if event.text == Key.DownArrow {
-            Playlist.navigate("down");
-        } else if event.text == Key.LeftArrow {
-            Playlist.navigate("left");
-        } else if event.text == Key.RightArrow {
-            Playlist.navigate("right");
+            Playlist.navigate("down", page, shift);
+        } else if event.text == Key.PageUp {
+            Playlist.navigate("page-up", page, shift);
+        } else if event.text == Key.PageDown {
+            Playlist.navigate("page-down", page, shift);
+        } else if event.text == Key.Home {
+            Playlist.navigate("home", page, shift);
+        } else if event.text == Key.End {
+            Playlist.navigate("end", page, shift);
+        } else if event.modifiers.control && (event.text == "a" || event.text == "A") {
+            Playlist.navigate("select-all", page, false);
+        } else if event.text == Key.Delete || event.text == Key.Backspace {
+            Playlist.edit("remove");
+        } else if event.text == Key.Return {
+            Playlist.activate(root.current);
         } else {
             return reject;
         }
         accept
     }
 
-    Rectangle {
-        background: drop.has-drag ? Theme.hover : transparent;
-    }
-
     VerticalLayout {
         Rectangle {
             height: Theme.row-height;
 
-            Text {
-                x: Theme.row-padding;
-                text: "Playlist";
-                font-weight: 600;
-                vertical-alignment: center;
-                color: Palette.foreground;
+            HorizontalLayout {
+                padding-left: Theme.row-padding;
+                padding-right: Theme.row-padding;
+                spacing: 6px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Playlist";
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    text: Playlist.count;
+                    vertical-alignment: center;
+                    font-size: 0.85rem;
+                    color: Palette.foreground;
+                    opacity: Theme.dim;
+                }
             }
 
             Rectangle {
@@ -266,42 +279,72 @@ export component PlaylistPane inherits FocusScope {
             }
         }
 
-        ListView {
-            for row[i] in root.rows: VerticalLayout {
-                // Each kind is its own element; the others aren't created,
-                // and the row takes the height of the one that is.
-                if row.kind == PlaylistRowKind.release: ReleaseHeader {
+        Rectangle {
+            vertical-stretch: 1;
+            background: drop.has-drag && Playlist.rows.length == 0 ? Theme.hover : transparent;
+
+            list := ListView {
+                for row[i] in Playlist.rows: PlaylistEntry {
                     entry: row;
-                }
-                if row.kind == PlaylistRowKind.track: TrackEntry {
-                    entry: row;
-                    selected: i == root.current;
-                    focused: root.has-focus;
-                    clicked => {
+                    stripe: Math.mod(i, 2) == 1;
+                    active: root.has-focus;
+                    focused: root.has-focus && i == Playlist.current;
+                    drag-data: Playlist.drag-data(i, row.key, row.title, row.artist);
+                    pressed(ctrl, shift) => {
                         root.focus();
-                        Playlist.select(i);
+                        Playlist.press(i, ctrl, shift);
                     }
-                    toggle => {
-                        Playlist.toggle(i);
+                    released(ctrl, shift) => {
+                        Playlist.release(i, ctrl, shift);
                     }
-                }
-                if row.kind == PlaylistRowKind.version: VersionEntry {
-                    entry: row;
-                    clicked => {
-                        Playlist.choose(i);
+                    double-clicked => {
+                        Playlist.activate(i);
+                    }
+                    menu-opened => {
+                        root.focus();
+                        Playlist.menu-opened(i);
+                    }
+                    menu(action) => {
+                        if action == "play" {
+                            Playlist.activate(i);
+                        } else {
+                            Playlist.edit(action);
+                        }
                     }
                 }
             }
-        }
-    }
 
-    drop := DropArea {
-        can-drop(event) => {
-            return DragAction.copy;
-        }
-        dropped(event) => {
-            Playlist.dropped(event.data);
-            return DragAction.copy;
+            if Playlist.rows.length == 0: Text {
+                x: 16px;
+                width: parent.width - 32px;
+                text: "Drag tracks here, or double-click them in the tree";
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: Palette.foreground;
+                opacity: Theme.dim;
+            }
+
+            // Where the rows dragged would go.
+            if drop.has-drag && root.drop-row >= 0 && Playlist.rows.length > 0: Rectangle {
+                x: 4px;
+                y: root.drop-row * Theme.row-height + list.content-y - 1px;
+                width: parent.width - 8px;
+                height: 2px;
+                background: Palette.accent-background;
+            }
+
+            drop := DropArea {
+                can-drop(event) => {
+                    root.drop-row = root.row-at(event.position.y);
+                    return event.proposed-action;
+                }
+                dropped(event) => {
+                    root.drop-row = -1;
+                    Playlist.dropped(event.data, root.row-at(event.position.y), event.proposed-action != DragAction.move);
+                    return event.proposed-action;
+                }
+            }
         }
     }
 }

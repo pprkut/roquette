@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any
 import slint
 
 from roquette.library import LibraryError
-from roquette.library.index import TrackText
 from roquette.library.service import Collection, LibraryService
 from roquette.measure import Stopwatch
 from roquette.modules.host import Context, ModuleHost
@@ -27,15 +26,14 @@ from roquette.playback.source import State
 from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist, QueuedSource
 from roquette.queue.m3u import PlaylistFile
-from roquette.queue.pane import PlaylistPane, groups_for
 from roquette.queue.playlist import Repeat, Shuffle
 from roquette.saving import StateThread
 from roquette.settings.state import StateFile, UiState
 from roquette.threads import Inbox
 from roquette.ui import modules
 from roquette.ui.checked import checked
-from roquette.ui.models import PlaylistModel
-from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
+from roquette.ui.modules import ModuleUi
+from roquette.ui.playlist import PlaylistView
 from roquette.ui.transport import TransportControls
 
 if TYPE_CHECKING:
@@ -147,10 +145,7 @@ class MainWindow:
         )
         self.transport.on_shown = self._shown
 
-        self.pane = PlaylistPane([])
-        self.playlist_model = PlaylistModel(self.pane, ui.PlaylistRowKind)
-        self.playlist: Any = w.Playlist
-        self.playlist.rows = self.playlist_model
+        self.playlist = PlaylistView(w, self.actions)
 
         # The live playlist's file and the UI state's are written on it.
         self._state_thread = StateThread()
@@ -168,22 +163,12 @@ class MainWindow:
         )
         # The live playlist is saved once the saved one is restored.
         self._restored = False
-        # The text of the live playlist's tracks, for the pane.
-        self._texts: dict[int, TrackText] = {}
-        self._pane_task: asyncio.Task[None] | None = None
-        self._pane_again = False
         self._sink_noted = False
 
         self.on_autoscroll_finished: Callable[[], None] | None = None
 
         w.status = "Loading the library…"
         w.module_selected = self._module_selected
-        p = self.playlist
-        p.select = self._playlist_select
-        p.toggle = self._playlist_toggle
-        p.choose = self._playlist_choose
-        p.navigate = self._playlist_navigate
-        p.dropped = self._playlist_dropped
         w.layout_changed = self._save_state
         w.Autoscroll.finished = self._autoscroll_finished
 
@@ -196,6 +181,7 @@ class MainWindow:
         self.actions.close()
         self.host.close()
         self.transport.close()
+        self.playlist.close()
         if self.live is not None:
             self.live.close()
         if self.playlist_file is not None:
@@ -233,6 +219,7 @@ class MainWindow:
         if self.engine is not None:
             live.attach(self.engine)
         self.live = live
+        self.playlist.set_live(live, library)
         self.transport.release_text = library.release_text
         self.transport.set_live(live)
         self.collection = collection
@@ -246,7 +233,7 @@ class MainWindow:
         self._show_counts(collection)
         self.host.set_collection(collection)
         if self.live is not None:
-            self._texts.clear()
+            self.playlist.library_changed()
             self._spawn(self.live.reload())
 
     def _show_counts(self, collection: Collection) -> None:
@@ -343,6 +330,7 @@ class MainWindow:
             file.changed(live.playlist)
         else:
             live.restore(entries, current)
+            self.playlist.reveal(live.current)
 
     def _playlist_changed(self) -> None:
         if self.live is not None and self.playlist_file is not None and self._restored:
@@ -350,72 +338,7 @@ class MainWindow:
         # Repeat or shuffle may have changed.
         self._save_state()
         self.transport.playlist_changed()
-        self._refresh_pane()
-
-    def _refresh_pane(self) -> None:
-        """Show the live playlist in the pane, once its text is read."""
-        if self._pane_task is not None:
-            self._pane_again = True
-            return
-
-        async def refresh() -> None:
-            try:
-                while True:
-                    self._pane_again = False
-                    await self._show_playlist()
-                    if not self._pane_again:
-                        return
-            finally:
-                self._pane_task = None
-
-        self._pane_task = asyncio.get_running_loop().create_task(refresh())
-        self._tasks.add(self._pane_task)
-        self._pane_task.add_done_callback(self._tasks.discard)
-
-    async def _show_playlist(self) -> None:
-        live, library = self.live, self.library
-        if live is None or library is None:
-            return
-        ids = {e.item.id for e in live.playlist}
-        missing = ids - self._texts.keys()
-        if missing:
-            try:
-                self._texts.update(await library.track_text(missing))
-            except sqlite3.Error as error:
-                print(f"roquette: the playlist's tracks: {error}", file=sys.stderr)
-        self._texts = {i: t for i, t in self._texts.items() if i in ids}
-        groups, playing = groups_for(list(live.playlist), self._texts, live.current)
-        self.pane.set_groups(groups, playing)
-        self.playlist_model.reset(len(self.pane))
-        self.playlist.current = self.pane.current
-
-    def _playlist_select(self, row: int) -> None:
-        self.pane.current = row
-        self.playlist.current = row
-
-    def _playlist_toggle(self, row: int) -> None:
-        start, count = self.pane.toggle(row)
-        self.playlist_model.notify_row_changed(row)
-        self.playlist_model.rows_changed(start, count)
-        self.playlist.current = self.pane.current
-
-    def _playlist_choose(self, row: int) -> None:
-        for changed in self.pane.choose(row):
-            self.playlist_model.notify_row_changed(changed)
-
-    def _playlist_navigate(self, key: str) -> None:
-        current, toggled = self.pane.navigate(key)
-        if toggled is not None:
-            self.playlist_model.notify_row_changed(current)
-            self.playlist_model.rows_changed(*toggled)
-        self.playlist.current = current
-
-    def _playlist_dropped(self, data: slint.DataTransfer) -> None:
-        dragged = data.user_data
-        if isinstance(dragged, DraggedLater):
-            dragged = dragged.tracks()
-        if isinstance(dragged, DraggedTracks):
-            self.actions.append(dragged.ids, pinned=dragged.pinned)
+        self.playlist.changed()
 
     # Playing
 
@@ -430,6 +353,7 @@ class MainWindow:
     def _shown(self, source: QueuedSource) -> None:
         """The track that started is shown (once it's heard): in the
         transport bar, and by the modules that follow playback."""
+        self.playlist.shown(source.entry)
         playable = source.playable
         if playable is not None:
             self.host.playing(
@@ -452,3 +376,4 @@ class MainWindow:
         if state is State.STOPPED:
             self.host.playing(None)
         self.transport.state_changed(state)
+        self.playlist.state_changed(state)
