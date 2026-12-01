@@ -24,10 +24,13 @@ release, disc and track, and searches it with a beets query as you type
 (``artist:floyd year:1970..1979``; Escape clears it). A double click (or Return)
 on a row adds its tracks to the playlist and plays them if nothing plays; the
 context menu appends, plays next or replaces the playlist, and rows can be
-dragged onto it. Playback is gapless and with ReplayGain; the playlist is kept
-from one start to the next. The transport bar has Stop (its
-menu stops after the current track), repeat and shuffle (a click goes to the
-next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
+dragged onto it, where they're dropped. The playlist is a line for each track:
+a double click (or Return) plays it, Delete removes the tracks selected (click,
+Ctrl+click, Shift+click, Shift and the arrow keys, Ctrl+A), dragging moves them
+(with Ctrl, copies them), as Alt+Up and Alt+Down do. Playback is gapless and
+with ReplayGain; the playlist is kept from one start to the next. The
+transport bar has Stop (its menu stops after the current track), repeat and
+shuffle (a click goes to the next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
 details behind a click on the speaker. Not much more yet. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
