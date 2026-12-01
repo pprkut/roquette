@@ -24,9 +24,17 @@ tree showed releases as one line of text, the year before the title.
   The worker is made once the first cover is asked for, so the tree
   collapsed has no thread more. A row asks for its cover once its
   release's text is read.
-- **Cached by release, 4 MiB**: at 40 px a cover is 4.8 KB, so the
-  covers of the fake library's 762 releases take 3.5 MiB, and all stay
-  (at 80 px, on a 2× display, about 200 do). `drop_caches` empties it.
+- **Cached by release, 4 MiB times the scale squared**: at 40 px a cover
+  is 4.8 KB, so the covers of the fake library's 762 releases take
+  3.5 MiB, and all stay; at 80 px, on a 2× display, the cache is 16 MiB
+  so that as many do (with 4 MiB, about 225 did, and scrolling back
+  loaded them again). `drop_caches` empties it.
+- **One malloc arena for all threads** (`roquette.memory`): glibc gives
+  each thread an arena and keeps what it freed there, and `malloc_trim`
+  gives back little of a thread's arena. Decoding the dev library's
+  covers on the cover worker left 56 MiB behind after `malloc_trim`;
+  on the main thread, or with one arena (`mallopt(M_ARENA_MAX, 1)`
+  before the first thread starts), 6 MiB.
 - **A row waiting for its cover** is kept with the rows waiting for their
   text (`Tree._waiting`), and is shown again where it is once the cover
   is loaded, even if rows were inserted or removed before it meanwhile.
@@ -77,10 +85,55 @@ One run each: differences of a few percent are within the noise. These
 were measured with releases' rows of 48 px in one row of the view,
 before they became two.
 
+### On the desktop
+
+`just measure` on the dev library (2× display, Iris Xe), with the tree
+without covers (4810522 with the fixed `measure.sh`) and with them
+(d2eb47d, the cache still 4 MiB, more than one arena):
+
+| variant | what | without | with |
+|---|---|---|---|
+| femtovg | tree: CPU %, fps, peak / after MiB | 63.0, 60 / 57, 213 / 213 | 141.2, 57 / 47, 311 / 239 |
+| femtovg | tree 10×: CPU %, fps | 94.5, 49 / 36 | 113.6, 37 / 29 |
+| skia | tree: CPU %, fps, peak / after MiB | 69.3, 60 / 57, 216 / 216 | 180.9, 52 / 40, 330 / 279 |
+| skia | tree 10×: CPU %, fps | 95.8, 36 / 28 | 128.4, 29 / 24 |
+| software | tree: CPU %, fps, peak / after MiB | 74.9, 49 / 34, 159 / 159 | 118.6, 42 / 31, 246 / 221 |
+| software | tree 10×: CPU %, fps | 85.2, 33 / 30 | 108.5, 30 / 22 |
+
+Decoding the covers the first time (the tree, with an empty thumbnail
+cache) costs most: twice the CPU, 3 to 8 fps, about 100 MiB at the peak,
+and 26 to 64 MiB kept after; the cache held 225 covers at 80 px, so ten
+times the tree loaded 4,224 of them.
+
+### One malloc arena
+
+Under Xvfb on the dev library, before (b6bddb8) and after the one arena
+(0a97e36; the cache at 1×, so the same): the memory kept after scrolling
+from an empty thumbnail cache. The CPU and frame figures of this run
+aren't comparable: the machine was busy with other work during the
+second half.
+
+| variant | what | before | after |
+|---|---|---|---|
+| femtovg | idle RSS, MiB | 232.7 | 232.7 |
+| femtovg | tree: RSS after, MiB | 367.0 | 299.4 |
+| femtovg | cover grid cold / warm: RSS after, MiB | 354.7 / 340.3 | 321.2 / 285.0 |
+| software | idle RSS, MiB | 137.7 | 135.9 |
+| software | tree: RSS after, MiB | 209.0 | 158.6 |
+| software | cover grid cold / warm: RSS after, MiB | 221.0 / 227.1 | 171.8 / 174.7 |
+
+Idle and playing memory are the same within the noise. With the
+software renderer the tree now keeps 23 MiB over idle after decoding
+every cover (3.2 MiB of them cached), against 71 before; the budget
+("after browsing": idle, the cache, and 10 MiB) is 150 MiB there, so
+it's about 9 MiB over still. FemtoVG's figures under Xvfb include
+llvmpipe's textures.
+
 ## Consequences and open issues
 
-- **FemtoVG's memory after showing many covers** (40 MiB after all 762)
-  wants a look on the desktop's GPU, where the textures aren't in the
-  process's memory, before the budget counts it.
+- **FemtoVG's memory after showing many covers** wants a look on the
+  desktop's GPU, where the textures aren't in the process's memory.
+- **The CPU and frame rate with one arena**, and the 16 MiB cache at 2×,
+  are to be measured on the desktop, before and after in turns.
 - The cover grid and the tree each decode and cache their own covers, at
   their own sizes.
