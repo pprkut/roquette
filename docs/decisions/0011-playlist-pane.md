@@ -132,7 +132,65 @@ rules (M3), and the pane follows its change like any other.
 
 ## Measurements
 
-To come.
+The pane's view model with the whole fake library queued (11,800
+entries), in the container, against M3's figures for the pane it
+replaces (`docs/decisions/0005-live-playlist.md`):
+
+| what | M3–M6 | M7 |
+|---|---|---|
+| a change (an entry appended, removed, ten moved) | 24 ms, the pane rebuilt | 0.4–0.9 ms, the entries compared |
+| the pane's memory | 4.7 MiB of text, and every row | 0.9 MiB once every row was shown (text for 2,048 tracks) |
+| selecting all | – | 2 ms, and 1.1–1.5 ms for Slint to hear of 11,800 rows changed (a shown `ListView`) |
+
+A move from the top to the bottom removes and inserts the 11,600 rows
+between: Slint hears of it in 0.01 ms and makes only the rows on
+screen again.
+
+`SCENARIOS="startup idle scroll playlist" just measure femtovg
+software` under Xvfb (llvmpipe) on the fake library, M6 (`master`,
+b6bddb8, with M7's `measure.sh`) and M7 in turns, twice (M6, M7, M6,
+M7); startup the median of 5 runs in ms from starting `python3`, idle
+after 5 s for 30 s. The new scenario restores a live playlist of the
+whole library at each start. Each cell is the two rounds:
+
+| variant | what | M6 | M7 |
+|---|---|---|---|
+| femtovg | window created | 258.3, 254.8 | 258.3, 258.1 |
+| femtovg | library loaded | 429.1, 400.5 | 412.6, 389.2 |
+| femtovg | idle RSS / PSS MiB | 231.0 / 206.8, 230.6 / 206.4 | 230.8 / 206.6, 230.8 / 206.6 |
+| femtovg | idle, 11,800 entries queued | 258.4 / 234.2, 258.7 / 234.5 | 252.5 / 228.3, 252.3 / 228.1 |
+| femtovg | the floor's RSS MiB | 181.6, 181.6 | 182.0, 181.5 |
+| femtovg | the playlist scrolled, fps median / min (CPU %) | – | 62 / 62 (99), 62 / 62 (85) |
+| femtovg | tree, fps (CPU %) | 62 / 61 (120), 62 / 61 (111) | 62 / 61 (121), 62 / 60 (125) |
+| femtovg | tree 10×, fps | 62 / 58, 62 / 60 | 62 / 55, 61 / 56 |
+| femtovg | covers cold, fps (CPU %) | 62 / 61 (149), 62 / 62 (140) | 62 / 62 (161), 62 / 61 (156) |
+| software | window created | 229.6, 283.5 | 245.3, 260.0 |
+| software | library loaded | 345.5, 406.3 | 374.5, 402.7 |
+| software | idle RSS / PSS MiB | 118.6 / 113.3, 118.5 / 113.2 | 118.5 / 113.2, 118.5 / 113.2 |
+| software | idle, 11,800 entries queued | 144.0 / 138.6, 143.8 / 138.5 | 134.6 / 129.3, 134.6 / 129.3 |
+| software | the playlist scrolled, fps (CPU %) | – | 62 / 62 (27), 62 / 62 (25) |
+| software | tree, fps | 62 / 62, 62 / 62 | 62 / 61, 62 / 62 |
+
+Threads (17 with FemtoVG, 8 with the software renderer) and idle CPU
+(0.0 %) are M6's; the other scrolls run at 62 fps in both.
+
+- **The whole library queued** costs 6 MiB less RSS with FemtoVG and
+  9.3 MiB less with the software renderer: 21.6 and 16.1 MiB over an
+  empty playlist, against 27.8 and 25.4. What's left is mostly the
+  entries (327 B each, M3) and what loading them leaves behind.
+- **The pane scrolls** through all 11,800 entries at 62 fps, every row
+  with its text when it's shown (0 empty; 368 reads of a block on the
+  event loop's thread), with about a quarter of a core with the
+  software renderer.
+- **Startup and idle** are M6's, within the runs' spread.
+- **Scrolling a module with FemtoVG** took 5–15 % more CPU in M7 in
+  both rounds (the frame rates are the same; the software renderer
+  shows no difference). FemtoVG draws the whole window every frame, the
+  pane included, and M7's empty pane draws a line of wrapped text
+  where M6's drew nothing: likely that, not measured apart.
+
+The fps are of llvmpipe under Xvfb, not a desktop's GPU. Playback isn't
+changed: M5's figures for playing stand.
 
 ## Consequences and open issues
 
