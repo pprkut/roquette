@@ -252,7 +252,9 @@ scroll() {
     SLINT_DEBUG_PERFORMANCE=refresh_lazy,console start "$variant" "$@" --measure
     wait_for_line "$LOG" "autoscroll started" 60 || log "autoscroll did not start, see $LOG"
     read -r cpu rss _ < <(sample "$pid" "$OUT_DIR/$variant-$name-scroll.csv" 0.5 "$SCROLL_SECS")
-    if kill -0 "$pid" 2>/dev/null; then
+    # By how long it was sampled: a process that is exiting (or exited,
+    # not yet waited for) is still there for `kill -0`.
+    if awk -F, -v l="$SCROLL_SECS" 'END { exit !($1 >= l) }' "$OUT_DIR/$variant-$name-scroll.csv"; then
         log "the scroll took more than $SCROLL_SECS s, see $LOG"
     fi
     stop "$pid"
