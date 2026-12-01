@@ -207,9 +207,10 @@ component VersionEntry inherits Rectangle {
     }
 }
 
-// The live playlist: releases with their tracks, tracks with the versions
+// The live playlist's pane (roquette/ui/window.py), through the global
+// `Playlist`: releases with their tracks, tracks with the versions
 // of their recording. Rows have different heights per kind.
-export component PlaylistPane inherits FocusScope {
+export global Playlist {
     in property <[PlaylistRow]> rows;
     in property <int> current: -1;
 
@@ -221,16 +222,21 @@ export component PlaylistPane inherits FocusScope {
     // A navigation key: "up", "down", "left" or "right".
     callback navigate(key: string);
     callback dropped(data: data-transfer);
+}
+
+export component PlaylistPane inherits FocusScope {
+    property <[PlaylistRow]> rows: Playlist.rows;
+    property <int> current: Playlist.current;
 
     key-pressed(event) => {
         if event.text == Key.UpArrow {
-            root.navigate("up");
+            Playlist.navigate("up");
         } else if event.text == Key.DownArrow {
-            root.navigate("down");
+            Playlist.navigate("down");
         } else if event.text == Key.LeftArrow {
-            root.navigate("left");
+            Playlist.navigate("left");
         } else if event.text == Key.RightArrow {
-            root.navigate("right");
+            Playlist.navigate("right");
         } else {
             return reject;
         }
@@ -273,16 +279,16 @@ export component PlaylistPane inherits FocusScope {
                     focused: root.has-focus;
                     clicked => {
                         root.focus();
-                        root.select(i);
+                        Playlist.select(i);
                     }
                     toggle => {
-                        root.toggle(i);
+                        Playlist.toggle(i);
                     }
                 }
                 if row.kind == PlaylistRowKind.version: VersionEntry {
                     entry: row;
                     clicked => {
-                        root.choose(i);
+                        Playlist.choose(i);
                     }
                 }
             }
@@ -294,7 +300,7 @@ export component PlaylistPane inherits FocusScope {
             return DragAction.copy;
         }
         dropped(event) => {
-            root.dropped(event.data);
+            Playlist.dropped(event.data);
             return DragAction.copy;
         }
     }

@@ -4,13 +4,13 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Splitter } from "splitter.slint";
-import { PlaylistPane, PlaylistRow, PlaylistRowKind } from "playlist_pane.slint";
+import { Playlist, PlaylistPane, PlaylistRow, PlaylistRowKind } from "playlist_pane.slint";
 import { PlayState, Transport, TransportBar } from "transport_bar.slint";
 import { Autoscroll } from "autoscroll.slint";
 import { CoverCell, CoverRow, CoversModule, CoversView } from "covers_module.slint";
 import { TreeModule, TreeRow, TreeView } from "tree_module.slint";
 
-export { Theme, PlaylistRow, PlaylistRowKind, PlayState, Transport, Autoscroll }
+export { Theme, Playlist, PlaylistRow, PlaylistRowKind, PlayState, Transport, Autoscroll }
 // The modules' interfaces (roquette/ui/modules/).
 export { TreeRow, TreeModule, CoverCell, CoverRow, CoversModule }
 
@@ -146,17 +146,10 @@ export component MainWindow inherits Window {
     // size they're shown at.
     out property <float> scale-factor: 1px / 1phx;
 
-    // Playlist
-    // On the left of the window, or on the right; set before it's shown.
+    // The live playlist's pane (its interface: the global `Playlist`),
+    // on the left of the window, or on the right; set before it's shown.
     in property <bool> playlist-left: true;
-    in property <[PlaylistRow]> playlist-rows;
-    in property <int> playlist-current: -1;
     in-out property <length> playlist-width: 340px;
-    callback playlist-select(row: int);
-    callback playlist-toggle(row: int);
-    callback playlist-choose(row: int);
-    callback playlist-navigate(key: string);
-    callback playlist-dropped(data: data-transfer);
 
     VerticalLayout {
         HorizontalLayout {
@@ -167,23 +160,6 @@ export component MainWindow inherits Window {
             // reorder a layout's children, and only one of them is made.
             if root.playlist-left: PlaylistPane {
                 width: root.playlist-width;
-                rows: root.playlist-rows;
-                current: root.playlist-current;
-                select(row) => {
-                    root.playlist-select(row);
-                }
-                toggle(row) => {
-                    root.playlist-toggle(row);
-                }
-                choose(row) => {
-                    root.playlist-choose(row);
-                }
-                navigate(key) => {
-                    root.playlist-navigate(key);
-                }
-                dropped(data) => {
-                    root.playlist-dropped(data);
-                }
             }
 
             if root.playlist-left: Splitter {
@@ -249,23 +225,6 @@ export component MainWindow inherits Window {
 
             if !root.playlist-left: PlaylistPane {
                 width: root.playlist-width;
-                rows: root.playlist-rows;
-                current: root.playlist-current;
-                select(row) => {
-                    root.playlist-select(row);
-                }
-                toggle(row) => {
-                    root.playlist-toggle(row);
-                }
-                choose(row) => {
-                    root.playlist-choose(row);
-                }
-                navigate(key) => {
-                    root.playlist-navigate(key);
-                }
-                dropped(data) => {
-                    root.playlist-dropped(data);
-                }
             }
         }
 

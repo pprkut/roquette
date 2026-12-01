@@ -91,6 +91,7 @@ def stub_window() -> SimpleNamespace:
         TreeModule=SimpleNamespace(query="", reveal=0),
         CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
+        Playlist=SimpleNamespace(),
         Autoscroll=SimpleNamespace(),
     )
 

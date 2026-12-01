@@ -149,7 +149,8 @@ class MainWindow:
 
         self.pane = PlaylistPane([])
         self.playlist_model = PlaylistModel(self.pane, ui.PlaylistRowKind)
-        w.playlist_rows = self.playlist_model
+        self.playlist: Any = w.Playlist
+        self.playlist.rows = self.playlist_model
 
         # The live playlist's file and the UI state's are written on it.
         self._state_thread = StateThread()
@@ -177,11 +178,12 @@ class MainWindow:
 
         w.status = "Loading the library…"
         w.module_selected = self._module_selected
-        w.playlist_select = self._playlist_select
-        w.playlist_toggle = self._playlist_toggle
-        w.playlist_choose = self._playlist_choose
-        w.playlist_navigate = self._playlist_navigate
-        w.playlist_dropped = self._playlist_dropped
+        p = self.playlist
+        p.select = self._playlist_select
+        p.toggle = self._playlist_toggle
+        p.choose = self._playlist_choose
+        p.navigate = self._playlist_navigate
+        p.dropped = self._playlist_dropped
         w.layout_changed = self._save_state
         w.Autoscroll.finished = self._autoscroll_finished
 
@@ -385,17 +387,17 @@ class MainWindow:
         groups, playing = groups_for(list(live.playlist), self._texts, live.current)
         self.pane.set_groups(groups, playing)
         self.playlist_model.reset(len(self.pane))
-        self.window.playlist_current = self.pane.current
+        self.playlist.current = self.pane.current
 
     def _playlist_select(self, row: int) -> None:
         self.pane.current = row
-        self.window.playlist_current = row
+        self.playlist.current = row
 
     def _playlist_toggle(self, row: int) -> None:
         start, count = self.pane.toggle(row)
         self.playlist_model.notify_row_changed(row)
         self.playlist_model.rows_changed(start, count)
-        self.window.playlist_current = self.pane.current
+        self.playlist.current = self.pane.current
 
     def _playlist_choose(self, row: int) -> None:
         for changed in self.pane.choose(row):
@@ -406,7 +408,7 @@ class MainWindow:
         if toggled is not None:
             self.playlist_model.notify_row_changed(current)
             self.playlist_model.rows_changed(*toggled)
-        self.window.playlist_current = current
+        self.playlist.current = current
 
     def _playlist_dropped(self, data: slint.DataTransfer) -> None:
         dragged = data.user_data
