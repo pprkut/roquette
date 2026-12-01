@@ -8,7 +8,7 @@ import math
 from collections.abc import Sequence
 from pathlib import Path
 
-from roquette import __version__
+from roquette import __version__, memory
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -181,6 +181,8 @@ def decibels(text: str) -> float:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Before Slint, GStreamer or any worker starts a thread.
+    memory.one_arena()
     args = parse_args(argv)
     from roquette import app
 

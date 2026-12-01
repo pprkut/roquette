@@ -191,7 +191,9 @@ class CoverLoader[K: Hashable]:
                     # glibc keeps the memory that decoding large covers
                     # freed: give it back once there's nothing left to do.
                     # Without this, scrolling once through the covers of a
-                    # library left over 80 MiB behind.
+                    # library left over 80 MiB behind. It only gives back
+                    # much with one arena for all threads
+                    # (`roquette.memory`).
                     _MALLOC_TRIM(0)
                     loaded = False
                 while not self._pending and not self._closed:
