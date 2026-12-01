@@ -151,3 +151,36 @@ def test_nothing_without_a_library() -> None:
         assert not actions.busy
 
     asyncio.run(main())
+
+
+def test_insert_before_an_entry() -> None:
+    """Where the entry is once the tracks are looked up; at the end if
+    it's gone by then."""
+
+    async def main() -> None:
+        library = SlowLibrary()
+        live = LivePlaylist(library)
+        live.attach(FakePlayer())
+        actions = PlaylistActions(lambda: library, lambda: live)
+        library.slow.set()
+        actions.append([2, 3, 4])
+        await settle(actions, live)
+        before = live.playlist[2]
+        actions.insert([5, 6], before, pinned=[True, False])
+        live.remove([0])
+        await settle(actions, live)
+        assert [(e.item.id, e.pinned) for e in live.playlist] == [
+            (3, False),
+            (5, True),
+            (6, False),
+            (4, False),
+        ]
+        actions.insert([7], None)
+        await settle(actions, live)
+        actions.insert([8], before)
+        live.remove([3])
+        await settle(actions, live)
+        assert [e.item.id for e in live.playlist] == [3, 5, 6, 7, 8]
+        live.close()
+
+    asyncio.run(main())

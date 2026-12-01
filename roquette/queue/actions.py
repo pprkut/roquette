@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 # SPDX-License-Identifier: MIT
 
-"""What the modules do to the live playlist (`roquette.modules.host.Actions`).
+"""What the modules do to the live playlist (`roquette.modules.host.Actions`),
+and the playlist's pane with what's dropped on it.
 
 Tracks are added by id: their items are looked up on the library's
 reader first, then added. An "append" with `if_stopped` plays what it
@@ -15,6 +16,7 @@ from typing import Any, Protocol
 
 from roquette.library.index import PlaylistItem
 from roquette.queue.live import LivePlaylist
+from roquette.queue.playlist import Entry
 
 
 class Library(Protocol):
@@ -56,6 +58,17 @@ class PlaylistActions:
     ) -> None:
         self._add(ids, "next", pinned, None)
 
+    def insert(
+        self,
+        ids: Sequence[int],
+        before: Entry | None,
+        *,
+        pinned: bool | Sequence[bool] = False,
+    ) -> None:
+        """Add the tracks before the entry `before`; at the end for None,
+        or if it's gone by the time they're looked up."""
+        self._add(ids, "insert", pinned, None, before=before)
+
     def replace(
         self,
         ids: Sequence[int],
@@ -76,6 +89,7 @@ class PlaylistActions:
         pinned: bool | Sequence[bool],
         play: int | None,
         if_stopped: bool = False,
+        before: Entry | None = None,
     ) -> None:
         library = self._library()
         if not ids or library is None:
@@ -106,6 +120,14 @@ class PlaylistActions:
                 start = 0
             elif how == "next":
                 start = live.play_next(items, pinned=flags)
+            elif how == "insert":
+                playlist = live.playlist
+                start = (
+                    playlist.index(before)
+                    if before is not None and before in playlist
+                    else len(playlist)
+                )
+                live.insert(start, items, pinned=flags)
             else:
                 start = live.append(items, pinned=flags)
             if offset is not None:
