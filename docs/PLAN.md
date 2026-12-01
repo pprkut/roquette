@@ -597,8 +597,11 @@ From here on every milestone ships with tests.
   removed afterwards: the tree replaces it. Afterwards too, artists are
   their MusicBrainz ids, and a release of several is under each
   (`docs/decisions/0009-artists.md`).
-- **M7 — Playlist pane, basic.** One line per track, reordering, removing,
-  current track marker, jump to track.
+- **M7 — Playlist pane, basic.** *(done: a line for each entry from a
+  lazy model, the text of the rows on screen, only the rows that changed
+  made again, a selection of entries, drops where they're dropped, see
+  `docs/decisions/0011-playlist-pane.md`)* One line per track,
+  reordering, removing, current track marker, jump to track.
 - **M8 — Desktop integration.** MPRIS (media keys, Plasma's media
   controls), single instance, `.desktop` file, icon, AppStream metadata;
   CI validates the `.desktop` file and the metadata.
