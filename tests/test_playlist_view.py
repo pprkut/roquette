@@ -113,11 +113,18 @@ def test_selecting_removing_and_moving() -> None:
         assert ids(live) == [1, 4, 5]
         # The entry after the ones removed is selected.
         assert pane_of(view).selected_rows() == [0] and v.current == 0
+        reveal = v.reveal
         v.navigate("down", 10, True)
+        assert v.reveal == reveal + 1
+        # Rows inserted before the focus don't scroll to it.
+        await added(view, 6)
+        live.move([3], 0)
+        assert v.current == 2 and v.reveal == reveal + 1
+        live.move([0], 4)
         v.menu_opened(2)
         assert pane_of(view).selected_rows() == [2]
         v.navigate("select-all", 10, False)
-        assert pane_of(view).selected_rows() == [0, 1, 2]
+        assert pane_of(view).selected_rows() == [0, 1, 2, 3]
         v.edit("clear")
         assert ids(live) == [] and v.current == -1
         v.edit("remove")

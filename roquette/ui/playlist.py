@@ -170,6 +170,8 @@ class PlaylistView:
     def _navigate(self, key: str, page: int, shift: bool) -> None:
         if self.pane is not None:
             self._changed_rows(self.pane.navigate(key, page, shift=shift))
+            if key != "select-all":
+                self.view.reveal += 1
 
     def _activate(self, row: int) -> None:
         """Play the row's entry."""

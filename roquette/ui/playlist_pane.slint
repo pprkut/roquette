@@ -27,7 +27,8 @@ export global Playlist {
     in property <[PlaylistRow]> rows;
     // The row with the focus.
     in property <int> current: -1;
-    // Changed to scroll the row with the focus into view.
+    // Changed to scroll the row with the focus into view: after the
+    // keys moved it, or the rows selected.
     in property <int> reveal;
     // How many entries there are, as text.
     in property <string> count;
@@ -209,9 +210,8 @@ export component PlaylistPane inherits FocusScope {
         return max(0, min(Playlist.rows.length, round((y - list.content-y) / Theme.row-height)));
     }
 
-    changed current => {
-        self.show-current();
-    }
+    // Only when asked: the row with the focus moves with the rows
+    // inserted or removed before it, and the view stays where it is.
     changed reveal => {
         self.show-current();
     }
