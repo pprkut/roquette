@@ -6,7 +6,9 @@
 # with Python, beets, Slint and GStreamer loaded), startup, memory and CPU
 # while idle, CPU, frame rate and memory while scrolling the tree (all of
 # it expanded; the library and ten times the library) and the cover grid
-# (with a cold and a warm thumbnail cache), and CPU, wake-ups and memory
+# (with a cold and a warm thumbnail cache), memory while idle and the
+# frame rate while scrolling with the whole library in the live playlist,
+# and CPU, wake-ups and memory
 # while playing (with the window shown and minimised). Needs a graphical
 # session (X11 or Wayland); don't touch the window while it runs.
 #
@@ -27,6 +29,8 @@
 #                 (default 8000; the large one is scrolled SCALE times as
 #                 fast)
 #   COVER_SPEED   scroll speed through the cover grid, px/s (default 2000)
+#   PLAYLIST_SPEED scroll speed through the live playlist's pane with the
+#                 whole library in it, px/s (default 8000)
 #   SCROLL_SECS   longest scroll (default 900); roquette is stopped then
 #   PLAY_QUERY    beets query for the playing runs, e.g. "album:Foo"; what
 #                 it finds must play for SETTLE_SECS + PLAY_SECS (without
@@ -35,7 +39,7 @@
 #   AUDIO_SINK    --audio-sink for the playing runs (default: autoaudiosink's
 #                 choice; "fakesink sync=true" where there's no sound card)
 #   SCENARIOS     which measurements to run (default "startup idle scroll
-#                 playing"; the floor is part of startup and idle)
+#                 playlist playing"; the floor is part of startup and idle)
 #   OUT_DIR       logs, samples and the thumbnail cache the cover runs use
 #                 (default build/measure/<timestamp>); the runs keep their
 #                 live playlist in it too, not in the user's
@@ -53,11 +57,12 @@ IDLE_SECS=${IDLE_SECS:-30}
 SCALE=${SCALE:-10}
 TREE_SPEED=${TREE_SPEED:-8000}
 COVER_SPEED=${COVER_SPEED:-2000}
+PLAYLIST_SPEED=${PLAYLIST_SPEED:-8000}
 SCROLL_SECS=${SCROLL_SECS:-900}
 PLAY_QUERY=${PLAY_QUERY:-}
 PLAY_SECS=${PLAY_SECS:-30}
 AUDIO_SINK=${AUDIO_SINK:-}
-SCENARIOS=${SCENARIOS:-startup idle scroll playing}
+SCENARIOS=${SCENARIOS:-startup idle scroll playlist playing}
 OUT_DIR=${OUT_DIR:-build/measure/$(date +%Y%m%d-%H%M%S)}
 export XDG_STATE_HOME=$OUT_DIR/state
 
@@ -272,6 +277,17 @@ scroll() {
     echo "$cpu $fps_median $fps_min ${rss:-0} $peak"
 }
 
+# Writes a live playlist of the whole library into $1/roquette/ (an
+# XDG_STATE_HOME of its own), as paths, which roquette finds in beets.
+queue_library() {
+    mkdir -p "$1/roquette"
+    {
+        echo "#EXTM3U"
+        # shellcheck disable=SC2016 # beets' template
+        beet ls -f '$path'
+    } >"$1/roquette/playlist.m3u8"
+}
+
 # Plays $PLAY_QUERY with variant $1, the window shown or minimised ($3:
 # shown or hidden), and the arguments after them; prints "cpu wakeups_all
 # wakeups_main rss anon file shmem pss threads", and the sink in use to
@@ -327,7 +343,7 @@ summary=$OUT_DIR/summary.md
         echo "- GL: $(glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ { print $2 }')"
     fi
     echo "- idle: ${IDLE_SECS} s after ${SETTLE_SECS} s settling; startup: median of ${STARTUP_RUNS} runs, from starting python3"
-    echo "- scrolling: the tree expanded at $TREE_SPEED px/s (cold thumbnail cache), ${SCALE}× of it at $((TREE_SPEED * SCALE)) px/s (warm), covers at $COVER_SPEED px/s"
+    echo "- scrolling: the tree expanded at $TREE_SPEED px/s (cold thumbnail cache), ${SCALE}× of it at $((TREE_SPEED * SCALE)) px/s (warm), covers at $COVER_SPEED px/s, the live playlist with the whole library at $PLAYLIST_SPEED px/s"
     if [[ -n $PLAY_QUERY ]]; then
         echo "- playing: \`$PLAY_QUERY\` for ${PLAY_SECS} s after ${SETTLE_SECS} s settling, audio sink ${AUDIO_SINK:-autoaudiosink}; GStreamer $(gst-inspect-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p' | head -1)"
     fi
@@ -369,6 +385,23 @@ for v in "${variants[@]}"; do
                 read -r cpu wake wake_main rss anon file shmem pss threads < <(playing "$v" "$window" "$window")
                 play_rows+=("| $v | window $window | $cpu | $wake / $wake_main | $(mib "$rss") | $(mib "$pss") | $threads | $(<"$OUT_DIR/$v-$window-play.note") |")
             done
+        fi
+    fi
+
+    if scenario playlist; then
+        # Restored at each start; the runs write it again as it is.
+        queued=$OUT_DIR/queued-state
+        queue_library "$queued"
+        entries=$(($(wc -l <"$queued/roquette/playlist.m3u8") - 1))
+        log "== $v: idle, the whole library in the live playlist"
+        read -r cpu rss anon file shmem pss threads peak < <(XDG_STATE_HOME=$queued idle "$v" queued)
+        idle_rows+=("| $v | window, $entries entries queued | $(mib "$rss") | $(mib "$pss") | $(mib "$anon") / $(mib "$file") / $(mib "$shmem") | $threads | $cpu | $(mib "$peak") |")
+        log "== $v: scrolling the live playlist"
+        read -r cpu fps fps_min rss peak < <(XDG_STATE_HOME=$queued scroll "$v" playlist --autoscroll playlist --autoscroll-speed "$PLAYLIST_SPEED")
+        scroll_rows+=("| $v | playlist, $entries entries | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
+        notes+=("- $v, playlist: $(<"$OUT_DIR/$v-playlist-scroll.note")")
+        if ! scenario scroll; then
+            backends+=("$v: $(sed -n 's/^Slint: Build config: [a-z]*; Backend: //p' "$OUT_DIR/$v-playlist-scroll.log" | head -1)")
         fi
     fi
 
