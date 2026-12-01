@@ -129,11 +129,46 @@ every cover (3.2 MiB of them cached), against 71 before; the budget
 it's about 9 MiB over still. FemtoVG's figures under Xvfb include
 llvmpipe's textures.
 
+### One arena and the cache by scale, on the desktop
+
+`SCENARIOS="scroll playing" just measure femtovg software` on the dev
+library (2× display, Iris Xe, `album:Stripped` through pulsesink),
+before (b6bddb8: more than one arena, the cache 4 MiB) and after
+(d1d0400: one arena, the cache 16 MiB) in turns, before, after, after,
+before; each cell the mean of the two runs. The tree is scrolled with
+an empty thumbnail cache, ten times the tree with it full.
+
+| variant | what | before | after |
+|---|---|---|---|
+| femtovg | tree: CPU %, fps, RSS after MiB | 179, 52.5 / 40, 302 | 180, 52.5 / 41.5, 284 |
+| femtovg | tree 10×: CPU %, fps, RSS after MiB | 132, 30.5 / 24, 252 | 111, 31 / 25.5, 240 |
+| femtovg | cover grid cold / warm: RSS after MiB | 299 / 241 | 252 / 239 |
+| femtovg | playing shown: CPU %, RSS MiB | 2.65, 210 | 2.65, 209 |
+| software | tree: CPU %, fps, RSS after MiB | 153, 36 / 26.5, 227 | 152, 33.5 / 25, 180 |
+| software | tree 10×: CPU %, fps, RSS after MiB | 113, 28 / 21, 177 | 96, 28.5 / 23, 185 |
+| software | cover grid cold / warm: RSS after MiB | 210 / 241 | 186 / 187 |
+| software | playing shown: CPU %, RSS MiB | 2.2, 158 | 2.25, 157 |
+
+- **One arena**: what decoding leaves behind is 47 MiB less with the
+  software renderer (tree and cover grid), 17 to 47 with FemtoVG;
+  playing costs the same (CPU, wake-ups) and takes 1.5 MiB less.
+- **The 16 MiB cache**: ten times the tree loads 718 covers instead of
+  4,224, for 17 to 21 points of CPU less; the frame rate is the same.
+  The cache holds 12.8 MiB then.
+- The frame rate of the tree is what it was: decoding the covers the
+  first time, not the memory, is what costs it.
+- With FemtoVG the tree still keeps about 85 MiB over idle after
+  showing every cover once: on this integrated GPU the textures it keeps
+  for the images it drew are in the process's memory.
+
 ## Consequences and open issues
 
-- **FemtoVG's memory after showing many covers** wants a look on the
-  desktop's GPU, where the textures aren't in the process's memory.
-- **The CPU and frame rate with one arena**, and the 16 MiB cache at 2×,
-  are to be measured on the desktop, before and after in turns.
+- **FemtoVG keeps a texture of each cover it drew** (about 85 MiB over
+  idle after all the dev library's on the desktop): the "after
+  browsing" budget isn't met with FemtoVG. With the software renderer
+  the tree ends at 180 MiB, against a budget of about 175 (idle 149, the
+  cache 16, and 10).
+- **Decoding the covers the first time** costs the tree's scroll 4 to
+  8 fps and twice the CPU: once per cover, as the thumbnails are kept.
 - The cover grid and the tree each decode and cache their own covers, at
   their own sizes.
