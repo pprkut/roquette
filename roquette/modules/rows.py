@@ -104,6 +104,11 @@ class RowText[T]:
         will arrive again."""
         return item_id in self._stale
 
+    def is_missing(self, item_id: int) -> bool:
+        """Whether the id wasn't found when it was read: not in the
+        library (any more), until `clear()` or `refresh()`."""
+        return item_id in self._missing
+
     def want(self, ids: Iterable[int]) -> None:
         """Read the text of `ids` ahead, unless it's there or being read."""
         text = self._text
