@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Callable, Coroutine, Iterable
+from typing import Any
 
 from roquette.library.index import PlaylistItem, TrackText
 from roquette.queue.pane import Change, Marker, PlaylistPane
@@ -39,8 +40,8 @@ def entries(*ids: int) -> list[Entry]:
     return [Entry(PlaylistItem(i, 1, 1, i, f"/m/{i:02} x.flac".encode())) for i in ids]
 
 
-def run(test: Callable[[], Awaitable[None]]) -> None:
-    asyncio.run(test())  # type: ignore[arg-type]
+def run(test: Callable[[], Coroutine[Any, Any, None]]) -> None:
+    asyncio.run(test())
 
 
 def make(
