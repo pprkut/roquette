@@ -36,8 +36,9 @@ def create(services: Services, ui: ModuleUi) -> "TreeModule":
     return TreeModule(services, ui)
 
 
-# The decoded covers of releases' rows kept, in bytes: a few screens'
-# worth at the sizes they're shown (40 px, 80 px on a 2× display).
+# The decoded covers of releases' rows kept, in bytes, at 1× (40 px):
+# about 870 covers, the dev library's. At 2× (80 px) four times as much,
+# so that as many fit.
 COVER_CACHE_BYTES = 4 << 20
 
 
@@ -52,6 +53,7 @@ class TreeModel(LazyModel):
         size: int = 40,
         thumbnails: Path | None = None,
         inbox: Inbox | None = None,
+        cache_bytes: int = COVER_CACHE_BYTES,
     ) -> None:
         super().__init__()
         self.tree: Tree | None = None
@@ -60,7 +62,7 @@ class TreeModel(LazyModel):
         self._thumbnails = thumbnails
         self._inbox = inbox
         self._loader: CoverLoader[int] | None = None
-        self._cache: ImageCache[int, slint.Image] = ImageCache(COVER_CACHE_BYTES)
+        self._cache: ImageCache[int, slint.Image] = ImageCache(cache_bytes)
         # Releases whose cover can't be read.
         self._missing: set[int] = set()
         self._empty = slint.Image()
@@ -190,8 +192,10 @@ class TreeModule(Module):
         self.ui = ui
         self.view: Any = ui.window.TreeModule
         window = ui.window
-        size = round(window.Theme.tree_cover_size * window.scale_factor)
-        self.model = TreeModel(size, ui.thumbnails, ui.inbox)
+        scale = window.scale_factor
+        size = round(window.Theme.tree_cover_size * scale)
+        cache = round(COVER_CACHE_BYTES * max(1.0, scale) ** 2)
+        self.model = TreeModel(size, ui.thumbnails, ui.inbox, cache)
         # Given to Slint empty, then filled (see LazyModel).
         self.view.rows = self.model
         self.tree: Tree | None = None
