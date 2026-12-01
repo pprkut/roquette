@@ -231,5 +231,6 @@ def test_the_library_changed() -> None:
         cast(Any, view.model).notify_row_changed = changed.append
         view.library_changed()
         assert changed == [0, 1]
+        assert view.measurements().startswith("playlist rows read: ")
 
     run(test)

@@ -4,6 +4,7 @@
 import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
+import { AutoscrollTimer } from "autoscroll.slint";
 
 // A row of the pane (roquette.queue.pane.Row): an entry of the live
 // playlist.
@@ -346,5 +347,11 @@ export component PlaylistPane inherits FocusScope {
                 }
             }
         }
+    }
+
+    AutoscrollTimer {
+        playlist: true;
+        scroll-range: max(0px, list.content-height - list.visible-height);
+        content-y <=> list.content-y;
     }
 }

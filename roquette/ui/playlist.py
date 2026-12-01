@@ -80,6 +80,17 @@ class PlaylistView:
         if self.pane is not None:
             self.pane.close()
 
+    def measurements(self) -> str:
+        pane = self.pane
+        if pane is None:
+            return ""
+        text = pane.text
+        return (
+            f"playlist rows read: {pane.reads} ({pane.empty} empty) of {len(pane)},"
+            f" text reads: {text.reads_now} right away, {text.reads} through"
+            f" the reader"
+        )
+
     # From the window
 
     def changed(self) -> None:

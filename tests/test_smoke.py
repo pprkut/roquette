@@ -108,3 +108,38 @@ def test_start_play_and_scroll(
     assert problems(output) == [], output
     # The live playlist is kept.
     assert (tmp_path / "state" / "roquette" / "playlist.m3u8").is_file()
+
+
+@pytest.mark.parametrize("renderer", ["software", "femtovg"])
+def test_scroll_the_playlist(beets_dir: Path, tmp_path: Path, renderer: str) -> None:
+    """The live playlist restored with the library in it 50 times over,
+    its pane scrolled."""
+    import beets.library
+
+    library = beets.library.Library(str(beets_dir / "library.db"))
+    lines = ["#EXTM3U"]
+    for item in library.items():
+        lines += [f"#ROQUETTE:item={item.id}", os.fsdecode(item.path)]
+    entries = (len(lines) - 1) // 2
+    saved = tmp_path / "state" / "roquette" / "playlist.m3u8"
+    saved.parent.mkdir(parents=True)
+    saved.write_text("\n".join([lines[0], *lines[1:] * SCALE]) + "\n")
+    library._close()
+    result = roquette(
+        beets_dir,
+        tmp_path,
+        renderer,
+        "--audio-sink",
+        "fakesink",
+        "--autoscroll",
+        "playlist",
+        "--autoscroll-speed",
+        "4000",
+        "--autoscroll-settle",
+        "1",
+    )
+    output = result.stderr
+    assert result.returncode == 0, output
+    assert "autoscroll over; playlist rows read:" in output, output
+    assert f"of {entries * SCALE}," in output, output
+    assert problems(output) == [], output

@@ -138,9 +138,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     measuring.add_argument(
         "--autoscroll",
-        choices=["tree", "covers"],
-        help="scroll the module from top to bottom, then quit (the UI state"
-        " isn't read or kept)",
+        choices=["tree", "covers", "playlist"],
+        help="scroll the module, or the live playlist's pane, from top to"
+        " bottom, then quit (the UI state isn't read or kept)",
     )
     measuring.add_argument(
         "--autoscroll-speed",

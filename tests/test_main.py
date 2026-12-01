@@ -190,6 +190,7 @@ def test_measuring() -> None:
     assert args.measure
     assert args.autoscroll == "covers"
     assert args.scale == 10
+    assert parse_args(["--autoscroll", "playlist"]).autoscroll == "playlist"
 
 
 def test_measured_runs_leave_the_ui_state(

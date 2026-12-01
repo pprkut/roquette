@@ -495,6 +495,14 @@ def test_the_window_with_the_library_and_the_engine(
             assert window.host.current == "covers"
             window._autoscroll_finished()
             assert finished == [True]
+            # The playlist's pane, with the module as it is.
+            window.start_autoscroll("playlist", 2000.0)
+            assert autoscroll.playlist
+            assert window.host.current == "covers"
+            window._autoscroll_finished()
+            assert window.playlist.measurements().startswith(
+                "playlist rows read: 0 (0 empty) of 2,"
+            )
             # The tree is expanded to scroll through all of it.
             window.start_autoscroll("tree", 4000.0)
             tree = getattr(window.host.shown, "tree", None)

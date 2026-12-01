@@ -1,22 +1,27 @@
 // SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 // SPDX-License-Identifier: MIT
 
-// The autoscroll measurement (scripts/measure.sh): the module shown
-// scrolls from top to bottom at `speed`, then calls `finished`.
+// The autoscroll measurement (scripts/measure.sh): the module shown, or
+// the playlist's pane, scrolls from top to bottom at `speed`, then calls
+// `finished`.
 export global Autoscroll {
     in-out property <bool> running;
+    // The pane scrolls, not the module.
+    in property <bool> playlist;
     in property <length> speed: 8000px;
     callback finished();
 }
 
 // Scrolls a view's content while the measurement runs.
 export component AutoscrollTimer {
+    // The playlist's pane's, not a module's.
+    in property <bool> playlist;
     in property <length> scroll-range;
     in-out property <length> content-y;
 
     Timer {
         interval: 16ms;
-        running: Autoscroll.running;
+        running: Autoscroll.running && Autoscroll.playlist == root.playlist;
         triggered => {
             // Nothing to scroll yet: the rows aren't there.
             if root.scroll-range <= 0 {

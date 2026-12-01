@@ -166,6 +166,7 @@ class MainWindow:
         self._sink_noted = False
 
         self.on_autoscroll_finished: Callable[[], None] | None = None
+        self._autoscrolled = ""
 
         w.status = "Loading the library…"
         w.module_selected = self._module_selected
@@ -275,18 +276,26 @@ class MainWindow:
     # The autoscroll measurement
 
     def start_autoscroll(self, module: str, speed: float) -> None:
-        self.show_module(module)
-        # A module may lay out more to scroll through (the whole tree).
-        prepare = getattr(self.host.shown, "prepare_autoscroll", None)
-        if prepare is not None:
-            prepare()
+        """Scroll the module `module`, or the playlist's pane for
+        "playlist"."""
+        self._autoscrolled = module
+        self.window.Autoscroll.playlist = module == "playlist"
+        if module != "playlist":
+            self.show_module(module)
+            # A module may lay out more to scroll through (the whole tree).
+            prepare = getattr(self.host.shown, "prepare_autoscroll", None)
+            if prepare is not None:
+                prepare()
         self.window.Autoscroll.speed = speed
         self.window.Autoscroll.running = True
         self.stopwatch.note(f"autoscroll started ({module}, {speed:.0f} px/s)")
 
     def _autoscroll_finished(self) -> None:
-        shown = self.host.shown
-        figures = getattr(shown, "measurements", lambda: "")()
+        if self._autoscrolled == "playlist":
+            figures = self.playlist.measurements()
+        else:
+            shown = self.host.shown
+            figures = getattr(shown, "measurements", lambda: "")()
         self.stopwatch.note(f"autoscroll over; {figures}")
         if self.on_autoscroll_finished is not None:
             self.on_autoscroll_finished()
