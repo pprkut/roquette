@@ -393,15 +393,20 @@ for v in "${variants[@]}"; do
         queued=$OUT_DIR/queued-state
         queue_library "$queued"
         entries=$(($(wc -l <"$queued/roquette/playlist.m3u8") - 1))
-        log "== $v: idle, the whole library in the live playlist"
-        read -r cpu rss anon file shmem pss threads peak < <(XDG_STATE_HOME=$queued idle "$v" queued)
-        idle_rows+=("| $v | window, $entries entries queued | $(mib "$rss") | $(mib "$pss") | $(mib "$anon") / $(mib "$file") / $(mib "$shmem") | $threads | $cpu | $(mib "$peak") |")
-        log "== $v: scrolling the live playlist"
-        read -r cpu fps fps_min rss peak < <(XDG_STATE_HOME=$queued scroll "$v" playlist --autoscroll playlist --autoscroll-speed "$PLAYLIST_SPEED")
-        scroll_rows+=("| $v | playlist, $entries entries | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
-        notes+=("- $v, playlist: $(<"$OUT_DIR/$v-playlist-scroll.note")")
-        if ! scenario scroll; then
-            backends+=("$v: $(sed -n 's/^Slint: Build config: [a-z]*; Backend: //p' "$OUT_DIR/$v-playlist-scroll.log" | head -1)")
+        if ((entries == 0)); then
+            # Nothing to scroll through: the scroll would wait for SCROLL_SECS.
+            log "== $v: the live playlist skipped, beet ls found no tracks"
+        else
+            log "== $v: idle, the whole library in the live playlist"
+            read -r cpu rss anon file shmem pss threads peak < <(XDG_STATE_HOME=$queued idle "$v" queued)
+            idle_rows+=("| $v | window, $entries entries queued | $(mib "$rss") | $(mib "$pss") | $(mib "$anon") / $(mib "$file") / $(mib "$shmem") | $threads | $cpu | $(mib "$peak") |")
+            log "== $v: scrolling the live playlist"
+            read -r cpu fps fps_min rss peak < <(XDG_STATE_HOME=$queued scroll "$v" playlist --autoscroll playlist --autoscroll-speed "$PLAYLIST_SPEED")
+            scroll_rows+=("| $v | playlist, $entries entries | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
+            notes+=("- $v, playlist: $(<"$OUT_DIR/$v-playlist-scroll.note")")
+            if ! scenario scroll; then
+                backends+=("$v: $(sed -n 's/^Slint: Build config: [a-z]*; Backend: //p' "$OUT_DIR/$v-playlist-scroll.log" | head -1)")
+            fi
         fi
     fi
 
