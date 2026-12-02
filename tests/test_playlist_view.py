@@ -5,12 +5,13 @@
 its Slint global."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from types import SimpleNamespace
 from typing import Any, cast
 
 import slint
 
+from roquette.library.index import TrackText
 from roquette.playback.source import State
 from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist, QueuedSource
@@ -241,3 +242,71 @@ def test_the_library_changed() -> None:
         assert view.measurements().startswith("playlist rows read: ")
 
     run(test)
+
+
+def test_before_the_live_playlist_is_there() -> None:
+    """The window makes the pane before the library is loaded: keys (and
+    the other callbacks) do nothing until then."""
+
+    async def test() -> None:
+        library = FakeLibrary()
+        actions = PlaylistActions(lambda: library, lambda: None)
+        view = PlaylistView(
+            SimpleNamespace(Playlist=SimpleNamespace(reveal=0)), actions
+        )
+        v = view.view
+        v.press(0, False, False)
+        v.release(0, False, False)
+        v.menu_opened(0)
+        v.navigate("down", 10, False)
+        v.navigate("select-all", 10, False)
+        v.activate(0)
+        v.edit("remove")
+        v.dropped(slint.DataTransfer(), 0, True)
+        assert v.drag_data(0, 0, "", "").user_data is None
+        view.changed()
+        view.library_changed()
+        view.shown(None)
+        view.state_changed(State.PLAYING)
+        view.reveal(None)
+        assert view.measurements() == ""
+        assert view.model.row_count() == 0 and view.model.row_data(0) is None
+        view.close()
+
+    asyncio.run(test())
+
+
+def test_text_read_through_the_reader() -> None:
+    """While `beet` holds a lock the text arrives later, and the rows
+    shown without it are updated."""
+
+    class Locked(FakeLibrary):
+        def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
+            return None
+
+    async def main() -> None:
+        library = Locked()
+        library.slow.set()
+        live = LivePlaylist(library)
+        actions = PlaylistActions(lambda: library, lambda: live)
+        view = PlaylistView(
+            SimpleNamespace(Playlist=SimpleNamespace(reveal=0)), actions
+        )
+        live.on_changed = view.changed
+        view.set_live(live, library)
+        await added(view, 1, 2)
+        assert view.model.row_data(1) is not None
+        assert cast(dict[str, Any], view.model.row_data(1))["title"] == ""
+        changed: list[int] = []
+        cast(Any, view.model).notify_row_changed = changed.append
+        await asyncio.sleep(0.01)
+        assert changed == [1]
+        assert cast(dict[str, Any], view.model.row_data(1))["title"] == "Track 2"
+        # A row the model doesn't have (yet) isn't told of.
+        view.model.rows_loaded([5])
+        assert changed == [1]
+        view.close()
+        actions.close()
+        live.close()
+
+    asyncio.run(main())

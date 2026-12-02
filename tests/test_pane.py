@@ -299,3 +299,47 @@ def test_what_a_drag_moves() -> None:
         assert pane.dragged(entries(9)[0]) == []
 
     run(test)
+
+
+def test_a_row_pressed_and_removed_before_its_released() -> None:
+    async def test() -> None:
+        pane, _ = make(1, 2, 3)
+        pane.press(0)
+        pane.press(1, ctrl=True)
+        # Pressed on the selection: selected alone once released ...
+        assert pane.press(1) == []
+        # ... unless it's gone by then.
+        a, _b, c = pane.entries
+        pane.update([a, c])
+        assert pane.release(1) == []
+        assert pane.selected_rows() == [0]
+
+    run(test)
+
+
+def test_shift_without_an_anchor_selects_the_row() -> None:
+    """Nothing clicked yet: the range starts at the row itself."""
+
+    async def test() -> None:
+        pane, _ = make(1, 2, 3)
+        assert pane.press(1, shift=True) == [1]
+        assert pane.press(2, shift=True) == [2]
+        assert pane.selected_rows() == [1, 2]
+
+    run(test)
+
+
+def test_text_for_an_entry_removed_meanwhile() -> None:
+    """Arrives without a row to update."""
+
+    async def test() -> None:
+        texts = FakeTexts()
+        texts.now = False
+        pane, loaded = make(1, 2, texts=texts)
+        pane.row(0)
+        pane.row(1)
+        pane.update(pane.entries[1:])
+        await asyncio.sleep(0.01)
+        assert loaded == [[0]]
+
+    run(test)
