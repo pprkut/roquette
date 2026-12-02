@@ -134,6 +134,9 @@ component PlaylistEntry inherits Rectangle {
     // Opened by the touch area's right click (`show`), which selects the
     // row first: enabled, the menu area would take the click itself, and
     // the menu would act on the selection before it (slint 1.19).
+    // Disabled, it still opens with `show`, which Slint doesn't promise:
+    // `enabled` only stops its own right click and Menu key (1.18's
+    // source, 1.19.0b1 tried). Check this menu when Slint is updated.
     menu-area := ContextMenuArea {
         enabled: false;
 
