@@ -177,8 +177,8 @@ dev library, at 1×:
 | scaling | 2.3 | 2.3 |
 
 - **The first time**, the covers are most of the CPU: decoding the
-  files (JPEGs at a fraction of their size already; PNGs whole) and
-  writing the thumbnails. The thumbnails are now written with zlib's
+  files (JPEG covers at a fraction of their size already, PNG covers
+  whole) and writing the thumbnails. The thumbnails are now written with zlib's
   fastest level: 3.8 ms each instead of 12.4, files 6 % larger, read
   back as fast. That's 15 % of the process's CPU during that scroll.
 - **With the thumbnails there**, loading every cover takes 2.6 s of CPU
