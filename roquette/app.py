@@ -21,6 +21,7 @@ from roquette.settings import Settings, SettingsError
 from roquette.threads import Inbox
 
 if TYPE_CHECKING:
+    from roquette.instance import Instance, Request
     from roquette.library.config import LibraryConfig
     from roquette.playback.engine import Engine
     from roquette.settings.state import UiState
@@ -139,9 +140,75 @@ def list_outputs() -> int:
     return 0
 
 
+def measuring(args: argparse.Namespace) -> bool:
+    return bool(args.measure or args.floor or args.autoscroll or args.scale != 1)
+
+
+def start_only_options(args: argparse.Namespace) -> list[str]:
+    """The options given that a running Roquette doesn't take over."""
+    from roquette.__main__ import parse_args
+
+    defaults = vars(parse_args([]))
+    return [
+        "--" + name.replace("_", "-")
+        for name, value in vars(args).items()
+        if name != "play" and value != defaults.get(name)
+    ]
+
+
+def claim_instance(args: argparse.Namespace) -> "tuple[int | None, Instance | None]":
+    """Hand over to a Roquette that runs already (the status to exit
+    with), or claim the socket for this one (None, and the socket, if it
+    can be used). Measured runs stay apart."""
+    from roquette import instance
+    from roquette.ui.activation import can_activate
+
+    path = instance.socket_path()
+    if measuring(args) or path is None:
+        return None, None
+    try:
+        claimed = instance.claim(path, instance.Request.from_env(play=args.play))
+    except instance.Refused as error:
+        print(f"roquette: --play: {error}", file=sys.stderr)
+        return 1, None
+    except (instance.InstanceError, OSError) as error:
+        print(
+            f"roquette: {path}: {error}; this start opens a second window",
+            file=sys.stderr,
+        )
+        return None, None
+    if claimed is not None:
+        return None, claimed
+    front = (
+        "its window comes to the front"
+        if can_activate()
+        else "on Wayland, its window can't be brought to the front"
+    )
+    playing = f", and plays {args.play!r}" if args.play else ""
+    print(f"roquette: Roquette is running already: {front}{playing}", file=sys.stderr)
+    if ignored := start_only_options(args):
+        print(
+            f"roquette: {', '.join(ignored)} only apply when Roquette starts",
+            file=sys.stderr,
+        )
+    return 0, None
+
+
 def run(args: argparse.Namespace) -> int:
     if args.list_outputs:
         return list_outputs()
+    # Before anything heavy: a second start ends here.
+    status, instance = claim_instance(args)
+    if status is not None:
+        return status
+    try:
+        return run_window(args, instance)
+    finally:
+        if instance is not None:
+            instance.close()
+
+
+def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
     stopwatch = Stopwatch(args.measure)
     # Before Slint is imported, as the renderer is a setting.
     try:
@@ -211,6 +278,27 @@ def run(args: argparse.Namespace) -> int:
     # decodes the now-playing cover.
     pool = ThreadPoolExecutor(1, "roquette worker")
     status = 0
+    # Set once the library and GStreamer are loaded: a start that hands
+    # over a query waits for it.
+    ready = asyncio.Event()
+
+    def activate(request: "Request") -> None:
+        if window is not None:
+            window.activate()
+
+    async def play_query(query: str) -> str | None:
+        """Play what `query` finds, handed over by a start; why not, or
+        None."""
+        await ready.wait()
+        assert library is not None and window is not None
+        try:
+            ids = await library.query(query)
+        except QueryError as error:
+            return str(error)
+        if not ids:
+            return f"{query!r} finds no tracks"
+        window.play(ids)
+        return None
 
     async def main() -> None:
         nonlocal window, library, status
@@ -223,6 +311,8 @@ def run(args: argparse.Namespace) -> int:
         window = ui.MainWindow(compiled, options, stopwatch, inbox, pool)
         window.show()
         stopwatch.mark("window created")
+        if instance is not None:
+            await instance.serve(activate, play_query)
         library = LibraryService(inbox, library_config)
         try:
             opened = await library.open()
@@ -262,6 +352,7 @@ def run(args: argparse.Namespace) -> int:
         await playlist
         window.set_engine(await gstreamer)
         stopwatch.mark("gstreamer loaded")
+        ready.set()
         if args.play:
             try:
                 ids = await library.query(args.play)

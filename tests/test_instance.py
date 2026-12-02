@@ -1,0 +1,197 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""One Roquette at a time: a second start hands over to the first."""
+
+import asyncio
+import socket
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from roquette import app, instance
+from roquette.__main__ import parse_args
+from roquette.instance import Instance, InstanceError, Refused, Request
+
+
+class Serving:
+    """An instance answering on an event loop of its own thread; the
+    requests it took, and what it answers a query."""
+
+    def __init__(self, first: Instance) -> None:
+        self.first = first
+        self.taken: list[Request] = []
+        self.played: list[str] = []
+        self.problem: str | None = None
+        self.loop = asyncio.new_event_loop()
+        started = threading.Event()
+
+        async def play(query: str) -> str | None:
+            self.played.append(query)
+            return self.problem
+
+        async def serve() -> None:
+            await first.serve(self.taken.append, play)
+            started.set()
+
+        self.thread = threading.Thread(target=self.loop.run_forever)
+        self.thread.start()
+        asyncio.run_coroutine_threadsafe(serve(), self.loop).result()
+        started.wait()
+
+    def close(self) -> None:
+        async def close() -> None:
+            self.first.close()
+
+        asyncio.run_coroutine_threadsafe(close(), self.loop).result()
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join()
+        self.loop.close()
+
+
+@pytest.fixture
+def path(tmp_path: Path) -> Path:
+    # Unix sockets' paths are short: pytest's own may be too long.
+    return tmp_path / "r" / "instance"
+
+
+@pytest.fixture
+def serving(path: Path) -> Iterator[Serving]:
+    first = instance.claim(path, Request())
+    assert first is not None
+    running = Serving(first)
+    yield running
+    running.close()
+
+
+def test_a_second_start_hands_over(path: Path, serving: Serving) -> None:
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert instance.claim(path, Request(token="abc")) is None
+    assert instance.claim(path, Request(play="artist:Björk")) is None
+    assert serving.taken == [Request(token="abc"), Request(play="artist:Björk")]
+    assert serving.played == ["artist:Björk"]
+
+
+def test_a_query_that_cant_be_played_is_refused(serving: Serving, path: Path) -> None:
+    serving.problem = "no tracks\nfound"
+    with pytest.raises(Refused) as refused:
+        instance.claim(path, Request(play="nothing"))
+    assert str(refused.value) == "no tracks found"
+    # Brought to the front all the same.
+    assert serving.taken == [Request(play="nothing")]
+
+
+def test_the_socket_goes_with_the_instance(path: Path) -> None:
+    first = instance.claim(path, Request())
+    assert first is not None
+    first.close()
+    assert not path.exists()
+    second = instance.claim(path, Request())
+    assert second is not None
+    # Another Roquette replaced the socket: this one leaves it alone.
+    path.unlink()
+    other = instance.bind(path)
+    second.close()
+    assert path.exists()
+    other.close()
+    assert not path.exists()
+
+
+def test_a_socket_left_behind_is_replaced(path: Path) -> None:
+    path.parent.mkdir()
+    left = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    left.bind(str(path))
+    left.close()
+    assert path.exists()
+    first = instance.claim(path, Request())
+    assert first is not None
+    first.close()
+
+
+def test_a_roquette_that_doesnt_answer(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(instance, "TIMEOUT", 0.1)
+    path.parent.mkdir()
+    # Listens, but never answers.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stuck:
+        stuck.bind(str(path))
+        stuck.listen()
+        with pytest.raises(InstanceError, match="didn't answer"):
+            instance.claim(path, Request())
+
+
+def test_requests() -> None:
+    for request in (Request(), Request("t-1"), Request("t", "year:1970..1979")):
+        assert Request.decode(request.encode()) == request
+    assert Request.decode(b'{"token": ""}\n') == Request()
+    assert Request.decode(b"{}") is None
+    assert Request.decode(b"[1]\n") is None
+    assert Request.decode(b'{"play": 1}\n') is None
+    assert Request.decode(b"activate\n") is None
+    assert Request.from_env(environ={}) == Request()
+    assert Request.from_env("q", {"DESKTOP_STARTUP_ID": "id"}) == Request("id", "q")
+    assert Request.from_env(
+        environ={"XDG_ACTIVATION_TOKEN": " ", "DESKTOP_STARTUP_ID": "id"}
+    ) == Request("id")
+
+
+def test_socket_path() -> None:
+    assert instance.socket_path({}) is None
+    assert instance.socket_path({"XDG_RUNTIME_DIR": "/run/user/1"}) == Path(
+        "/run/user/1/roquette/instance"
+    )
+
+
+def test_measured_runs_stay_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    measured = (["--measure"], ["--floor"], ["--autoscroll", "tree"], ["--scale", "2"])
+    for args in measured:
+        assert app.claim_instance(parse_args(args)) == (None, None)
+    assert not (tmp_path / "roquette").exists()
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    assert app.claim_instance(parse_args([])) == (None, None)
+
+
+def test_claim_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    status, first = app.claim_instance(parse_args([]))
+    assert status is None and first is not None
+    running = Serving(first)
+    try:
+        args = parse_args(["--play", "x", "--module", "covers", "--preamp", "2"])
+        assert app.claim_instance(args) == (0, None)
+        err = capsys.readouterr().err
+        assert "running already: its window comes to the front, and plays 'x'" in err
+        assert "--module, --preamp only apply when Roquette starts" in err
+        assert running.played == ["x"]
+
+        running.problem = "nothing found"
+        assert app.claim_instance(parse_args(["--play", "y"])) == (1, None)
+        assert capsys.readouterr().err == "roquette: --play: nothing found\n"
+
+        monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+        assert app.claim_instance(parse_args([])) == (0, None)
+        err = capsys.readouterr().err
+        assert "on Wayland, its window can't be brought to the front" in err
+        assert "only apply" not in err
+    finally:
+        running.close()
+
+
+def test_a_socket_that_cant_be_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The runtime directory is a file.
+    (tmp_path / "file").touch()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "file"))
+    assert app.claim_instance(parse_args([])) == (None, None)
+    assert "this start opens a second window" in capsys.readouterr().err

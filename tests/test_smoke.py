@@ -12,8 +12,10 @@ that keeps time, and scrolling a module from top to bottom
 """
 
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -40,20 +42,24 @@ def beets_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return playable_library(tmp_path_factory.mktemp("playable"))
 
 
-def roquette(
-    beets_dir: Path, home: Path, renderer: str, *args: str
-) -> subprocess.CompletedProcess[str]:
-    env = {
+def environment(beets_dir: Path, home: Path, renderer: str) -> dict[str, str]:
+    return {
         **os.environ,
         "BEETSDIR": str(beets_dir),
         "XDG_STATE_HOME": str(home / "state"),
         "XDG_CACHE_HOME": str(home / "cache"),
+        "XDG_RUNTIME_DIR": str(home / "run"),
         "SLINT_BACKEND": f"winit-{renderer}",
     }
+
+
+def roquette(
+    beets_dir: Path, home: Path, renderer: str, *args: str
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "roquette", "--measure", *args],
         cwd=REPOSITORY,
-        env=env,
+        env=environment(beets_dir, home, renderer),
         capture_output=True,
         text=True,
         timeout=120,
@@ -143,3 +149,53 @@ def test_scroll_the_playlist(beets_dir: Path, tmp_path: Path, renderer: str) -> 
     assert "autoscroll over; playlist rows read:" in output, output
     assert f"of {entries * SCALE}," in output, output
     assert problems(output) == [], output
+
+
+def test_a_second_start_hands_over(beets_dir: Path, tmp_path: Path) -> None:
+    """Not measured, the first Roquette listens; a second start hands its
+    --play over to it and ends."""
+    env = environment(beets_dir, tmp_path, "software")
+    (tmp_path / "run").mkdir(mode=0o700)
+    first = subprocess.Popen(
+        [sys.executable, "-m", "roquette", "--audio-sink", "fakesink sync=true"],
+        cwd=REPOSITORY,
+        env=env,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        socket = tmp_path / "run" / "roquette" / "instance"
+        deadline = time.monotonic() + 30
+        while not socket.exists() and first.poll() is None:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        second = subprocess.run(
+            [sys.executable, "-m", "roquette", "--play", "album:Wall", "--preamp", "1"],
+            cwd=REPOSITORY,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert second.returncode == 0, second.stderr
+        assert "Roquette is running already" in second.stderr
+        assert "and plays 'album:Wall'" in second.stderr
+        assert "--preamp only apply when Roquette starts" in second.stderr
+        refused = subprocess.run(
+            [sys.executable, "-m", "roquette", "--play", "album:Nothing"],
+            cwd=REPOSITORY,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert refused.returncode == 1
+        assert refused.stderr == "roquette: --play: 'album:Nothing' finds no tracks\n"
+    finally:
+        first.send_signal(signal.SIGTERM)
+        _, output = first.communicate(timeout=30)
+    assert first.returncode == 0, output
+    assert problems(output) == [], output
+    assert not socket.exists()
+    saved = (tmp_path / "state" / "roquette" / "playlist.m3u8").read_text()
+    assert saved.count("#ROQUETTE:item=") == 4, saved
