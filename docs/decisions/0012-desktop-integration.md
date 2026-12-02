@@ -57,7 +57,11 @@ finds the `.desktop` file, and its icon, of the window.
 The icon, a rocket leaf on a record, is drawn for roquette (no icon
 came back from 2017); one SVG for every size, which the desktops scale.
 The window has it too (`Window.icon`), for the task bar where the
-`.desktop` file isn't installed. Its symbolic version
+`.desktop` file isn't installed. The record is mid-grey (#4d535c) with
+lighter grooves and rim: a black one (the first try) disappeared on
+Breeze Dark's title bar (about #2a2e32), leaving the leaf. Grey stands
+out from dark and light title bars and windows down to 16 px; a black
+record with a light rim and reflections did down to 32 px only. Its symbolic version
 (`io.github.pprkut.roquette-symbolic.svg`, in `hicolor/symbolic`), for
 a tray icon one day, is the record as a solid disc with the leaf on it,
 a groove and the leaf's midrib cut out, in the desktop's text colour
