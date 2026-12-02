@@ -160,12 +160,13 @@ print(len(outputs))
 
 
 def test_list_outputs() -> None:
-    """In a new process: in the tests' own, after the pipelines of the
-    tests before it, GStreamer's device monitor crashed now and then in
-    CI (1.28.2), never in a new one; roquette lists the outputs only in
-    one (`--list-outputs`)."""
+    """In a new process, as roquette lists them (`--list-outputs`).
+    GStreamer's device monitor crashes now and then in CI (1.28.2), in
+    the tests' own process and in a new one: the Python stack of a crash
+    is in the assertion's message, and CI prints its backtrace from the
+    core dump."""
     result = subprocess.run(
-        [sys.executable, "-c", _LIST_OUTPUTS],
+        [sys.executable, "-X", "faulthandler", "-c", _LIST_OUTPUTS],
         cwd=Path(__file__).resolve().parent.parent,
         capture_output=True,
         text=True,

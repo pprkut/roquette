@@ -68,7 +68,35 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: scripts/setup-ci.sh ${{ matrix.setup }}
-      - run: just test-coverage
+      # A crash leaves a core dump, named after the program's path (with
+      # "!" for "/"), for "Backtraces of crashes" below: GStreamer's
+      # device monitor crashes now and then (1.28.2).
+      - name: Keep core dumps
+        run: |
+          mkdir -p "$RUNNER_TEMP/cores"
+          sudo sysctl --quiet --write "kernel.core_pattern=$RUNNER_TEMP/cores/core.%E.%p"
+      - run: |
+          ulimit -S -c "$(ulimit -H -c)"
+          just test-coverage
+      - name: Backtraces of crashes
+        if: failure()
+        env:
+          DEBUGINFOD_URLS: https://debuginfod.ubuntu.com
+        run: |
+          shopt -s nullglob
+          cores=("$RUNNER_TEMP"/cores/core.*)
+          if [ ${#cores[@]} -eq 0 ]; then
+              echo "no core dumps"
+              exit 0
+          fi
+          sudo apt-get install --quiet --quiet --yes --no-install-recommends gdb
+          for core in "${cores[@]}"; do
+              name=${core##*/core.}
+              program=${name%.*}
+              program=${program//!//}
+              echo "== $program, $core"
+              gdb -batch -nx -iex 'set debuginfod enabled on' -ex 'thread apply all bt' "$program" "$core"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Also the results of failed tests.
         if: ${{ !cancelled() }}
