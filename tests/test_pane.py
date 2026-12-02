@@ -206,7 +206,9 @@ def test_selecting_with_the_mouse() -> None:
         assert pane.press(0, shift=True) == [0, 1, 3, 4, 5]
         assert selected(pane) == [0, 1, 2]
         assert pane.press(7, ctrl=True) == [7]
-        assert pane.press(1, ctrl=True) == [1]
+        # Taken out once it's released (it could be dragged meanwhile).
+        assert pane.press(1, ctrl=True) == []
+        assert pane.release(1, ctrl=True) == [1]
         assert selected(pane) == [0, 2, 7]
         # Ctrl+Shift adds the range from the anchor (row 1).
         pane.press(3, ctrl=True, shift=True)
@@ -309,6 +311,7 @@ def test_removing_selects_the_entry_after_when_the_focus_stays() -> None:
         pane.press(2)
         pane.press(4, ctrl=True)
         pane.press(2, ctrl=True)
+        pane.release(2, ctrl=True)
         assert selected(pane) == [4] and pane.focus_row == 2
         playlist.remove(pane.removal())
         pane.update(playlist.entries)
@@ -354,6 +357,25 @@ def test_what_a_drag_moves() -> None:
         assert pane.dragged(pane.entries[3]) == [1, 3]
         assert pane.dragged(pane.entries[2]) == [2]
         assert pane.dragged(entries(9)[0]) == []
+
+    run(test)
+
+
+def test_ctrl_on_a_selected_row_takes_it_out_once_its_released() -> None:
+    """Until then, a Ctrl+drag from it copies the whole selection."""
+
+    async def test() -> None:
+        pane, _ = make(*range(8))
+        pane.press(2)
+        pane.press(5, shift=True)
+        assert pane.press(3, ctrl=True) == []
+        assert pane.dragged(pane.entries[3]) == [2, 3, 4, 5]
+        assert pane.release(3, ctrl=True) == [3]
+        assert selected(pane) == [2, 4, 5] and pane.focus_row == 3
+        # Dragged instead: nothing is released.
+        pane.press(4, ctrl=True)
+        assert pane.dragged(pane.entries[4]) == [2, 4, 5]
+        assert selected(pane) == [2, 4, 5]
 
     run(test)
 

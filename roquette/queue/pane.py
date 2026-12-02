@@ -257,7 +257,7 @@ class PlaylistPane:
         """The mouse button went down on `row`: Ctrl adds or takes the
         row out of the selection, Shift selects up to it from the anchor.
         A selected row stays selected with the others, to be dragged
-        together, until it's released."""
+        together (with Ctrl, copied), until it's released."""
         entry = self.entry(row)
         self._pressed = None
         if entry is None:
@@ -269,7 +269,11 @@ class PlaylistPane:
         self.focus = entry
         if ctrl:
             self.anchor = entry
-            return self._select(self.selected ^ {entry})
+            if entry in self.selected:
+                # Taken out of the selection once it's released.
+                self._pressed = entry
+                return []
+            return self._select(self.selected | {entry})
         if entry in self.selected:
             self._pressed = entry
             return []
@@ -279,10 +283,13 @@ class PlaylistPane:
     def release(
         self, row: int, *, ctrl: bool = False, shift: bool = False
     ) -> list[int]:
-        """The button came up on `row` without a drag."""
+        """The button came up on `row` without a drag; the modifiers
+        are the press's."""
         pressed, self._pressed = self._pressed, None
-        if pressed is None or ctrl or shift or self.entry(row) is not pressed:
+        if pressed is None or shift or self.entry(row) is not pressed:
             return []
+        if ctrl:
+            return self._select(self.selected - {pressed})
         self.anchor = pressed
         return self._select({pressed})
 
