@@ -192,7 +192,9 @@ class PlaylistPane:
             self.selected -= gone
             if self._pressed in gone:
                 self._pressed = None
-            if self.focus in gone:
+            # The selection was removed: the entry after it is selected,
+            # even where the focus was elsewhere (Ctrl took it out).
+            if self.focus in gone or reselect:
                 # The entry after the ones removed, or the last.
                 at = min(start + inserted, len(new) - 1)
                 self.focus = new[at] if at >= 0 else None

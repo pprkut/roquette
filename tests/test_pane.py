@@ -298,6 +298,27 @@ def test_removing_selects_the_entry_after() -> None:
     run(test)
 
 
+def test_removing_selects_the_entry_after_when_the_focus_stays() -> None:
+    """The focus is on a row Ctrl took out of the selection."""
+
+    async def test() -> None:
+        playlist = Playlist()
+        playlist.append(entries(*range(8)))
+        pane, _ = make()
+        pane.update(playlist.entries)
+        pane.press(2)
+        pane.press(4, ctrl=True)
+        pane.press(2, ctrl=True)
+        assert selected(pane) == [4] and pane.focus_row == 2
+        playlist.remove(pane.removal())
+        pane.update(playlist.entries)
+        # Was row 5.
+        assert selected(pane) == [4] and pane.focus_row == 4
+        assert pane.row(4).title == "T5"
+
+    run(test)
+
+
 def test_moving_the_selection() -> None:
     async def test() -> None:
         playlist = Playlist()
