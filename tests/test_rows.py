@@ -161,8 +161,9 @@ def test_row_text_missing_ids() -> None:
         text.get(1)
         text.get(9)
         await asyncio.sleep(0.01)
-        assert loaded == [[1]]
-        assert text.get(9) is None
+        # Told of both: the view shows 9 as missing.
+        assert loaded == [[1, 9]]
+        assert text.get(9) is None and text.is_missing(9)
         await asyncio.sleep(0.01)
         assert reader.asked == [[1, 9]]
         text.clear()

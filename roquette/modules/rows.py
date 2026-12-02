@@ -7,9 +7,9 @@ The index holds numbers only (docs/decisions/0003-library.md); a view
 asks for the text of each row it shows. The reader worker is never
 waited for on the event loop: a row without its text yet is shown
 empty, the ids asked for in one turn of the event loop are read
-together, and the view is told which ids arrived so it updates those
-rows. Text is kept for the most recently asked-for ids only, a few
-screens' worth. An id the reader doesn't find (a track deleted by
+together, and the view is told which ids were read, found or not, so
+it updates those rows. Text is kept for the most recently asked-for ids
+only, a few screens' worth. An id the reader doesn't find (a track deleted by
 another program, until the library reloads) isn't asked for again
 before `clear()`. When the library changed, `refresh()` reads the text
 again, and shows what it had until the new text arrives, so that the
@@ -196,12 +196,13 @@ class RowText[T]:
                 # Deleted meanwhile: its text from before is no use.
                 self._text.pop(item_id, None)
                 self._stale.discard(item_id)
-        arrived = [i for i in ids if i in found]
+        # The ids not found too: their rows lose the text from before,
+        # or show that they're missing, and aren't waited for any more.
         if self._read_now is None:
-            self._loaded(arrived)
-        elif arrived:
+            self._loaded(ids)
+        else:
             # Read while a view asks for its rows: it hears of them after.
-            asyncio.get_running_loop().call_soon(self._loaded, arrived)
+            asyncio.get_running_loop().call_soon(self._loaded, ids)
 
     def _store(self, found: Iterable[tuple[int, T]]) -> None:
         for item_id, text in found:

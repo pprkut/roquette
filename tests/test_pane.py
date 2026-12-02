@@ -117,6 +117,42 @@ def test_the_library_changed() -> None:
     run(test)
 
 
+def test_a_track_deleted_while_the_library_is_locked() -> None:
+    """Its text comes through the reader, which doesn't find it: the row
+    is told of, and shows the file instead of the text from before."""
+
+    async def test() -> None:
+        texts = FakeTexts()
+        pane, loaded = make(1, 2, texts=texts)
+        assert pane.row(1).title == "T2"
+        await asyncio.sleep(0)
+        texts.gone = {2}
+        texts.now = False
+        pane.library_changed()
+        assert pane.row(1).title == "T2"
+        await asyncio.sleep(0.01)
+        assert loaded == [[1]]
+        row = pane.row(1)
+        assert row.missing and row.title == "02 x.flac"
+        assert not pane._waiting
+
+    run(test)
+
+
+def test_a_row_first_read_while_the_library_is_locked() -> None:
+    async def test() -> None:
+        texts = FakeTexts()
+        texts.gone = {2}
+        texts.now = False
+        pane, loaded = make(1, 2, texts=texts)
+        assert pane.row(1).title == ""
+        await asyncio.sleep(0.01)
+        assert loaded == [[1]]
+        assert pane.row(1).missing
+
+    run(test)
+
+
 def test_update_says_what_changed() -> None:
     async def test() -> None:
         pane, _ = make()
