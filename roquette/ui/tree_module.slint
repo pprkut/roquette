@@ -252,7 +252,8 @@ component TreeItem inherits Rectangle {
 
     // Opened by the touch area's right click (`show`), which selects the
     // row first: enabled, the menu area would take the click itself
-    // (slint 1.19).
+    // (slint 1.19). Disabled, it still opens with `show`, which Slint
+    // doesn't promise (see the playlist pane's PlaylistEntry).
     menu-area := ContextMenuArea {
         enabled: false;
 
