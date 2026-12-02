@@ -250,8 +250,11 @@ component TreeItem inherits Rectangle {
         }
     }
 
+    // Opened by the touch area's right click (`show`), which selects the
+    // row first: enabled, the menu area would take the click itself
+    // (slint 1.19).
     menu-area := ContextMenuArea {
-        enabled: !root.separator;
+        enabled: false;
 
         Menu {
             MenuItem {

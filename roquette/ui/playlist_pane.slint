@@ -131,7 +131,12 @@ component PlaylistEntry inherits Rectangle {
         }
     }
 
+    // Opened by the touch area's right click (`show`), which selects the
+    // row first: enabled, the menu area would take the click itself, and
+    // the menu would act on the selection before it (slint 1.19).
     menu-area := ContextMenuArea {
+        enabled: false;
+
         Menu {
             MenuItem {
                 title: "Play";
