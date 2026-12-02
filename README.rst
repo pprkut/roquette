@@ -138,7 +138,7 @@ GStreamer, and dbus-fast (4.0 or later). It runs from the checkout, without inst
   Music files are never written.
 - ``just run`` starts Roquette on that copy; ``just run --play QUERY`` plays
   what a beets query finds (``just run --help`` lists the options).
-- ``just install-desktop`` installs the ``.desktop`` file and the icon into
+- ``just install-desktop`` installs the ``.desktop`` file and the icons into
   ``~/.local/share`` for Roquette run from the checkout on that copy, so that the
   launcher starts it and the task bar and media controls show its icon
   (``just uninstall-desktop`` removes them). ``just validate-data`` validates
