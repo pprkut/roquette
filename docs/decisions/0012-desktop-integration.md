@@ -204,9 +204,9 @@ idle after 5 s for 30 s. Each cell is the two rounds:
 
 - **MPRIS costs 2.8 MiB** RSS and PSS idle (the software renderer,
   whose figures vary by 0.2 MiB between runs); with FemtoVG the rounds
-  vary by 5 MiB, more than that. On the desktop, idle with FemtoVG was
-  under the budget of 225 MiB RSS at M7 (`docs/decisions/0007-main-window.md`);
-  2.8 MiB is to be checked there.
+  vary by 5 MiB, more than that. Against the idle budget (225 MiB RSS,
+  165 MiB PSS, on the desktop with FemtoVG) it's to be checked on the
+  desktop, which these Xvfb figures don't stand for.
 - **Idle stays at 0.0 % CPU**, with the threads of M7 (19 with
   FemtoVG, 10 with the software renderer): dbus-fast adds no thread and
   no timer.
