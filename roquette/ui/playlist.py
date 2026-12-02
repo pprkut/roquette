@@ -149,27 +149,30 @@ class PlaylistView:
 
     # From the view
 
-    def _changed_rows(self, rows: list[int]) -> None:
+    def _changed_rows(self, pane: PlaylistPane, rows: list[int]) -> None:
         for row in rows:
             self.model.notify_row_changed(row)
-        if self.pane is not None:
-            self.view.current = self.pane.focus_row
+        self.view.current = pane.focus_row
 
     def _press(self, row: int, ctrl: bool, shift: bool) -> None:
-        if self.pane is not None:
-            self._changed_rows(self.pane.press(row, ctrl=ctrl, shift=shift))
+        pane = self.pane
+        if pane is not None:
+            self._changed_rows(pane, pane.press(row, ctrl=ctrl, shift=shift))
 
     def _release(self, row: int, ctrl: bool, shift: bool) -> None:
-        if self.pane is not None:
-            self._changed_rows(self.pane.release(row, ctrl=ctrl, shift=shift))
+        pane = self.pane
+        if pane is not None:
+            self._changed_rows(pane, pane.release(row, ctrl=ctrl, shift=shift))
 
     def _menu_opened(self, row: int) -> None:
-        if self.pane is not None:
-            self._changed_rows(self.pane.select_for_menu(row))
+        pane = self.pane
+        if pane is not None:
+            self._changed_rows(pane, pane.select_for_menu(row))
 
     def _navigate(self, key: str, page: int, shift: bool) -> None:
-        if self.pane is not None:
-            self._changed_rows(self.pane.navigate(key, page, shift=shift))
+        pane = self.pane
+        if pane is not None:
+            self._changed_rows(pane, pane.navigate(key, page, shift=shift))
             if key != "select-all":
                 self.view.reveal += 1
 
@@ -190,7 +193,8 @@ class PlaylistView:
                 live.remove(rows)
         elif action == "clear":
             live.clear()
-        elif action in ("move-up", "move-down"):
+        else:
+            # "move-up" or "move-down".
             moved = pane.moved(-1 if action == "move-up" else 1)
             if moved is not None:
                 live.move(*moved)
