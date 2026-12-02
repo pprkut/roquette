@@ -13,12 +13,13 @@ default:
 run *args:
     BEETSDIR=dev/beets python3 -m roquette {{args}}
 
-# Install the .desktop file and the icon into ~/.local/share, for Roquette run from the checkout on dev/beets (as `just run`): the desktop's launcher, task bar and media controls then know it
+# Install the .desktop file and the icons into ~/.local/share, for Roquette run from the checkout on dev/beets (as `just run`): the desktop's launcher, task bar and media controls then know it
 install-desktop:
     #!/usr/bin/env bash
     set -euo pipefail
     data=${XDG_DATA_HOME:-$HOME/.local/share}
     install -Dm0644 roquette/ui/roquette.svg "$data/icons/hicolor/scalable/apps/{{appid}}.svg"
+    install -Dm0644 data/{{appid}}-symbolic.svg "$data/icons/hicolor/symbolic/apps/{{appid}}-symbolic.svg"
     mkdir -p "$data/applications"
     sed -e 's|^Exec=roquette$|Exec=env BEETSDIR=dev/beets python3 -m roquette|' \
         -e '/^Exec=/a Path={{justfile_directory()}}' \
@@ -30,7 +31,8 @@ uninstall-desktop:
     #!/usr/bin/env bash
     set -euo pipefail
     data=${XDG_DATA_HOME:-$HOME/.local/share}
-    rm -f "$data/applications/{{appid}}.desktop" "$data/icons/hicolor/scalable/apps/{{appid}}.svg"
+    rm -f "$data/applications/{{appid}}.desktop" "$data/icons/hicolor/scalable/apps/{{appid}}.svg" \
+        "$data/icons/hicolor/symbolic/apps/{{appid}}-symbolic.svg"
 
 # Copy the beets config and library into dev/beets (read-only on the live data); --force replaces the copy
 dev-library *args:

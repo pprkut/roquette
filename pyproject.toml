@@ -105,6 +105,7 @@ packages = ["roquette", "beetsplug"]
 "data/io.github.pprkut.roquette.desktop" = "share/applications/io.github.pprkut.roquette.desktop"
 "data/io.github.pprkut.roquette.metainfo.xml" = "share/metainfo/io.github.pprkut.roquette.metainfo.xml"
 "roquette/ui/roquette.svg" = "share/icons/hicolor/scalable/apps/io.github.pprkut.roquette.svg"
+"data/io.github.pprkut.roquette-symbolic.svg" = "share/icons/hicolor/symbolic/apps/io.github.pprkut.roquette-symbolic.svg"
 
 [tool.hatch.build.targets.sdist]
 include = [

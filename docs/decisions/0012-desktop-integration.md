@@ -24,13 +24,13 @@ of its own (`dbus-daemon`, `dbus-run-session`).
 
 ## What was built
 
-- **`data/`**: `io.github.pprkut.roquette.desktop` and
-  `io.github.pprkut.roquette.metainfo.xml`; the icon is
-  `roquette/ui/roquette.svg`, the window's too. The wheel installs the
-  three under `share/`. `just validate-data` validates the `.desktop`
+- **`data/`**: `io.github.pprkut.roquette.desktop`,
+  `io.github.pprkut.roquette.metainfo.xml` and the symbolic icon; the
+  icon is `roquette/ui/roquette.svg`, the window's too. The wheel
+  installs them under `share/`. `just validate-data` validates the `.desktop`
   file and the metadata (desktop-file-utils, appstream), in `just
   check` and in CI's general workflow. `just install-desktop` installs
-  the `.desktop` file and the icon into `~/.local/share` for Roquette
+  the `.desktop` file and the icons into `~/.local/share` for Roquette
   run from the checkout.
 - **`roquette/instance.py`**: one Roquette at a time.
 - **`roquette/ui/activation.py`**: the window brought to the front, on
@@ -57,7 +57,15 @@ finds the `.desktop` file, and its icon, of the window.
 The icon, a rocket leaf on a record, is drawn for roquette (no icon
 came back from 2017); one SVG for every size, which the desktops scale.
 The window has it too (`Window.icon`), for the task bar where the
-`.desktop` file isn't installed.
+`.desktop` file isn't installed. Its symbolic version
+(`io.github.pprkut.roquette-symbolic.svg`, in `hicolor/symbolic`), for
+a tray icon one day, is the record as a solid disc with the leaf on it,
+a groove and the leaf's midrib cut out, in the desktop's text colour
+(`ColorScheme-Text`): at 22 px the leaf shows on the disc, at 16 px it's
+mostly a round button. Of the other designs tried (a note with a leaf
+for its flag, a tile with a leaf and a play sign, a waveform in the
+leaf's outline, the leaf as a rock guitar with lightning bolts), the
+rock guitar was liked in colour, but none held up as well in the tray.
 
 The AppStream metadata has no screenshots and no releases yet:
 `appstreamcli validate --pedantic` only notes the missing releases.
