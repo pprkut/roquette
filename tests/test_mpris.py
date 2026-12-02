@@ -278,6 +278,9 @@ def test_a_second_player_has_a_name_of_its_own(bus_address: str) -> None:
         second = await Mpris.start(controls, PlayerState(), bus_address=bus_address)
         try:
             assert second.name == instance_name(os.getpid())
+            # A third in the same process finds both names taken.
+            with pytest.raises(RuntimeError, match=r"instance\d+ is taken"):
+                await Mpris.start(controls, PlayerState(), bus_address=bus_address)
         finally:
             second.close()
 

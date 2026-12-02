@@ -270,21 +270,22 @@ class Mpris:
     ) -> "Mpris":
         """Connect to the session bus (or the one at `bus_address`) and
         take MPRIS' name, or the name of a second instance if another
-        player has it. Raises what connecting raises."""
+        player has it. Raises what connecting raises, and `RuntimeError`
+        if neither name is given."""
         bus = await MessageBus(bus_address, bus_type=BusType.SESSION).connect()
         try:
             player = Player(controls)
             player.state = state
             bus.export(OBJECT_PATH, Root(controls))
             bus.export(OBJECT_PATH, player)
+            owner = (RequestNameReply.PRIMARY_OWNER, RequestNameReply.ALREADY_OWNER)
             name = BUS_NAME
             reply = await bus.request_name(name, NameFlag.DO_NOT_QUEUE)
-            if reply not in (
-                RequestNameReply.PRIMARY_OWNER,
-                RequestNameReply.ALREADY_OWNER,
-            ):
+            if reply not in owner:
                 name = instance_name(os.getpid())
-                await bus.request_name(name, NameFlag.DO_NOT_QUEUE)
+                reply = await bus.request_name(name, NameFlag.DO_NOT_QUEUE)
+                if reply not in owner:
+                    raise RuntimeError(f"the bus name {name} is taken")
         except BaseException:
             bus.disconnect()
             raise
