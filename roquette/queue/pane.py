@@ -31,8 +31,10 @@ from roquette.library.index import TrackText
 from roquette.modules.rows import Ahead, RowText, format_length
 from roquette.queue.playlist import Entry
 
-# The rows around the one shown last whose text is read again after
-# the library changed: more than a screen's worth either way.
+# The rows around the one shown last that Slint may have made: whose
+# text is read again after the library changed, and which are told of
+# a change of many rows' selection. More than a screen's worth either
+# way.
 SHOWN_AROUND = 128
 
 
@@ -229,6 +231,9 @@ class PlaylistPane:
         self.text.refresh()
         self._waiting.clear()
         self._ahead.reset()
+        return self._around_shown()
+
+    def _around_shown(self) -> range:
         return range(
             max(0, self._shown - SHOWN_AROUND),
             min(len(self._entries), self._shown + SHOWN_AROUND),
@@ -249,6 +254,12 @@ class PlaylistPane:
     def _select(self, entries: set[Entry]) -> list[int]:
         changed = self.selected.symmetric_difference(entries)
         self.selected = entries
+        if len(changed) > 2 * SHOWN_AROUND:
+            # Many (Ctrl+A on the whole library): the rows Slint may have
+            # made, not a call to it for each; the others are read with
+            # their selection when they're shown.
+            rows = self._around_shown()
+            return [r for r in rows if self._entries[r] in changed]
         return sorted(r for r in map(self.index, changed) if r >= 0)
 
     def _range(self, row: int) -> set[Entry]:

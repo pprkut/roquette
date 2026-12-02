@@ -261,6 +261,23 @@ def test_selecting_with_the_keyboard() -> None:
     run(test)
 
 
+def test_selecting_many_rows_tells_of_the_rows_around_the_ones_shown() -> None:
+    """Not of every row: they're read with their selection when they're
+    shown."""
+
+    async def test() -> None:
+        pane, _ = make(*range(2000))
+        pane.row(1000)
+        assert pane.navigate("select-all") == list(range(872, 1128))
+        assert len(pane.selected) == 2000
+        # Shown now: the rows around row 0.
+        assert pane.row(0).selected
+        assert pane.navigate("home") == list(range(1, 128))
+        assert selected(pane) == [0]
+
+    run(test)
+
+
 def test_the_selection_stays_with_its_entries() -> None:
     async def test() -> None:
         pane, _ = make(1, 2, 3, 4)
