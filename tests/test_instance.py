@@ -13,7 +13,13 @@ import pytest
 
 from roquette import app, instance
 from roquette.__main__ import parse_args
-from roquette.instance import Instance, InstanceError, Refused, Request
+from roquette.instance import (
+    Instance,
+    InstanceError,
+    OtherLibrary,
+    Refused,
+    Request,
+)
 
 
 class Serving:
@@ -83,6 +89,21 @@ def test_a_query_that_cant_be_played_is_refused(serving: Serving, path: Path) ->
     assert serving.taken == [Request(play="nothing")]
 
 
+def test_a_start_on_another_beets_config(path: Path) -> None:
+    first = instance.claim(path, Request(library="/one"))
+    assert first is not None
+    running = Serving(first)
+    try:
+        assert instance.claim(path, Request(library="/one")) is None
+        with pytest.raises(OtherLibrary, match=r"^/one$"):
+            instance.claim(path, Request(token="t", play="q", library="/two"))
+        # Neither brought to the front nor played there.
+        assert running.taken == [Request(library="/one")]
+        assert running.played == []
+    finally:
+        running.close()
+
+
 def test_the_socket_goes_with_the_instance(path: Path) -> None:
     first = instance.claim(path, Request())
     assert first is not None
@@ -150,8 +171,14 @@ def test_a_roquette_that_doesnt_answer(
 
 
 def test_requests() -> None:
-    for request in (Request(), Request("t-1"), Request("t", "year:1970..1979")):
+    for request in (
+        Request(),
+        Request("t-1"),
+        Request("t", "year:1970..1979"),
+        Request(library="/home/u/.config/beets with /tmp/c.yaml"),
+    ):
         assert Request.decode(request.encode()) == request
+    assert Request.decode(b'{"library": 1}\n') is None
     assert Request.decode(b'{"token": ""}\n') == Request()
     assert Request.decode(b"{}") is None
     assert Request.decode(b"[1]\n") is None
@@ -162,6 +189,22 @@ def test_requests() -> None:
     assert Request.from_env(
         environ={"XDG_ACTIVATION_TOKEN": " ", "DESKTOP_STARTUP_ID": "id"}
     ) == Request("id")
+    assert Request.from_env(environ={}, library="/b") == Request(library="/b")
+
+
+def test_library_of(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    beets = tmp_path / "beets"
+    config = tmp_path / "config"
+    assert instance.library_of(None, {"BEETSDIR": "beets"}) == str(beets)
+    assert instance.library_of(None, {"XDG_CONFIG_HOME": str(config)}) == str(
+        config / "beets"
+    )
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert instance.library_of(None, {}) == str(tmp_path / ".config" / "beets")
+    assert instance.library_of(Path("c.yaml"), {"BEETSDIR": str(beets)}) == (
+        f"{beets} with {tmp_path / 'c.yaml'}"
+    )
 
 
 def test_socket_path() -> None:
@@ -189,6 +232,7 @@ def test_claim_instance(
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("BEETSDIR", str(tmp_path / "beets"))
     status, first = app.claim_instance(parse_args([]))
     assert status is None and first is not None
     running = Serving(first)
@@ -209,6 +253,14 @@ def test_claim_instance(
         err = capsys.readouterr().err
         assert "on Wayland, its window can't be brought to the front" in err
         assert "only apply" not in err
+
+        monkeypatch.setenv("BEETSDIR", str(tmp_path / "other"))
+        assert app.claim_instance(parse_args(["--play", "z"])) == (1, None)
+        assert capsys.readouterr().err == (
+            f"roquette: Roquette is running already, on the beets config in"
+            f" {tmp_path / 'beets'}: quit it to start one on this one\n"
+        )
+        assert running.played == ["x", "y"]
     finally:
         running.close()
 

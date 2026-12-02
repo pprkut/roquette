@@ -6,10 +6,15 @@ runtime directory, and a second start hands over to it instead of
 opening a second window on the same live playlist and UI state.
 
 A start sends one line of JSON: the launcher's activation token, if it
-has one (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), and the beets
-query of `--play`, if given. The running Roquette comes to the front,
-plays what the query finds, and answers `ok`, or `error` and why. A
-socket nobody listens on is left from a Roquette that ended without
+has one (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), the beets
+config it would run on (`library_of`), and the beets query of
+`--play`, if given. The running Roquette comes to the front, plays what
+the query finds, and answers `ok`, or `error` and why. One on another
+beets config answers `other` and its config instead: the live playlist
+and the UI state aren't the library's, so it can't run beside it, and
+it can't take the start's query to another library.
+
+A socket nobody listens on is left from a Roquette that ended without
 removing it, and is replaced: under a lock (`instance.lock` beside it,
 never removed), so that of two starts replacing it at the same moment,
 one runs and the other hands over to it.
@@ -46,6 +51,10 @@ class Refused(InstanceError):
     """The running Roquette refused the request (a query it can't play)."""
 
 
+class OtherLibrary(InstanceError):
+    """The running Roquette runs on another beets config (the message)."""
+
+
 @dataclass(frozen=True, slots=True)
 class Request:
     """What the running Roquette is asked to do."""
@@ -54,10 +63,16 @@ class Request:
     token: str | None = None
     # A beets query: the live playlist is replaced with what it finds.
     play: str | None = None
+    # The beets config the start would run on (`library_of`).
+    library: str | None = None
 
     @classmethod
     def from_env(
-        cls, play: str | None = None, environ: Mapping[str, str] = os.environ
+        cls,
+        play: str | None = None,
+        environ: Mapping[str, str] = os.environ,
+        *,
+        library: str | None = None,
     ) -> "Request":
         """The request of this start: the token the launcher gave it."""
         token = next(
@@ -68,10 +83,10 @@ class Request:
             ),
             None,
         )
-        return cls(token=token, play=play)
+        return cls(token=token, play=play, library=library)
 
     def encode(self) -> bytes:
-        fields = {"token": self.token, "play": self.play}
+        fields = {"token": self.token, "play": self.play, "library": self.library}
         return (
             json.dumps({k: v for k, v in fields.items() if v is not None}).encode(
                 "utf-8"
@@ -90,10 +105,32 @@ class Request:
             return None
         if not isinstance(fields, dict):
             return None
-        token, play = fields.get("token"), fields.get("play")
-        if not all(value is None or isinstance(value, str) for value in (token, play)):
+        values = token, play, library = (
+            fields.get("token"),
+            fields.get("play"),
+            fields.get("library"),
+        )
+        if not all(value is None or isinstance(value, str) for value in values):
             return None
-        return cls(token=token or None, play=play)
+        return cls(token=token or None, play=play, library=library)
+
+
+def library_of(
+    beets_config: Path | None, environ: Mapping[str, str] = os.environ
+) -> str:
+    """The beets config a start runs on, as `beet` finds it, without
+    beets: the directory in `$BEETSDIR` or beets' default, and the file
+    given over it (`--beets-config`)."""
+    directory = environ.get("BEETSDIR")
+    if directory:
+        path = Path(directory).expanduser()
+    else:
+        config = environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        path = Path(config) / "beets"
+    library = str(path.resolve())
+    if beets_config is not None:
+        library += f" with {beets_config.expanduser().resolve()}"
+    return library
 
 
 def socket_path(environ: Mapping[str, str] = os.environ) -> Path | None:
@@ -108,8 +145,12 @@ def socket_path(environ: Mapping[str, str] = os.environ) -> Path | None:
 class Instance:
     """The socket of the running Roquette, removed by `close`."""
 
-    def __init__(self, listener: socket.socket, path: Path) -> None:
+    def __init__(
+        self, listener: socket.socket, path: Path, library: str | None = None
+    ) -> None:
         self.path = path
+        # The beets config this Roquette runs on (`library_of`).
+        self.library = library
         self._listener: socket.socket | None = listener
         # Another Roquette's socket at the same path (after this one's was
         # replaced) isn't removed.
@@ -142,6 +183,10 @@ class Instance:
                 request = Request.decode(line)
                 if request is None:
                     writer.write(b"error not a request\n")
+                    return
+                if request.library != self.library:
+                    other = one_line(self.library or "unknown")
+                    writer.write(b"other " + other.encode("utf-8") + b"\n")
                     return
                 activate(request)
                 problem = await play(request.play) if request.play else None
@@ -195,7 +240,7 @@ def claim(path: Path, request: Request) -> Instance | None:
             # one hands over to it.
             if not listening(path):
                 path.unlink(missing_ok=True)
-                return bind(path)
+                return bind(path, request.library)
     raise InstanceError("another Roquette holds the socket but doesn't answer")
 
 
@@ -242,17 +287,20 @@ def hand_over(path: Path, request: Request) -> None:
         return
     if text.startswith("error "):
         raise Refused(text.removeprefix("error "))
+    if text.startswith("other "):
+        raise OtherLibrary(text.removeprefix("other "))
     raise InstanceError(f"the running Roquette answered {text!r}")
 
 
-def bind(path: Path) -> Instance:
-    """Bind the socket; raises `OSError` with `EADDRINUSE` if it's there."""
+def bind(path: Path, library: str | None = None) -> Instance:
+    """Bind the socket for a Roquette on `library`; raises `OSError`
+    with `EADDRINUSE` if it's there."""
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         listener.bind(os.fsencode(path))
         listener.listen()
         listener.setblocking(False)
-        return Instance(listener, path)
+        return Instance(listener, path, library)
     except BaseException:
         listener.close()
         raise

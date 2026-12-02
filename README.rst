@@ -44,7 +44,9 @@ and its AppStream metadata, under the id ``io.github.pprkut.roquette``.
 
 One Roquette runs at a time: starting it again brings the running one's window
 to the front, and ``roquette --play QUERY`` makes the running one play what the
-query finds. The other options only apply when Roquette starts. On Wayland the
+query finds. The other options only apply when Roquette starts, and a start on
+another beets config (``BEETSDIR``, ``--beets-config``) than the running one's
+says so and ends: quit the running one first. On Wayland the
 window can't be brought to the front (Slint's Python bindings don't let
 Roquette pass the launcher's activation token on); on X11 it comes to the front,
 minimised or not.

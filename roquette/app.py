@@ -167,9 +167,19 @@ def claim_instance(args: argparse.Namespace) -> "tuple[int | None, Instance | No
     if measuring(args) or path is None:
         return None, None
     try:
-        claimed = instance.claim(path, instance.Request.from_env(play=args.play))
+        request = instance.Request.from_env(
+            play=args.play, library=instance.library_of(args.beets_config)
+        )
+        claimed = instance.claim(path, request)
     except instance.Refused as error:
         print(f"roquette: --play: {error}", file=sys.stderr)
+        return 1, None
+    except instance.OtherLibrary as error:
+        print(
+            f"roquette: Roquette is running already, on the beets config in"
+            f" {error}: quit it to start one on this one",
+            file=sys.stderr,
+        )
         return 1, None
     except (instance.InstanceError, OSError) as error:
         print(

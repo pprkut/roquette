@@ -92,6 +92,13 @@ a second start costs about as much as Python's.
   finds nothing (the live playlist stays as it was), which the second
   start prints and exits with 1. The other options only apply to a
   start; the second start names those given.
+- **On another beets config**: the request names the one the start
+  would run on (`$BEETSDIR` or beets' default directory, and
+  `--beets-config`, resolved without importing beets). A Roquette on
+  another answers `other` and its own, and the start says so and exits
+  with 1: a query handed over would play from the wrong library, and a
+  socket per library would bring back two Roquettes on the one live
+  playlist and UI state, which aren't the library's.
 - **Measured runs stay apart** (`--measure`, `--floor`, `--autoscroll`,
   `--scale`): `just measure` and the smoke tests run beside a Roquette
   in use. So does a session without a runtime directory.
@@ -181,10 +188,10 @@ need 4.0, the lowest version allowed.
 
 ## Tests
 
-- `tests/test_instance.py`: the hand-over, a refused query, a socket
-  left behind (and two starts replacing it) or not answering, measured
-  runs apart, the messages of a
-  second start.
+- `tests/test_instance.py`: the hand-over, a refused query, a start on
+  another beets config, a socket left behind (and two starts replacing
+  it) or not answering, measured runs apart, the messages of a second
+  start.
 - `tests/test_mpris.py`: the properties and their changes, metadata,
   Seek and SetPosition; and on a session bus of its own (`dbus-daemon`,
   which `scripts/setup-ci.sh` installs; skipped without it) the
