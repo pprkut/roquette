@@ -161,6 +161,31 @@ an empty thumbnail cache, ten times the tree with it full.
   showing every cover once: on this integrated GPU the textures it keeps
   for the images it drew are in the process's memory.
 
+### Where the CPU goes
+
+Profiled in the process (cProfile, and the cover worker's thread CPU
+time; `perf record -g` needs `--user-callchains` at
+`perf_event_paranoid` 2 on kernel 7.3) under Xvfb, software renderer,
+dev library, at 1×:
+
+| | CPU s, Pillow's PNG level 6 | level 1 (cc078f5) |
+|---|---|---|
+| the process, scrolling the tree (≈ 50 s) from an empty thumbnail cache | 58.6 | 49.8 |
+| the cover worker | 33.8 | 24.3 |
+| decoding the covers' files | 15.5 | 15.5 |
+| writing the thumbnails (PNG) | 13.7 | 4.1 |
+| scaling | 2.3 | 2.3 |
+
+- **The first time**, the covers are most of the CPU: decoding the
+  files (JPEGs at a fraction of their size already; PNGs whole) and
+  writing the thumbnails. The thumbnails are now written with zlib's
+  fastest level: 3.8 ms each instead of 12.4, files 6 % larger, read
+  back as fast. That's 15 % of the process's CPU during that scroll.
+- **With the thumbnails there**, loading every cover takes 2.6 s of CPU
+  for ten times the tree; the rest of the extra is Slint drawing the
+  images, and the releases' rows read twice (one for each half, about
+  7 % more rows; 6 of 47 s in Python for all the rows).
+
 ## Consequences and open issues
 
 - **FemtoVG keeps a texture of each cover it drew** (about 85 MiB over
@@ -168,7 +193,14 @@ an empty thumbnail cache, ten times the tree with it full.
   browsing" budget isn't met with FemtoVG. With the software renderer
   the tree ends at 180 MiB, against a budget of about 175 (idle 149, the
   cache 16, and 10).
-- **Decoding the covers the first time** costs the tree's scroll 4 to
-  8 fps and twice the CPU: once per cover, as the thumbnails are kept.
+- **The covers cost CPU**: the first time each is shown, decoding its
+  file and writing its thumbnail (half the process's CPU while the tree
+  scrolls through covers it hasn't shown yet, 4 to 8 fps on the
+  desktop; once per cover, as the thumbnails are kept, and shared with
+  file managers). With the thumbnails there, 16 points more with
+  FemtoVG and 11 with the software renderer than the tree without
+  covers, for ten times the tree on the desktop: drawing the images,
+  and more rows. Decoding PNG covers at a fraction of their size, and
+  reading a release's row once for both halves, are what's left to try.
 - The cover grid and the tree each decode and cache their own covers, at
   their own sizes.
