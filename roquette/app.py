@@ -9,6 +9,7 @@ import asyncio
 import dataclasses
 import os
 import shlex
+import signal
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -215,6 +216,9 @@ def run(args: argparse.Namespace) -> int:
         nonlocal window, library, status
         stopwatch.mark("event loop running")
         loop = asyncio.get_running_loop()
+        # As at the end of a desktop session: quit as the window's closed,
+        # with the live playlist and the UI state kept.
+        loop.add_signal_handler(signal.SIGTERM, slint.quit_event_loop)
         inbox = Inbox(loop)
         window = ui.MainWindow(compiled, options, stopwatch, inbox, pool)
         window.show()
