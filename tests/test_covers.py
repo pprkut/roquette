@@ -53,6 +53,10 @@ def test_thumbnail_is_written_and_used(cover: Path, tmp_path: Path) -> None:
         assert image.info["Thumb::URI"] == file_uri(cover)
         assert image.info["Thumb::MTime"] == str(int(cover.stat().st_mtime))
     assert thumbnail.stat().st_mode & 0o777 == 0o600
+    # Compressed fast: the zlib header of its pixels says so (FLEVEL 0).
+    data = thumbnail.read_bytes()
+    idat = data.index(b"IDAT") + 4
+    assert data[idat + 1] >> 6 == 0
 
     # The thumbnail is what's read the next time: a green one shows.
     with Image.open(thumbnail) as image:

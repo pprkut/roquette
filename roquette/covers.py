@@ -25,6 +25,11 @@ from PIL import Image, PngImagePlugin
 
 LARGE = 256
 
+# zlib's level for the thumbnails written. Pillow's default (6) took
+# 12.4 ms a thumbnail of the dev library's, as long as decoding its cover;
+# 1 takes 3.8 ms, for files 6 % larger that read back as fast.
+THUMBNAIL_COMPRESSION = 1
+
 
 @dataclass(frozen=True, slots=True)
 class Pixels:
@@ -103,7 +108,7 @@ def _write_thumbnail(
     temp = Path(name)
     try:
         with os.fdopen(fd, "wb") as file:
-            image.save(file, "PNG", pnginfo=info)
+            image.save(file, "PNG", pnginfo=info, compress_level=THUMBNAIL_COMPRESSION)
         temp.replace(path)
     except OSError:
         temp.unlink(missing_ok=True)
