@@ -176,6 +176,18 @@ class MainWindow:
     def show(self) -> None:
         self.window.show()
 
+    def activate(self) -> None:
+        """Bring the window to the front, where the desktop lets it
+        (`roquette.ui.activation`)."""
+        from roquette.ui import activation
+
+        if not activation.activate():
+            print(
+                "roquette: couldn't bring the window to the front"
+                + ("" if activation.can_activate() else " (Wayland)"),
+                file=sys.stderr,
+            )
+
     def close(self) -> None:
         for task in self._tasks:
             task.cancel()
