@@ -287,8 +287,15 @@ class MainWindow:
             if prepare is not None:
                 prepare()
         self.window.Autoscroll.speed = speed
-        self.window.Autoscroll.running = True
         self.stopwatch.note(f"autoscroll started ({module}, {speed:.0f} px/s)")
+        # An empty pane has nothing to scroll, which the timer can't tell
+        # from rows not laid out yet: it would wait for them forever.
+        pane = self.playlist.pane
+        if module == "playlist" and (pane is None or not len(pane)):
+            self.stopwatch.note("autoscroll: the live playlist is empty")
+            self._autoscroll_finished()
+            return
+        self.window.Autoscroll.running = True
 
     def _autoscroll_finished(self) -> None:
         if self._autoscrolled == "playlist":

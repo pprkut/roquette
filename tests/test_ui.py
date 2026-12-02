@@ -223,6 +223,22 @@ def test_the_pane_shows_the_live_playlist() -> None:
     asyncio.run(main())
 
 
+def test_an_empty_playlist_isnt_autoscrolled() -> None:
+    """The measurement is over at once: the timer would wait for rows to
+    scroll through forever."""
+
+    async def main() -> None:
+        window, _, _, inbox = window_with_playlist()
+        finished: list[bool] = []
+        window.on_autoscroll_finished = lambda: finished.append(True)
+        window.start_autoscroll("playlist", 2000.0)
+        assert finished == [True]
+        assert not getattr(window.window.Autoscroll, "running", False)
+        inbox.close()
+
+    asyncio.run(main())
+
+
 def test_the_live_playlist_is_kept(tmp_path: Path) -> None:
     path = tmp_path / "state" / "playlist.m3u8"
     m3u.write(path, [Saved(b"/m/7.flac", 7, current=True), Saved(b"/m/8.flac", 8)])
