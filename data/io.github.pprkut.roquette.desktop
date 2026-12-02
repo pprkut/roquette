@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: CC0-1.0
+
+[Desktop Entry]
+Type=Application
+Name=Roquette
+GenericName=Music Player
+Comment=Play and explore the music of your beets library
+Exec=roquette
+Icon=io.github.pprkut.roquette
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=Music;Player;Audio;beets;MusicBrainz;Gapless;ReplayGain;
+StartupNotify=true
+StartupWMClass=io.github.pprkut.roquette
+SingleMainWindow=true

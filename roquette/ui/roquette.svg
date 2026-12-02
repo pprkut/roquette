@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+SPDX-License-Identifier: MIT
+-->
+<!-- Roquette's icon: a rocket leaf on a record. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <circle cx="64" cy="64" r="58" fill="#24272c"/>
+  <g fill="none" stroke="#3b4048" stroke-width="1.5">
+    <circle cx="64" cy="64" r="51"/>
+    <circle cx="64" cy="64" r="44"/>
+    <circle cx="64" cy="64" r="37"/>
+    <circle cx="64" cy="64" r="30"/>
+  </g>
+  <circle cx="64" cy="64" r="18" fill="#e9e3d0"/>
+  <circle cx="64" cy="64" r="3" fill="#24272c"/>
+  <g transform="translate(18 108) rotate(-45) scale(1.05)">
+    <path d="M0,0 L14,0" stroke="#3d7a22" stroke-width="4" stroke-linecap="round"/>
+    <path fill="#62a83c" stroke="#3d7a22" stroke-width="2" stroke-linejoin="round"
+      d="M12,-1.5 C14,-11 22,-15 26.5,-8 C27.5,-5.5 29.5,-4.5 31.5,-5.5
+         C34,-15 44,-18 46.5,-9.5 C47.5,-6.5 50,-6.5 52.5,-8.5
+         C57,-21 80,-25 94,-13 C103,-5 103,5 94,13
+         C80,25 57,21 52.5,8.5 C50,6.5 47.5,6.5 46.5,9.5
+         C44,18 34,15 31.5,5.5 C29.5,4.5 27.5,5.5 26.5,8
+         C22,15 14,11 12,1.5 Z"/>
+    <path d="M13,0 C40,-1 70,-1 90,0" fill="none" stroke="#b6df98" stroke-width="2" stroke-linecap="round"/>
+    <path d="M26,-1 L22,-8 M26,1 L22,8 M46,-1 L41,-10 M46,1 L41,10 M66,-1 L62,-12 M66,1 L62,12"
+      fill="none" stroke="#b6df98" stroke-width="1.3" stroke-linecap="round"/>
+  </g>
+</svg>

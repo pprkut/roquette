@@ -99,6 +99,9 @@ component Navigation inherits FocusScope {
 
 export component MainWindow inherits Window {
     title: "Roquette";
+    // For the task bar where the .desktop file isn't installed (from the
+    // checkout); it has the same icon.
+    icon: @image-url("roquette.svg");
     // The size of the last time (the UI state), and the size now.
     in property <length> initial-width: 1280px;
     in property <length> initial-height: 800px;

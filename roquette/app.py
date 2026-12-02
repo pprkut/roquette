@@ -154,11 +154,14 @@ def run(args: argparse.Namespace) -> int:
     stopwatch.note(f"Slint backend: {os.environ['SLINT_BACKEND']}")
     import slint
 
+    from roquette import APP_ID
     from roquette.library.query import QueryError
     from roquette.library.service import LibraryService
     from roquette.ui import window as ui
 
     stopwatch.mark("imports done")
+    # The desktop finds the .desktop file, and its icon, by it.
+    slint.set_xdg_app_id(APP_ID)
 
     if args.floor:
         # Python, beets, Slint and GStreamer loaded, an empty window.

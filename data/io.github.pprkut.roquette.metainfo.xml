@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+SPDX-License-Identifier: CC0-1.0
+-->
+<component type="desktop-application">
+  <id>io.github.pprkut.roquette</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Roquette</name>
+  <summary>Play and explore the music of your beets library</summary>
+  <developer id="io.github.pprkut">
+    <name>Heinz Wiesinger</name>
+  </developer>
+  <description>
+    <p>
+      Roquette is a music player for obsessive-compulsive music geeks,
+      built on a beets library. beets manages the music and everything
+      Roquette knows about it; Roquette plays it and shows what beets
+      and MusicBrainz know.
+    </p>
+    <ul>
+      <li>The collection by artist, release, disc and track, searched with beets queries</li>
+      <li>Gapless playback with ReplayGain from the beets database, by track or by album</li>
+      <li>A live playlist that is kept from one start to the next</li>
+      <li>Media keys and the desktop's media controls through MPRIS</li>
+      <li>Little memory and processor time</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.pprkut.roquette.desktop</launchable>
+  <provides>
+    <binary>roquette</binary>
+    <dbus type="user">org.mpris.MediaPlayer2.roquette</dbus>
+  </provides>
+  <url type="homepage">https://github.com/pprkut/roquette</url>
+  <url type="bugtracker">https://github.com/pprkut/roquette/issues</url>
+  <url type="vcs-browser">https://github.com/pprkut/roquette</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <keywords>
+    <keyword>beets</keyword>
+    <keyword>MusicBrainz</keyword>
+    <keyword>Gapless</keyword>
+    <keyword>ReplayGain</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+</component>

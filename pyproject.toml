@@ -96,10 +96,18 @@ path = "roquette/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["roquette", "beetsplug"]
 
+# The desktop's files, installed under the prefix's share/ (desktops
+# look in /usr/local/share and ~/.local/share, too).
+[tool.hatch.build.targets.wheel.shared-data]
+"data/io.github.pprkut.roquette.desktop" = "share/applications/io.github.pprkut.roquette.desktop"
+"data/io.github.pprkut.roquette.metainfo.xml" = "share/metainfo/io.github.pprkut.roquette.metainfo.xml"
+"roquette/ui/roquette.svg" = "share/icons/hicolor/scalable/apps/io.github.pprkut.roquette.svg"
+
 [tool.hatch.build.targets.sdist]
 include = [
     "/roquette",
     "/beetsplug",
+    "/data",
     "/tests",
     "/LICENSES",
     "/README.rst",

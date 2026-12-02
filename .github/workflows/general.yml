@@ -75,6 +75,26 @@ jobs:
           persist-credentials: false
       - uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888 # v1.52.2
 
+  # The .desktop file and the AppStream metadata, as the desktops and
+  # software centres read them.
+  data:
+    name: Desktop file and AppStream metadata
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the validators
+        run: |
+          sudo apt-get update --quiet --quiet
+          sudo apt-get install --quiet --quiet --yes --no-install-recommends desktop-file-utils appstream
+      - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
+        with:
+          tool: just
+      - run: just validate-data
+
   # The workflows and actions, for the mistakes zizmor knows: injections,
   # credentials, unpinned actions, too many permissions.
   zizmor:

@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 # SPDX-License-Identifier: CC0-1.0
 
+# The application's id: the .desktop file's name, the icon's, the
+# AppStream component's and the window's (Wayland app id, X11 WM_CLASS).
+appid := 'io.github.pprkut.roquette'
+
 # List the recipes
 default:
     @just --list
@@ -8,6 +12,25 @@ default:
 # Run roquette from the checkout, on the development copy of the beets data
 run *args:
     BEETSDIR=dev/beets python3 -m roquette {{args}}
+
+# Install the .desktop file and the icon into ~/.local/share, for Roquette run from the checkout on dev/beets (as `just run`): the desktop's launcher, task bar and media controls then know it
+install-desktop:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    install -Dm0644 roquette/ui/roquette.svg "$data/icons/hicolor/scalable/apps/{{appid}}.svg"
+    mkdir -p "$data/applications"
+    sed -e 's|^Exec=roquette$|Exec=env BEETSDIR=dev/beets python3 -m roquette|' \
+        -e '/^Exec=/a Path={{justfile_directory()}}' \
+        data/{{appid}}.desktop > "$data/applications/{{appid}}.desktop"
+    echo "installed $data/applications/{{appid}}.desktop"
+
+# Remove what install-desktop installed
+uninstall-desktop:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    rm -f "$data/applications/{{appid}}.desktop" "$data/icons/hicolor/scalable/apps/{{appid}}.svg"
 
 # Copy the beets config and library into dev/beets (read-only on the live data); --force replaces the copy
 dev-library *args:
@@ -47,6 +70,7 @@ check: reuse lint format-check typecheck test
     @{{just_executable()}} _optional editorconfig-checker editorconfig
     @{{just_executable()}} _optional shellcheck shellcheck
     @{{just_executable()}} _optional zizmor zizmor
+    @{{just_executable()}} _optional desktop-file-validate validate-data
     @{{just_executable()}} _optional deptry deptry
     @{{just_executable()}} _optional twine package
     @{{just_executable()}} _ci-only licenses
@@ -96,6 +120,11 @@ shellcheck:
 # Check the GitHub workflows and actions (zizmor)
 zizmor:
     zizmor --offline .github
+
+# Validate the .desktop file and the AppStream metadata (desktop-file-utils, appstream), offline
+validate-data:
+    desktop-file-validate data/{{appid}}.desktop
+    appstreamcli validate --pedantic --no-net data/{{appid}}.metainfo.xml
 
 # Lint the Python code (ruff)
 lint:

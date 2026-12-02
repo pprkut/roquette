@@ -64,6 +64,12 @@ packages=(
 if [ "$display" = true ]; then
     packages+=(xvfb xauth libegl1 libgl1-mesa-dri)
 fi
+# - In cloud sessions, the validators of the .desktop file and the
+#   AppStream metadata (`just validate-data`), which CI's general
+#   workflow installs for itself.
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
+    packages+=(desktop-file-utils appstream)
+fi
 sudo=()
 if [ "$(id -u)" != 0 ]; then
     sudo=(sudo)
