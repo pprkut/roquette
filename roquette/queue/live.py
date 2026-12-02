@@ -380,6 +380,29 @@ class LivePlaylist:
         else:
             self.play()
 
+    def resume(self) -> None:
+        """Play: resume, or play the current entry while stopped; a start
+        on its way isn't paused."""
+        player = self.player
+        if player is None:
+            return
+        if self._pending is not None:
+            self._pending = (self._pending[0], False)
+        elif player.target is State.PAUSED:
+            player.resume()
+        elif player.target is State.STOPPED:
+            self.play()
+
+    def pause(self) -> None:
+        """Pause what plays, or the start on its way."""
+        player = self.player
+        if player is None:
+            return
+        if self._pending is not None:
+            self._pending = (self._pending[0], True)
+        elif player.target is State.PLAYING:
+            player.pause()
+
     def stop(self) -> None:
         """Stop; the current entry stays, Play plays it from its start."""
         self._requests += 1

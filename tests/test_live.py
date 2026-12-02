@@ -651,6 +651,39 @@ def test_play_pause_while_play_looks_up() -> None:
     run(scenario)
 
 
+def test_resume_and_pause() -> None:
+    """Play and Pause on their own (MPRIS'): each only one way."""
+
+    async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
+        live.pause()
+        live.resume()
+        assert player.played == [] and player.calls == []
+        live.append([item(n) for n in range(1, 4)])
+        # Stopped: Play plays the first entry; Pause doesn't.
+        live.pause()
+        live.resume()
+        # A start on its way stays as it is asked for last.
+        live.pause()
+        live.resume()
+        await live.settle()
+        assert len(player.played) == 1 and not player.played[0][1]
+        live.resume()
+        assert player.calls == []
+        live.pause()
+        live.pause()
+        assert player.calls == ["pause"]
+        live.resume()
+        live.resume()
+        assert player.calls == ["pause", "resume"]
+        # Its file known, it starts at once, and is paused then.
+        live.play(live.playlist[0])
+        live.pause()
+        assert player.played[-1][0].entry is live.playlist[0]  # type: ignore[attr-defined]
+        assert player.calls[-1] == "pause"
+
+    run(scenario)
+
+
 def test_restore() -> None:
     async def scenario(live: LivePlaylist, player: FakePlayer, _: object) -> None:
         from roquette.queue.playlist import Entry
