@@ -620,10 +620,15 @@ def test_seek_and_position(tracks: list[Audio]) -> None:
     capture = Capture()
 
     async def scenario(engine: Engine, recorder: Recorder) -> None:
+        seeked: list[float] = []
+        engine.on_seeked = seeked.append
+        engine.seek(1.0)
         engine.upcoming = SourceList((sources[0], sources[1]))
         engine.play(sources[0], paused=True)
         await until(lambda: engine.state is State.PAUSED)
         engine.seek(1.0)
+        # Stopped, there's nothing to seek in.
+        assert seeked == [1.0]
         # A flushing seek in PAUSED prerolls again before position answers.
         await until(lambda: (engine.position() or 0.0) >= 1.0)
         assert engine.position() == pytest.approx(1.0)

@@ -196,6 +196,8 @@ class Engine:
         # had nothing after it, or too many failed in a row (`MAX_SKIPS`).
         self.on_finished: Callable[[], None] | None = None
         self.on_error: Callable[[PlaybackError], None] | None = None
+        # A seek was asked for, to this position (MPRIS' Seeked).
+        self.on_seeked: Callable[[float], None] | None = None
 
         # The sizes the sink's description sets, which stay.
         self._sizes_set = sizes_set(sink)
@@ -404,6 +406,8 @@ class Engine:
         if self._target is State.STOPPED:
             return
         seconds = max(0.0, seconds)
+        if self.on_seeked is not None:
+            self.on_seeked(seconds)
         if self._seek_to is not None:
             # It's opened again already: seek there instead.
             self._seek_to = seconds
