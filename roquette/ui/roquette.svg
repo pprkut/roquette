@@ -5,11 +5,12 @@ SPDX-License-Identifier: MIT
 -->
 <!-- Roquette's icon: a rocket leaf on a record. The record is mid-grey
 with a lighter rim: a black one disappears on dark title bars and
-panels (Breeze Dark's are about #2a2e32). -->
+panels (Breeze Dark's are about #2a2e32). Two reflections show it's
+vinyl. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-
   <circle cx="64" cy="64" r="58" fill="#4d535c"/>
   <g fill="none" stroke="#61676f" stroke-width="1.5"><circle cx="64" cy="64" r="51"/><circle cx="64" cy="64" r="44"/><circle cx="64" cy="64" r="37"/><circle cx="64" cy="64" r="30"/></g>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.4" stroke-linecap="round"><path d="M27,40 A44,44 0 0 1 45,24" stroke-width="6"/><path d="M101,88 A44,44 0 0 1 83,104" stroke-width="6"/><path d="M19.5,53 A46,46 0 0 1 23.5,42" stroke-width="3"/></g>
   <circle cx="64" cy="64" r="57" fill="none" stroke="#9aa0a8" stroke-width="2.5"/>
   <circle cx="64" cy="64" r="18" fill="#e9e3d0"/>
   <circle cx="64" cy="64" r="3" fill="#24272c"/>
