@@ -276,6 +276,7 @@ roquette/
   settings/    The `roquette:` config section, the UI state file, secrets.
   modules/     The module API and the modules (view models only).
   mpris/       MPRIS D-Bus service.
+  instance.py  One Roquette at a time: a second start hands over.
   ui/          Slint glue: .slint files, models, adapters for the
                view models.
   app.py       Wiring.
@@ -602,9 +603,13 @@ From here on every milestone ships with tests.
   made again, a selection of entries, drops where they're dropped, see
   `docs/decisions/0011-playlist-pane.md`)* One line per track,
   reordering, removing, current track marker, jump to track.
-- **M8 — Desktop integration.** MPRIS (media keys, Plasma's media
-  controls), single instance, `.desktop` file, icon, AppStream metadata;
-  CI validates the `.desktop` file and the metadata.
+- **M8 — Desktop integration.** *(done: MPRIS with dbus-fast, imported
+  once the window is filled; one Roquette at a time through a socket in
+  the runtime directory, a second start hands over to it; the window
+  brought to the front on X11 only; see
+  `docs/decisions/0012-desktop-integration.md`)* MPRIS (media keys,
+  Plasma's media controls), single instance, `.desktop` file, icon,
+  AppStream metadata; CI validates the `.desktop` file and the metadata.
 
 **Milestone: MVP** — browse, queue and play music, gapless and with
 ReplayGain, within the budgets, including the 8-hour run.
@@ -726,8 +731,8 @@ One milestone each, in an order decided at the time:
 - CI (`.github/workflows/`) is split by when the checks run, and its jobs
   run the `justfile`'s recipes, so `just check` runs what CI runs:
   - `general.yml`, on every push: REUSE, typos, EditorConfig, shellcheck
-    (`scripts/`), zizmor (the workflows); from M8 the `.desktop` file and
-    the AppStream metadata.
+    (`scripts/`), zizmor (the workflows), the `.desktop` file and the
+    AppStream metadata (from M8).
   - `dependencies.yml`, on every push and weekly: the dependencies'
     licences (`pip-licenses`, the list from "Licensing"), security
     advisories (`pip-audit`), unused, missing and transitive-only
