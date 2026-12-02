@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: MIT
 
 import asyncio
+import sqlite3
 from array import array
 from collections.abc import Callable, Coroutine
 from typing import Any
+
+import pytest
 
 from roquette.library.index import ReleaseText, TrackText
 from roquette.modules.covers import CoverGrid, cover_text
@@ -170,6 +173,35 @@ def test_row_text_missing_ids() -> None:
         text.get(9)
         await asyncio.sleep(0.01)
         assert reader.asked == [[1, 9], [9]]
+
+    run(main)
+
+
+def test_row_text_read_failing(capsys: pytest.CaptureFixture[str]) -> None:
+    """Reported once until a read works again; the ids are read again."""
+
+    async def main() -> None:
+        fail = True
+
+        async def load(ids: list[int]) -> dict[int, TrackText]:
+            if fail:
+                raise sqlite3.OperationalError("database is locked")
+            return {i: TRACKS[i] for i in ids}
+
+        loaded: list[list[int]] = []
+        text: RowText[TrackText] = RowText(load, loaded.append)
+        for _ in range(2):
+            assert text.get(1) is None
+            await asyncio.sleep(0.01)
+        assert loaded == []
+        assert capsys.readouterr().err == (
+            "roquette: the library can't be read: database is locked\n"
+        )
+        fail = False
+        text.get(1)
+        await asyncio.sleep(0.01)
+        assert loaded == [[1]]
+        assert text.get(1) == TRACKS[1]
 
     run(main)
 

@@ -30,6 +30,8 @@ reader as above.
 """
 
 import asyncio
+import sqlite3
+import sys
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable
 
@@ -70,6 +72,9 @@ class RowText[T]:
         self._tasks: set[asyncio.Task[None]] = set()
         # Text read before a `clear()` is dropped when it arrives.
         self._generation = 0
+        # A read failed, and was reported: the next failures aren't,
+        # until a read works again.
+        self._failing = False
         # How many reads through the reader and right away, for the
         # measurements.
         self.reads = 0
@@ -181,9 +186,16 @@ class RowText[T]:
         self.reads += 1
         try:
             found = await self._load(ids)
+        except sqlite3.Error as error:
+            # The rows stay empty, and are read again when they're shown.
+            if not self._failing:
+                print(f"roquette: the library can't be read: {error}", file=sys.stderr)
+                self._failing = True
+            return
         finally:
             if generation == self._generation:
                 self._loading.difference_update(ids)
+        self._failing = False
         if generation != self._generation:
             return
         self._found(ids, found)
