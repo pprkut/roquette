@@ -278,13 +278,15 @@ scroll() {
 }
 
 # Writes a live playlist of the whole library into $1/roquette/ (an
-# XDG_STATE_HOME of its own), as paths, which roquette finds in beets.
+# XDG_STATE_HOME of its own), as roquette saves it: each path with its
+# item's id, by which roquette finds the tracks whose paths beets prints
+# changed (bytes that aren't UTF-8).
 queue_library() {
     mkdir -p "$1/roquette"
     {
         echo "#EXTM3U"
         # shellcheck disable=SC2016 # beets' template
-        beet ls -f '$path'
+        beet ls -f $'#ROQUETTE:item=$id\n$path'
     } >"$1/roquette/playlist.m3u8"
 }
 
@@ -392,7 +394,8 @@ for v in "${variants[@]}"; do
         # Restored at each start; the runs write it again as it is.
         queued=$OUT_DIR/queued-state
         queue_library "$queued"
-        entries=$(($(wc -l <"$queued/roquette/playlist.m3u8") - 1))
+        # grep -c fails when it counts none.
+        entries=$(grep -c '^#ROQUETTE:' "$queued/roquette/playlist.m3u8" || true)
         if ((entries == 0)); then
             # Nothing to scroll through: the scroll would wait for SCROLL_SECS.
             log "== $v: the live playlist skipped, beet ls found no tracks"
