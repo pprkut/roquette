@@ -129,10 +129,7 @@ class MprisBridge:
             self.window.live.previous()
 
     def position(self) -> float:
-        engine = self.window.engine
-        if self.window.transport.playing is None or engine is None:
-            return 0.0
-        return engine.position() or 0.0
+        return self.window.transport.position()
 
     def seek_to(self, position: float) -> None:
         self.window.transport.seek(position)

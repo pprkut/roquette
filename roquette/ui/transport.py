@@ -122,6 +122,19 @@ class TransportControls:
     def state(self) -> State:
         return self._state
 
+    def position(self) -> float:
+        """Seconds into the track shown, 0 without one. While a track
+        change waits for the sink's buffer, the engine's position is the
+        next track's: then the track shown ends as the delay does."""
+        if self._playing is None or self.engine is None:
+            return 0.0
+        if self._pending is not None:
+            left = self._pending_left
+            if self._pending_timer is not None:
+                left = self._pending_due - asyncio.get_running_loop().time()
+            return max(0.0, float(self.view.duration) - max(0.0, left))
+        return self.engine.position() or 0.0
+
     @property
     def cover(self) -> Path | None:
         """The cover file of the track shown, once it's known."""

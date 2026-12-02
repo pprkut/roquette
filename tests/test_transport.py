@@ -163,6 +163,34 @@ def test_a_track_change_waiting_waits_while_paused_and_not_for_a_seek() -> None:
     run(scenario, delay=0.05)
 
 
+def test_the_position_while_a_track_change_waits() -> None:
+    """The engine's is the next track's: the track shown ends as the
+    delay does."""
+
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        assert controls.position() == 0.0
+        controls.started(source(1), GAIN)
+        controls.state_changed(State.PLAYING)
+        engine.at = 59.0
+        assert controls.position() == 59.0
+        controls.started(source(2), GAIN)
+        engine.at = 0.5
+        assert 59.0 <= controls.position() <= 59.01
+        await asyncio.sleep(0.5)
+        controls.state_changed(State.PAUSED)
+        assert 59.5 <= controls.position() <= 59.6
+        await asyncio.sleep(0.2)
+        assert 59.5 <= controls.position() <= 59.6
+        controls.state_changed(State.PLAYING)
+        await asyncio.sleep(0.6)
+        assert controls.view.title == "Track 2"
+        assert controls.position() == 0.5
+
+    run(scenario, delay=1.0)
+
+
 def test_a_track_change_that_flushes_is_shown_at_once() -> None:
     """Next, Previous or a click start the track anew: heard at once."""
 

@@ -171,8 +171,11 @@ offered to other programs yet.
   bridge when what the transport bar shows changes (`on_changed`); the
   bridge compares the properties with the last ones and announces those
   that differ (PropertiesChanged). The position is read from the engine
-  when a client asks; seeks (the seek bar, Previous back to the start,
-  MPRIS) are announced with `Seeked` (`Engine.on_seeked`). dbus-fast
+  when a client asks, in the track shown: while a gapless track change
+  waits for the sink's buffer, the engine's is the next track's, and
+  the one shown ends as the delay does. Seeks (the seek bar, Previous
+  back to the start, MPRIS) are announced with `Seeked`
+  (`Engine.on_seeked`), after a track change waiting is shown. dbus-fast
   reads the bus' socket through the event loop's selector: no thread,
   no timer.
 - **Started once GStreamer is loaded**, after the window is filled:
