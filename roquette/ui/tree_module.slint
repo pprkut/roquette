@@ -319,7 +319,8 @@ component TreeItem inherits Rectangle {
     }
 
     // On top of the row's: a click on the triangle expands or collapses
-    // the row, a double-click doesn't add it to the playlist.
+    // the row, a double-click doesn't add it to the playlist. A right
+    // click opens the row's menu, as on the rest of the row.
     if root.entry.expandable: TouchArea {
         x: root.indent - 4px;
         y: content.y;
@@ -328,6 +329,15 @@ component TreeItem inherits Rectangle {
         clicked => {
             root.clicked();
             root.toggle();
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.clicked();
+                menu-area.show({
+                    x: self.x + self.mouse-x - menu-area.x,
+                    y: self.y + self.mouse-y - menu-area.y,
+                });
+            }
         }
     }
 }
