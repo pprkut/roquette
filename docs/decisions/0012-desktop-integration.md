@@ -96,7 +96,9 @@ a second start costs about as much as Python's.
   `--scale`): `just measure` and the smoke tests run beside a Roquette
   in use. So does a session without a runtime directory.
 - **What can go wrong**: a socket left by a Roquette that ended without
-  removing it refuses connections and is replaced. One whose Roquette
+  removing it refuses connections and is replaced, holding a lock
+  (`instance.lock` beside it), so that of two starts replacing it at
+  once, the second hands over to the first. One whose Roquette
   doesn't answer within 3 s (hung), or a socket that can't be made,
   lets the start open a second window, with a note: a player that
   can't start is worse than two. Each Roquette removes only its own
@@ -180,7 +182,8 @@ need 4.0, the lowest version allowed.
 ## Tests
 
 - `tests/test_instance.py`: the hand-over, a refused query, a socket
-  left behind or not answering, measured runs apart, the messages of a
+  left behind (and two starts replacing it) or not answering, measured
+  runs apart, the messages of a
   second start.
 - `tests/test_mpris.py`: the properties and their changes, metadata,
   Seek and SetPosition; and on a session bus of its own (`dbus-daemon`,
