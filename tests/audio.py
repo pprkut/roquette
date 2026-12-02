@@ -10,8 +10,10 @@ output is compared with them.
 """
 
 import asyncio
-import faulthandler
+import os
 import random
+import subprocess
+import sys
 import time
 from array import array
 from collections.abc import Awaitable, Callable, Sequence
@@ -38,6 +40,13 @@ TOLERANCE = 1e-6
 # How long after its timeout a test that's still running ends the test
 # run (see `run`).
 WATCHDOG_GRACE = 30.0
+
+# The watchdog: aborts the process `argv[2]` after `argv[1]` seconds.
+_WATCHDOG = """
+import os, signal, sys, time
+time.sleep(float(sys.argv[1]))
+os.kill(int(sys.argv[2]), signal.SIGABRT)
+"""
 
 
 class Audio:
@@ -158,6 +167,11 @@ def run(
     being shut down (docs/decisions/0004-playback-engine.md), and the
     event loop's thread may be the one that's stuck, or wait for it when
     the engine closes.
+
+    The watchdog is a process of its own, as a thread of this one may
+    need the GIL, and it aborts the tests: pytest's faulthandler prints
+    the Python stacks, and in CI the core dump gives the native ones
+    (the workflow's "Backtraces of crashes").
     """
     recorder: Recorder | None = None
 
@@ -174,11 +188,20 @@ def run(
         finally:
             engine.close()
 
-    faulthandler.dump_traceback_later(timeout + WATCHDOG_GRACE, exit=True)
+    watchdog = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            _WATCHDOG,
+            str(timeout + WATCHDOG_GRACE),
+            str(os.getpid()),
+        ]
+    )
     try:
         asyncio.run(main())
     finally:
-        faulthandler.cancel_dump_traceback_later()
+        watchdog.kill()
+        watchdog.wait()
     assert recorder is not None
     return recorder
 
