@@ -190,6 +190,13 @@ class PlaylistPane:
                 new[start : len(new) - end]
             )
             self.selected -= gone
+            if self._waiting:
+                # The rows shown at most, unlike `gone` (a Clear's all).
+                self._waiting = {
+                    i: left
+                    for i, waiting in self._waiting.items()
+                    if (left := waiting - gone)
+                }
             if self._pressed in gone:
                 self._pressed = None
             # The selection was removed: the entry after it is selected,

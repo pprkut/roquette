@@ -418,6 +418,8 @@ def test_text_for_an_entry_removed_meanwhile() -> None:
         pane.row(0)
         pane.row(1)
         pane.update(pane.entries[1:])
+        # Not kept while it's read: the read may never arrive.
+        assert list(pane._waiting) == [2]
         await asyncio.sleep(0.01)
         assert loaded == [[0]]
 
