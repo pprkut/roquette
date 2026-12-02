@@ -144,7 +144,17 @@ def test_a_track_change_waiting_waits_while_paused_and_not_for_a_seek() -> None:
         assert view.title == "Track 2"
         controls.started(source(3), GAIN)
         engine.current = source(3)
+        # Shown before the seek, which MPRIS tells of in the track shown.
+        seeking: list[str] = []
+        seek = engine.seek
+
+        def seek_seen(seconds: float) -> None:
+            seeking.append(view.title)
+            seek(seconds)
+
+        engine.seek = seek_seen  # type: ignore[method-assign]
         view.seek(30.0)
+        assert seeking == ["Track 3"]
         assert view.title == "Track 3"
         assert view.position == 30.0
         await asyncio.sleep(0.1)

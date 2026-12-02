@@ -413,9 +413,11 @@ class TransportControls:
 
     def _seek(self, position: float) -> None:
         if self.engine is not None and self.engine.current is not None:
-            self.engine.seek(position)
             # The seek flushes the sink: a track change waiting is heard.
+            # Shown first, so that MPRIS tells of the seek (the engine's
+            # `on_seeked`) in the track it names.
             self._show_pending()
+            self.engine.seek(position)
             self._show_position(position)
 
     def _set_repeat(self, mode: str) -> None:
