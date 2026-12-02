@@ -32,8 +32,28 @@ with ReplayGain; the playlist is kept from one start to the next. The
 transport bar has Stop (its menu stops after the current track), repeat and
 shuffle (a click goes to the next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
-details behind a click on the speaker. Not much more yet. The roadmap is in
+details behind a click on the speaker. The media keys and the desktop's media
+controls work through MPRIS. Not much more yet. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
+
+On the desktop
+--------------
+
+Installed (``pip install``), Roquette brings its ``.desktop`` file, its icon
+and its AppStream metadata, under the id ``io.github.pprkut.roquette``.
+
+One Roquette runs at a time: starting it again brings the running one's window
+to the front, and ``roquette --play QUERY`` makes the running one play what the
+query finds. The other options only apply when Roquette starts. On Wayland the
+window can't be brought to the front (Slint's Python bindings don't let
+Roquette pass the launcher's activation token on); on X11 it comes to the front,
+minimised or not.
+
+Roquette is an MPRIS player (``org.mpris.MediaPlayer2.roquette``), so the media
+keys and the desktop's media controls (Plasma's, ``playerctl``) play,
+pause, skip, seek and set the volume, which is the volume control's percentage
+(up to 150 %). Repeat and shuffle are MPRIS' loop status and shuffle; turning
+shuffle on there shuffles tracks.
 
 Your beets library
 ------------------
@@ -109,8 +129,8 @@ Development
 -----------
 
 Roquette needs Python 3.12 or later, beets 2.14 or later, the Python bindings of
-`Slint <https://slint.dev/>`_ (1.18.1b1 or later), Pillow, and PyGObject with
-GStreamer. It runs from the checkout, without installing; tasks are recipes of a
+`Slint <https://slint.dev/>`_ (1.18.1b1 or later), Pillow, PyGObject with
+GStreamer, and dbus-fast (4.0 or later). It runs from the checkout, without installing; tasks are recipes of a
 ``justfile`` (`just <https://just.systems/>`_):
 
 - ``just dev-library`` copies your beets config and library into ``dev/beets``.
@@ -118,6 +138,11 @@ GStreamer. It runs from the checkout, without installing; tasks are recipes of a
   Music files are never written.
 - ``just run`` starts Roquette on that copy; ``just run --play QUERY`` plays
   what a beets query finds (``just run --help`` lists the options).
+- ``just install-desktop`` installs the ``.desktop`` file and the icon into
+  ``~/.local/share`` for Roquette run from the checkout on that copy, so that the
+  launcher starts it and the task bar and media controls show its icon
+  (``just uninstall-desktop`` removes them). ``just validate-data`` validates
+  the ``.desktop`` file and the AppStream metadata.
 - ``just fake-library`` makes a fake library of the same size with generated
   covers in ``build/fake-library``, for running Roquette without one
   (``BEETSDIR=build/fake-library/beets``).
@@ -128,8 +153,9 @@ GStreamer. It runs from the checkout, without installing; tasks are recipes of a
   while ``beet`` does, and loading the beets plugins.
 - ``just check`` runs the checks CI runs (ruff, mypy, pytest, REUSE, typos, …);
   tools that aren't installed are skipped locally.
-- ``just test-display`` runs the tests that open windows, under Xvfb: a smoke
-  test that starts Roquette, plays and scrolls each module. ``python3 -m
+- ``just test-display`` runs the tests that open windows, under Xvfb: smoke
+  tests that start Roquette, play and scroll each module, hand a second start
+  over to a running Roquette, and drive it through MPRIS. ``python3 -m
   tests.playable DIR`` makes the small library it plays, with generated FLAC
   files, for ``BEETSDIR=DIR/beets``.
 
