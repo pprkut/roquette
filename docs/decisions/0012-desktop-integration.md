@@ -185,7 +185,39 @@ need 4.0, the lowest version allowed.
 
 ## Measurements
 
-Pending: `just measure` under Xvfb on the fake library, M7 against M8.
+`SCENARIOS="startup idle" just measure femtovg software` under Xvfb
+(llvmpipe) with a session bus of its own (`dbus-run-session`) on the
+fake library, M7 (`master`, b6bddb8) and M8 in turns, twice (M7, M8,
+M7, M8); startup the median of 5 runs in ms from starting `python3`,
+idle after 5 s for 30 s. Each cell is the two rounds:
+
+| variant | what | M7 | M8 |
+|---|---|---|---|
+| femtovg | window created | 329.8, 310.9 | 354.5, 321.3 |
+| femtovg | library loaded | 544.4, 471.9 | 530.3, 533.6 |
+| femtovg | idle RSS / PSS MiB | 237.6 / 213.2, 232.7 / 208.3 | 235.7 / 211.3, 235.1 / 210.7 |
+| femtovg | the floor's RSS MiB | 184.1, 183.8 | 184.1, 183.9 |
+| software | window created | 344.4, 322.9 | 330.9, 322.1 |
+| software | library loaded | 502.4, 489.1 | 474.1, 453.3 |
+| software | idle RSS / PSS MiB | 120.2 / 114.8, 120.4 / 114.9 | 123.0 / 117.5, 123.2 / 117.7 |
+| software | the floor's RSS MiB | 88.0, 87.7 | 88.1, 88.1 |
+
+- **MPRIS costs 2.8 MiB** RSS and PSS idle (the software renderer,
+  whose figures vary by 0.2 MiB between runs); with FemtoVG the rounds
+  vary by 5 MiB, more than that. On the desktop, idle with FemtoVG was
+  under the budget of 225 MiB RSS at M7 (`docs/decisions/0007-main-window.md`);
+  2.8 MiB is to be checked there.
+- **Idle stays at 0.0 % CPU**, with the threads of M7 (19 with
+  FemtoVG, 10 with the software renderer): dbus-fast adds no thread and
+  no timer.
+- **Startup** is M7's within the runs' spread: the claim of the socket
+  is before beets is imported and costs well under a millisecond;
+  MPRIS is on the bus about 500 ms from the start, after the window is
+  filled, and doesn't delay it.
+- Playing isn't measured: MPRIS announces a change only when the
+  transport bar shows one (a track, the state), so the wake-ups of M5's
+  figures stand. Not measured on the desktop's session bus either,
+  where Plasma's media controls read the properties.
 
 ## Consequences and open issues
 
