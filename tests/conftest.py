@@ -232,6 +232,19 @@ def collected() -> Iterator[None]:
     gc.collect()
 
 
+@pytest.fixture(autouse=True)
+def runtime_dir(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """A runtime directory of the test's own (beside `tmp_path`, which
+    tests expect empty): a Roquette started in a test doesn't hand over
+    to the one the user runs."""
+    directory = tmp_path_factory.mktemp("run")
+    directory.chmod(0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(directory))
+    return directory
+
+
 @pytest.fixture
 def beets_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """No plugins loaded, and beets' global state reset afterwards."""
