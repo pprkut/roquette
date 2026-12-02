@@ -27,12 +27,15 @@ loop (`Instance.serve`).
 import asyncio
 import fcntl
 import json
+import logging
 import os
 import socket
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # How long a start waits for the running Roquette to answer, and with
 # --play, for it to look up the tracks (it may be starting itself).
@@ -188,8 +191,14 @@ class Instance:
                     other = one_line(self.library or "unknown")
                     writer.write(b"other " + other.encode("utf-8") + b"\n")
                     return
-                activate(request)
-                problem = await play(request.play) if request.play else None
+                try:
+                    activate(request)
+                    problem = await play(request.play) if request.play else None
+                except Exception as error:
+                    # Answered all the same: a start without an answer
+                    # would open a second window.
+                    log.exception("a start's request failed")
+                    problem = f"failed: {str(error) or type(error).__name__}"
                 if problem is None:
                     writer.write(b"ok\n")
                 else:

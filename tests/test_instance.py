@@ -24,22 +24,32 @@ from roquette.instance import (
 
 class Serving:
     """An instance answering on an event loop of its own thread; the
-    requests it took, and what it answers a query."""
+    requests it took, what it answers a query, and what bringing the
+    window to the front or playing raises."""
 
     def __init__(self, first: Instance) -> None:
         self.first = first
         self.taken: list[Request] = []
         self.played: list[str] = []
         self.problem: str | None = None
+        self.activate_fails: Exception | None = None
+        self.play_fails: Exception | None = None
         self.loop = asyncio.new_event_loop()
         started = threading.Event()
 
+        def activate(request: Request) -> None:
+            if self.activate_fails is not None:
+                raise self.activate_fails
+            self.taken.append(request)
+
         async def play(query: str) -> str | None:
+            if self.play_fails is not None:
+                raise self.play_fails
             self.played.append(query)
             return self.problem
 
         async def serve() -> None:
-            await first.serve(self.taken.append, play)
+            await first.serve(activate, play)
             started.set()
 
         self.thread = threading.Thread(target=self.loop.run_forever)
@@ -87,6 +97,17 @@ def test_a_query_that_cant_be_played_is_refused(serving: Serving, path: Path) ->
     assert str(refused.value) == "no tracks found"
     # Brought to the front all the same.
     assert serving.taken == [Request(play="nothing")]
+
+
+def test_a_request_that_fails(serving: Serving, path: Path) -> None:
+    """It's answered all the same, or the start would open a second
+    window."""
+    serving.play_fails = RuntimeError("the database\nis malformed")
+    with pytest.raises(Refused, match=r"^failed: the database is malformed$"):
+        instance.claim(path, Request(play="q"))
+    serving.activate_fails = ZeroDivisionError()
+    with pytest.raises(Refused, match=r"^failed: ZeroDivisionError$"):
+        instance.claim(path, Request())
 
 
 def test_a_start_on_another_beets_config(path: Path) -> None:
