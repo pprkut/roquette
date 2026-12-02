@@ -156,6 +156,8 @@ xfail_strict = true
 [tool.coverage.run]
 source = ["roquette", "beetsplug"]
 branch = true
+# Measured in the processes the tests start too (test_list_outputs).
+patch = ["subprocess"]
 
 [tool.deptry]
 # Development scripts, not part of the package; they may use what beets

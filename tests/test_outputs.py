@@ -3,6 +3,9 @@
 
 """Audio outputs as sink descriptions."""
 
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import gi
@@ -11,7 +14,6 @@ from roquette.playback.engine import make_sink
 from roquette.playback.outputs import (
     Output,
     describe,
-    list_outputs,
     name_target,
     output_of,
 )
@@ -147,8 +149,29 @@ def test_name_target() -> None:
     assert describe(fakesink) == "fakesink"
 
 
+# Checked in a process of its own, as `--list-outputs` runs it.
+_LIST_OUTPUTS = """
+from roquette.playback.outputs import Output, list_outputs
+outputs = list_outputs()
+assert all(isinstance(o, Output) for o in outputs)
+assert outputs == sorted(outputs, key=lambda o: not o.default)
+print(len(outputs))
+"""
+
+
 def test_list_outputs() -> None:
+    """In a new process: in the tests' own, after the pipelines of the
+    tests before it, GStreamer's device monitor crashed now and then in
+    CI (1.28.2), never in a new one; roquette lists the outputs only in
+    one (`--list-outputs`)."""
+    result = subprocess.run(
+        [sys.executable, "-c", _LIST_OUTPUTS],
+        cwd=Path(__file__).resolve().parent.parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
     # Without a sound server (CI), there may be none.
-    outputs = list_outputs()
-    assert all(isinstance(o, Output) for o in outputs)
-    assert outputs == sorted(outputs, key=lambda o: not o.default)
+    assert int(result.stdout) >= 0
