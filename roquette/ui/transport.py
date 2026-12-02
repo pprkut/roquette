@@ -75,6 +75,9 @@ class TransportControls:
         self.on_shown: Callable[[QueuedSource], None] | None = None
         # Gets the text and cover of a release (the library's reader).
         self.release_text: Callable[[list[int]], Any] | None = None
+        # What's shown changed: the track playing or its cover, the
+        # state, repeat or shuffle, the volume (MPRIS).
+        self.on_changed: Callable[[], None] | None = None
         # The engine's volume, a linear factor; the control shows it.
         self.volume = min(volume, volumes.factor(volumes.MAX_PERCENT))
         # The factor saved is kept until the control moves (one above
@@ -91,6 +94,8 @@ class TransportControls:
         self._pending_left = 0.0
         self._pending_due = 0.0
         self._cover_for: int | None = None
+        # The cover file of the release shown, once it's read.
+        self._cover_path: Path | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
 
         v = self.view
@@ -107,6 +112,24 @@ class TransportControls:
         v.volume_changed = self._volume_changed
         self._clear_now_playing()
         self._show_level()
+
+    @property
+    def playing(self) -> QueuedSource | None:
+        """The track shown as playing (once it's heard)."""
+        return self._playing
+
+    @property
+    def state(self) -> State:
+        return self._state
+
+    @property
+    def cover(self) -> Path | None:
+        """The cover file of the track shown, once it's known."""
+        return self._cover_path if self._playing is not None else None
+
+    def _changed(self) -> None:
+        if self.on_changed is not None:
+            self.on_changed()
 
     @property
     def saved(self) -> float:
@@ -174,6 +197,7 @@ class TransportControls:
                 self._hold_pending()
         elif self.engine is not None:
             self._show_position(self.engine.position() or 0.0)
+        self._changed()
 
     def _run_pending(self) -> None:
         if self._pending_timer is None:
@@ -213,6 +237,7 @@ class TransportControls:
         v.repeat = live.repeat.value
         v.shuffle = live.shuffle.value
         v.stop_after = live.stop_after
+        self._changed()
 
     def error(self, error: PlaybackError) -> None:
         name = error.source.path if error.source is not None else "?"
@@ -245,6 +270,7 @@ class TransportControls:
         self._show_cover(playable.album_id)
         if self.on_shown is not None:
             self.on_shown(source)
+        self._changed()
 
     def _clear_now_playing(self) -> None:
         self._playing = None
@@ -257,8 +283,10 @@ class TransportControls:
         v.duration_text = format_length(0)
         v.has_cover = False
         self._cover_for = None
+        self._cover_path = None
         self._show_position(0.0)
         self._show_level()
+        self._changed()
 
     def _show_position(self, position: float) -> None:
         self.view.position = position
@@ -282,6 +310,7 @@ class TransportControls:
         if album_id == self._cover_for:
             return
         self._cover_for = album_id
+        self._cover_path = None
         self.view.has_cover = False
         if not album_id or self.covers is None or self.release_text is None:
             return
@@ -303,9 +332,11 @@ class TransportControls:
                     self._cover_for = None
                 return
             text = found.get(album_id)
-            if text is None or text.cover is None:
+            if text is None or text.cover is None or self._cover_for != album_id:
                 return
             path = text.cover
+            self._cover_path = path
+            self._changed()
             try:
                 pixels: Pixels = await self.inbox.run(
                     covers, lambda: load_cover(path, size, thumbnails)
@@ -338,6 +369,12 @@ class TransportControls:
         v.clipping = level.clipping
         v.gain_details = slint.ListModel(list(level.details))
 
+    def set_volume(self, percent: float) -> None:
+        """Set the volume control to `percent` (from MPRIS)."""
+        percent = min(max(0.0, percent), volumes.MAX_PERCENT)
+        self.view.volume = percent
+        self._volume_changed(percent)
+
     def _volume_changed(self, percent: float) -> None:
         self.volume = volumes.factor(percent)
         self.saved_volume = None
@@ -346,6 +383,7 @@ class TransportControls:
         self._show_level()
         if self.on_volume_changed is not None:
             self.on_volume_changed()
+        self._changed()
 
     # The controls
 
@@ -368,6 +406,10 @@ class TransportControls:
     def _next(self) -> None:
         if self.live is not None:
             self.live.next()
+
+    def seek(self, position: float) -> None:
+        """Go to `position` in the track shown."""
+        self._seek(position)
 
     def _seek(self, position: float) -> None:
         if self.engine is not None and self.engine.current is not None:

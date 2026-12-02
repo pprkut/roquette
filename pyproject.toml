@@ -29,6 +29,9 @@ dependencies = [
     # beets' config layer, whose errors roquette reports; beets needs
     # 2.2 too.
     "confuse>=2.2",
+    # MPRIS on the session bus, asyncio-native; 4.0 for typed signatures
+    # (typing.Annotated).
+    "dbus-fast>=4.0",
     # The FMPS_RATING tag as a field of the beets plugin; beets uses it
     # for all tags.
     "mediafile>=0.17",

@@ -33,6 +33,7 @@ from roquette.threads import Inbox
 from roquette.ui import modules
 from roquette.ui.checked import checked
 from roquette.ui.modules import ModuleUi
+from roquette.ui.mpris import MprisBridge
 from roquette.ui.playlist import PlaylistView
 from roquette.ui.transport import TransportControls
 
@@ -144,6 +145,9 @@ class MainWindow:
             on_volume_changed=self._save_state,
         )
         self.transport.on_shown = self._shown
+        # The player on the session bus, once started (`start_mpris`).
+        self.mpris = MprisBridge(self)
+        self.transport.on_changed = self.mpris.changed
 
         self.playlist = PlaylistView(w, self.actions)
 
@@ -191,6 +195,7 @@ class MainWindow:
     def close(self) -> None:
         for task in self._tasks:
             task.cancel()
+        self.mpris.close()
         self.actions.close()
         self.host.close()
         self.transport.close()
@@ -214,6 +219,7 @@ class MainWindow:
             self.live.attach(engine)
         engine.on_state_changed = self._state_changed
         engine.on_error = self.transport.error
+        engine.on_seeked = self.mpris.seeked
         self.transport.attach(engine)
 
     def set_library(self, library: LibraryService, collection: Collection) -> None:
@@ -254,6 +260,17 @@ class MainWindow:
         index = collection.index
         tracks, releases = len(index.tracks) * scale, len(index.releases) * scale
         self.window.status = f"{tracks:,} tracks\n{releases:,} releases"
+
+    def start_mpris(self) -> None:
+        """Put the player on the session bus, for the desktop's media
+        controls and media keys."""
+
+        async def start() -> None:
+            name = await self.mpris.start()
+            if name is not None:
+                self.stopwatch.mark(f"MPRIS on the session bus ({name})")
+
+        self._spawn(start())
 
     def ui_state(self) -> UiState:
         """The state to keep for the next start."""

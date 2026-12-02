@@ -11,12 +11,14 @@ that keeps time, and scrolling a module from top to bottom
 (`--autoscroll`), after which it quits.
 """
 
+import asyncio
 import os
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -43,8 +45,12 @@ def beets_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def environment(beets_dir: Path, home: Path, renderer: str) -> dict[str, str]:
+    """Without the session bus (on the desktop): MPRIS clients there
+    don't hear of these Roquettes."""
+    environ = dict(os.environ)
+    environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
     return {
-        **os.environ,
+        **environ,
         "BEETSDIR": str(beets_dir),
         "XDG_STATE_HOME": str(home / "state"),
         "XDG_CACHE_HOME": str(home / "cache"),
@@ -199,3 +205,74 @@ def test_a_second_start_hands_over(beets_dir: Path, tmp_path: Path) -> None:
     assert not socket.exists()
     saved = (tmp_path / "state" / "roquette" / "playlist.m3u8").read_text()
     assert saved.count("#ROQUETTE:item=") == 4, saved
+
+
+def test_mpris(beets_dir: Path, tmp_path: Path, bus_address: str) -> None:
+    """On a session bus, the player plays, pauses and quits through
+    MPRIS."""
+    from dbus_fast.aio import MessageBus
+
+    env = {
+        **environment(beets_dir, tmp_path, "software"),
+        "DBUS_SESSION_BUS_ADDRESS": bus_address,
+    }
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "roquette",
+            "--measure",
+            "--play",
+            "album:Wall",
+            "--audio-sink",
+            "fakesink sync=true",
+        ],
+        cwd=REPOSITORY,
+        env=env,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    name = "org.mpris.MediaPlayer2.roquette"
+    path = "/org/mpris/MediaPlayer2"
+
+    async def drive() -> None:
+        bus = await MessageBus(bus_address).connect()
+        try:
+            dbus: Any = bus.get_proxy_object(
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                await bus.introspect("org.freedesktop.DBus", "/org/freedesktop/DBus"),
+            ).get_interface("org.freedesktop.DBus")
+            while not await dbus.call_name_has_owner(name):
+                assert process.poll() is None
+                await asyncio.sleep(0.05)
+            proxy = bus.get_proxy_object(name, path, await bus.introspect(name, path))
+            player: Any = proxy.get_interface("org.mpris.MediaPlayer2.Player")
+            while await player.get_playback_status() != "Playing":
+                await asyncio.sleep(0.05)
+            metadata = await player.get_metadata()
+            assert metadata["xesam:album"].value == "The Wall"
+            assert metadata["mpris:trackid"].value.startswith(
+                "/io/github/pprkut/roquette/track/"
+            )
+            await player.call_pause()
+            while await player.get_playback_status() != "Paused":
+                await asyncio.sleep(0.05)
+            await player.set_volume(0.5)
+            assert await player.get_volume() == 0.5
+            root: Any = proxy.get_interface("org.mpris.MediaPlayer2")
+            await root.call_quit()
+        finally:
+            bus.disconnect()
+
+    try:
+        asyncio.run(asyncio.wait_for(drive(), 60))
+        # Quit ends it.
+        _, output = process.communicate(timeout=30)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            _, output = process.communicate()
+    assert process.returncode == 0, output
+    assert f"MPRIS on the session bus ({name})" in output, output
+    assert problems(output) == [], output

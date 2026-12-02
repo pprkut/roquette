@@ -48,6 +48,7 @@ done
 #   pycairo.
 # - GStreamer and its introspection data, with the base and good plugins.
 # - What the slint wheel loads at import (libinput) and for X11 windows.
+# - dbus-daemon, for the MPRIS tests' session bus of their own.
 packages=(
     libcairo2-dev
     libgirepository-2.0-dev
@@ -59,6 +60,7 @@ packages=(
     gstreamer1.0-plugins-good
     libinput10
     libxkbcommon-x11-0
+    dbus-daemon
 )
 # - Xvfb, and Mesa for the FemtoVG renderer's OpenGL.
 if [ "$display" = true ]; then

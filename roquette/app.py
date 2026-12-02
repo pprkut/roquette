@@ -353,6 +353,7 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
         window.set_engine(await gstreamer)
         stopwatch.mark("gstreamer loaded")
         ready.set()
+        window.start_mpris()
         if args.play:
             try:
                 ids = await library.query(args.play)

@@ -6,6 +6,8 @@
 
 import gc
 import os
+import shutil
+import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -265,3 +267,23 @@ def beets_dir(
 def library(beets_dir: Path, tmp_path: Path) -> Library:
     """The test library, in the config of `beets_dir`."""
     return build_library(beets_dir / "library.db", tmp_path / "music")
+
+
+@pytest.fixture
+def bus_address() -> Iterator[str]:
+    """A session bus of its own."""
+    daemon = shutil.which("dbus-daemon")
+    if daemon is None:
+        pytest.skip("no dbus-daemon")
+    process = subprocess.Popen(
+        [daemon, "--session", "--nofork", "--print-address=1"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    try:
+        assert process.stdout is not None
+        yield process.stdout.readline().strip()
+    finally:
+        process.terminate()
+        process.wait()

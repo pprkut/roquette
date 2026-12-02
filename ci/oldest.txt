@@ -6,6 +6,7 @@
 # `scripts/setup-ci.sh --oldest`.
 beets==2.14.0
 confuse==2.2.0
+dbus-fast==4.0.0
 mediafile==0.17.0
 Pillow==10.1.0
 PyGObject==3.50.0

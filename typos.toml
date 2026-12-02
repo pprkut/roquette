@@ -8,6 +8,9 @@
 gir = "gir"
 # A track title (Aphex Twin) in the playlist placeholder.
 Tha = "Tha"
+# MPRIS' signal of a seek, and what's named after it.
+Seeked = "Seeked"
+seeked = "seeked"
 
 [files]
 extend-exclude = []

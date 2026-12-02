@@ -302,6 +302,11 @@ def test_the_cover_of_the_track_playing(tmp_path: Path) -> None:
             await task
             assert view.has_cover
             assert (view.cover.width, view.cover.height) == (96, 64)
+            # Its file, for MPRIS, while a track is shown.
+            assert controls.cover is None
+            controls._playing = source(1)
+            assert controls.cover == cover
+            controls._playing = None
             # The same release again: nothing to do.
             controls._show_cover(7)
             assert not controls._tasks
@@ -394,3 +399,87 @@ def test_a_cover_that_cant_be_had_isnt_shown(
         inbox.close()
 
     asyncio.run(main())
+
+
+def test_set_volume() -> None:
+    """From MPRIS: the control moves, within its range."""
+
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        view = controls.view
+        changed: list[None] = []
+        controls.on_changed = lambda: changed.append(None)
+        controls.set_volume(50)
+        assert view.volume == 50 and engine.volume == 0.125
+        assert view.volume_text == "50 %" and controls.saved == 0.125
+        controls.set_volume(500)
+        assert view.volume == 150
+        controls.set_volume(-1)
+        assert view.volume == 0 and engine.volume == 0
+        assert len(changed) == 3
+
+    run(scenario)
+
+
+def test_what_mpris_is_told() -> None:
+    """The bridge's state follows what the transport bar shows, and its
+    controls act as the transport bar's."""
+    from roquette.library.index import PlaylistItem
+    from roquette.mpris.model import PlayerState
+    from roquette.ui.mpris import MprisBridge
+
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        raised: list[None] = []
+        window = SimpleNamespace(
+            transport=controls,
+            live=live,
+            engine=engine,
+            activate=lambda: raised.append(None),
+        )
+        bridge = MprisBridge(cast(Any, window))
+        states: list[PlayerState] = []
+        controls.on_changed = lambda: states.append(bridge.state())
+        assert bridge.state() == PlayerState()
+        assert bridge.position() == 0.0
+
+        live.on_changed = controls.playlist_changed
+        live.append([PlaylistItem(n, 0, 0, 0, f"/m/{n}.flac".encode()) for n in (1, 2)])
+        assert states[-1].entries
+        engine.current = source(1)
+        engine.target = State.PLAYING
+        controls.started(source(1), GAIN)
+        controls.state_changed(State.PLAYING)
+        state = states[-1]
+        assert state.status == "Playing" and state.volume == 1.0
+        assert state.track is not None
+        assert (state.track.id, state.track.title, state.track.length) == (
+            1,
+            "Track 1",
+            60.0,
+        )
+        engine.at = 7.5
+        assert bridge.position() == 7.5
+
+        bridge.set_repeat("playlist")
+        bridge.set_shuffle("releases")
+        assert (states[-1].repeat, states[-1].shuffle) == ("playlist", "releases")
+        assert live.repeat is Repeat.PLAYLIST and live.shuffle is Shuffle.RELEASES
+        bridge.set_volume(1.2)
+        assert states[-1].volume == 1.2
+        bridge.raise_window()
+        assert raised == [None]
+
+        bridge.seek_to(20.0)
+        assert engine.calls[-1] == "seek 20.0"
+        bridge.pause()
+        bridge.play()
+        bridge.play_pause()
+        bridge.stop()
+        assert engine.calls[-4:] == ["pause", "resume", "pause", "stop"]
+        controls.state_changed(State.STOPPED)
+        assert states[-1].status == "Stopped" and states[-1].track is None
+
+    run(scenario)
