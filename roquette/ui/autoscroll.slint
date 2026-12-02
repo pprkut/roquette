@@ -17,14 +17,18 @@ export component AutoscrollTimer {
     // The playlist's pane's, not a module's.
     in property <bool> playlist;
     in property <length> scroll-range;
+    // Laid out, and nothing to scroll: the measurement is over at once.
+    // A view that can't tell leaves it false; it's waited for instead.
+    in property <bool> fits;
     in-out property <length> content-y;
 
     Timer {
         interval: 16ms;
         running: Autoscroll.running && Autoscroll.playlist == root.playlist;
         triggered => {
-            // Nothing to scroll yet: the rows aren't there.
-            if root.scroll-range <= 0 {
+            // Nothing to scroll yet: the rows aren't there, unless they
+            // all fit.
+            if root.scroll-range <= 0 && !root.fits {
                 return;
             }
             if -root.content-y >= root.scroll-range {

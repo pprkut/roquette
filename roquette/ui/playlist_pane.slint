@@ -352,6 +352,9 @@ export component PlaylistPane inherits FocusScope {
     AutoscrollTimer {
         playlist: true;
         scroll-range: max(0px, list.content-height - list.visible-height);
+        // Rows of one height: a playlist shorter than the pane is known
+        // to be, once the pane has its height.
+        fits: list.visible-height > 0 && Playlist.rows.length * Theme.row-height <= list.visible-height;
         content-y <=> list.content-y;
     }
 }
