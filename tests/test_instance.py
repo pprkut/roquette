@@ -110,6 +110,32 @@ def test_a_socket_left_behind_is_replaced(path: Path) -> None:
     first.close()
 
 
+def test_two_starts_replacing_a_socket_left_behind(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # This start found the socket left behind, but another replaced it
+    # before this one took the lock: this one hands over to it.
+    first = instance.claim(path, Request())
+    assert first is not None
+    running = Serving(first)
+    try:
+        hand_over = instance.hand_over
+        refused: list[Request] = []
+
+        def left_behind(path: Path, request: Request) -> None:
+            if not refused:
+                refused.append(request)
+                raise ConnectionRefusedError
+            hand_over(path, request)
+
+        monkeypatch.setattr(instance, "hand_over", left_behind)
+        assert instance.claim(path, Request(token="second")) is None
+        assert running.taken == [Request(token="second")]
+        assert path.with_name("instance.lock").stat().st_mode & 0o777 == 0o600
+    finally:
+        running.close()
+
+
 def test_a_roquette_that_doesnt_answer(
     path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

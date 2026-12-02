@@ -10,7 +10,9 @@ has one (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), and the beets
 query of `--play`, if given. The running Roquette comes to the front,
 plays what the query finds, and answers `ok`, or `error` and why. A
 socket nobody listens on is left from a Roquette that ended without
-removing it, and is replaced.
+removing it, and is replaced: under a lock (`instance.lock` beside it,
+never removed), so that of two starts replacing it at the same moment,
+one runs and the other hands over to it.
 
 Blocking, with the standard library only: the claim is made before
 beets and Slint are imported. The running Roquette answers on the event
@@ -18,11 +20,12 @@ loop (`Instance.serve`).
 """
 
 import asyncio
-import errno
+import fcntl
 import json
 import os
 import socket
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -184,17 +187,39 @@ def claim(path: Path, request: Request) -> Instance | None:
         try:
             hand_over(path, request)
             return None
-        except FileNotFoundError:
+        except (FileNotFoundError, ConnectionRefusedError):
+            # None there, or one left behind.
             pass
-        except ConnectionRefusedError:
-            # Left behind.
-            path.unlink(missing_ok=True)
-        try:
-            return bind(path)
-        except OSError as error:
-            if error.errno != errno.EADDRINUSE:
-                raise
+        with locked(path):
+            # Another start may have replaced it meanwhile: then this
+            # one hands over to it.
+            if not listening(path):
+                path.unlink(missing_ok=True)
+                return bind(path)
     raise InstanceError("another Roquette holds the socket but doesn't answer")
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Hold the lock that replacing the socket at `path` takes."""
+    lock = path.with_name(path.name + ".lock")
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def listening(path: Path) -> bool:
+    """Whether a Roquette listens on `path` (it isn't asked anything)."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(TIMEOUT)
+        try:
+            connection.connect(os.fsencode(path))
+        except (FileNotFoundError, ConnectionRefusedError):
+            return False
+    return True
 
 
 def hand_over(path: Path, request: Request) -> None:
