@@ -375,7 +375,7 @@ few samples (fixed since, `method="inclusive"`).
   transactions therefore begin with `BEGIN IMMEDIATE`, taking the write
   lock before they read; the other process waits for them, and a write
   that can't begin is tried again like one that can't commit
-  (`tests/test_library_s3.py`).
+  (`tests/test_library_writes.py`).
 - **Short transactions (modify, mbsync)** are harmless: a write waits
   at most about a second, while `beet modify` commits.
 - **A long transaction (update)** holds the write lock for its whole
@@ -398,7 +398,7 @@ few samples (fixed since, `method="inclusive"`).
   version of the write strategy found it (a 0.1 s timeout hung the
   writer). `roquette/library/writes.py` works around it with a
   `Transaction` that always releases the lock and rolls back on errors;
-  `tests/test_library_s3.py` checks that beets still has the bug, to
+  `tests/test_library_writes.py` checks that beets still has the bug, to
   notice when the workaround can go. To report upstream.
 - **WAL mode** would be better for roquette's reads, but it's a
   property of the database file: it changes how `beet` and every other
@@ -500,7 +500,7 @@ Besides, it compares the first byte of each line with the string `"#"`,
 which is never equal, so comment and `#EXTINF` lines aren't skipped
 (harmless: they match no path); `playlist:name` only looks for
 `name.m3u` in `playlist_dir`, not `.m3u8`; trailing whitespace of a
-path is stripped. `tests/test_library_s3.py` notices when the query is
+path is stripped. `tests/test_library_writes.py` notices when the query is
 fixed. To report upstream. For M13: roquette writes `.m3u` files with
 paths relative to `relative_to` (the music directory by default) so
 that `playlist:` works once fixed, and reads them itself.
