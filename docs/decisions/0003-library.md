@@ -500,10 +500,13 @@ Besides, it compares the first byte of each line with the string `"#"`,
 which is never equal, so comment and `#EXTINF` lines aren't skipped
 (harmless: they match no path); `playlist:name` only looks for
 `name.m3u` in `playlist_dir`, not `.m3u8`; trailing whitespace of a
-path is stripped. `tests/test_library_writes.py` notices when the query is
-fixed. To report upstream. For M13: roquette writes `.m3u` files with
-paths relative to `relative_to` (the music directory by default) so
-that `playlist:` works once fixed, and reads them itself.
+path is stripped. **beets 2.15.0 fixed the query**: it skips comment
+lines and makes the paths relative to the music directory before
+comparing them, so `playlist:name` finds the tracks; it still looks for
+`name.m3u` only. `tests/test_library_writes.py` checks both versions.
+For M13: roquette writes `.m3u` files with paths relative to
+`relative_to` (the music directory by default), which `playlist:` finds
+from beets 2.15 on, and reads them itself.
 
 #### Found along the way
 
@@ -621,13 +624,12 @@ and arenas grow with them), not S3.
   sync ratings to other players through tags, with its caveat
   documented.
 - M13 reads and writes the M3U files itself: `.m3u` in `playlist_dir`,
-  paths relative to the `playlist` plugin's `relative_to`, as beets
-  expects once its query is fixed.
+  paths relative to the `playlist` plugin's `relative_to`, as beets'
+  query expects (fixed in beets 2.15).
 - The Statistics module (phase 5) and smart playlists rely on the
   plugin's SQL queries for ratings and play statistics.
 - To report upstream (beets): `Transaction.__exit__` keeping its lock
-  when a commit fails; the `playlist:` query comparing absolute with
-  relative paths and not skipping comments; backups of `:memory:`
+  when a commit fails; backups of `:memory:`
   databases in the current directory; queries on typed flexible
   attributes evaluated in Python.
 - The plan's budgets stand. The library's index costs about 2.3 MiB at

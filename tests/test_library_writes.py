@@ -147,16 +147,17 @@ def test_write_retrying_gives_up() -> None:
         writes.write_retrying(locked, give_up_after=0, sleep=lambda _: None)
 
 
-def test_playlist_query_misses_relative_paths(tmp_path: Path) -> None:
-    """The beets `playlist` plugin's query (beets 2.14) compares the M3U's
+def test_playlist_query(tmp_path: Path) -> None:
+    """The beets `playlist` plugin's query: beets 2.14 compares the M3U's
     paths, made absolute, with the paths beets stores relative to the
-    music directory, so `playlist:name` finds nothing (S3, for M13)."""
+    music directory, and doesn't skip comment lines, so `playlist:name`
+    finds nothing (S3, for M13). beets 2.15 fixed both."""
     from beets import config
     from beetsplug.playlist import PlaylistQuery
 
     music = tmp_path / "music"
     library = beets.library.Library(str(tmp_path / "library.db"), str(music))
-    library.add(item(music, "One.flac"))
+    one = library.add(item(music, "One.flac"))
     (tmp_path / "list.m3u").write_text("#EXTM3U\nOne.flac\n", encoding="utf-8")
     config["playlist"]["playlist_dir"] = str(tmp_path)
     config["playlist"]["relative_to"] = "library"
@@ -164,14 +165,18 @@ def test_playlist_query_misses_relative_paths(tmp_path: Path) -> None:
     try:
         with library.music_dir_context():
             query = PlaylistQuery("playlist", "list", True)
-            found = list(library.items(query))
-        # The comment line isn't skipped either (bytes compared to "#").
-        assert len(query.pattern) == 2
+            found = [found.id for found in library.items(query)]
     finally:
         config.clear()
         config.read(user=False)
-    if found:
-        pytest.fail("fixed in beets: `playlist:` queries work again")
+    version = tuple(int(part) for part in beets.__version__.split(".")[:2])
+    if version >= (2, 15):
+        assert query.pattern == [os.fsencode(music / "One.flac")]
+        assert found == [one]
+    else:
+        # The comment line isn't skipped either (bytes compared to "#").
+        assert len(query.pattern) == 2
+        assert found == []
 
 
 def test_write_library_updates_an_outdated_database(tmp_path: Path) -> None:
