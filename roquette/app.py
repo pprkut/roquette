@@ -227,7 +227,7 @@ def shows_errors(args: argparse.Namespace) -> bool:
     return not measuring(args) and bool(display)
 
 
-def show_error(message: str) -> None:
+def show_error(message: str, color_scheme: str | None) -> None:
     """Show why the start failed in a window of its own, until it's closed."""
     # The renderer's setting may be what's wrong.
     os.environ.setdefault("SLINT_BACKEND", "winit-software")
@@ -237,7 +237,7 @@ def show_error(message: str) -> None:
     from roquette.ui import window as ui
 
     slint.set_xdg_app_id(APP_ID)
-    window = ui.error_window(ui.load_ui("error_window"), message)
+    window = ui.error_window(ui.load_ui("error_window"), message, color_scheme)
 
     async def main() -> None:
         asyncio.get_running_loop().add_signal_handler(
@@ -259,7 +259,7 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
             # The next start is one of its own, not handed over to this.
             if instance is not None:
                 instance.close()
-            show_error(str(error))
+            show_error(str(error), args.color_scheme)
         return 1
     stopwatch.mark("config read")
     # SLINT_BACKEND overrides the setting (scripts/measure.sh).

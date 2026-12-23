@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 // SPDX-License-Identifier: MIT
 
+import { Palette } from "std-widgets.slint";
 import { StartupError } from "startup_error.slint";
 
 // For what goes wrong before there's a main window: the beets config or
@@ -13,6 +14,17 @@ export component ErrorWindow inherits Window {
     icon: @image-url("roquette.svg");
     preferred-width: 600px;
     preferred-height: 280px;
+
+    // As the main window's: "light" or "dark" overrides the desktop's
+    // colour scheme.
+    in property <string> color-scheme-override;
+    changed color-scheme-override => {
+        if root.color-scheme-override == "dark" {
+            Palette.color-scheme = ColorScheme.dark;
+        } else if root.color-scheme-override == "light" {
+            Palette.color-scheme = ColorScheme.light;
+        }
+    }
 
     StartupError {
         width: 100%;
