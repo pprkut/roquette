@@ -49,7 +49,7 @@ class ReadLibrary(beets.library.Library):
 
     def __init__(self, path: Path, directory: Path) -> None:
         if not path.is_file():
-            raise LibraryError(f"there's no beets library at {path}")
+            raise LibraryError(_missing(path))
         try:
             super().__init__(str(path), str(directory), set_music_dir=False)
         except _Outdated:
@@ -91,6 +91,13 @@ class ReadLibrary(beets.library.Library):
                     raise _Outdated
 
 
+def _missing(path: Path) -> str:
+    return (
+        f"there's no beets library at {path}; import your music with"
+        " `beet import` first, or set `library` in the beets config"
+    )
+
+
 def _outdated(path: Path) -> str:
     return (
         f"the beets library {path} isn't up to date with beets {beets.__version__};"
@@ -112,7 +119,7 @@ def open_writer(settings: LibraryConfig) -> WriteLibrary | None:
     if not settings.writable:
         return None
     if not settings.database.is_file():
-        raise LibraryError(f"there's no beets library at {settings.database}")
+        raise LibraryError(_missing(settings.database))
     try:
         return WriteLibrary(os.fspath(settings.database), str(settings.directory))
     except sqlite3.DatabaseError as error:

@@ -159,6 +159,7 @@ class Instance:
         # replaced) isn't removed.
         self._inode = path.lstat().st_ino
         self._server: asyncio.Server | None = None
+        self._closed = False
 
     async def serve(
         self,
@@ -214,6 +215,11 @@ class Instance:
         )
 
     def close(self) -> None:
+        # Once: another Roquette's socket, made since, could have the same
+        # inode.
+        if self._closed:
+            return
+        self._closed = True
         if self._server is not None:
             self._server.close()
             self._server = None

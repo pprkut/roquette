@@ -48,6 +48,20 @@ def load_ui(name: str = "main_window") -> SimpleNamespace:
     return slint.load_file(UI_DIR / f"{name}.slint")
 
 
+def sentence(message: str) -> str:
+    """An error's message, which follows "roquette: " on stderr, on its own."""
+    message = message[:1].upper() + message[1:]
+    return message if message.endswith((".", "!", "?")) else f"{message}."
+
+
+def error_window(ui: SimpleNamespace, message: str) -> Any:
+    """The window for an error before there's a main window, to be shown."""
+    window = checked(ui.ErrorWindow())
+    window.message = sentence(message)
+    window.quit = slint.quit_event_loop
+    return window
+
+
 @dataclass(frozen=True, slots=True)
 class WindowOptions:
     # The UI state of the last time (`roquette.settings.state`), and
@@ -179,6 +193,11 @@ class MainWindow:
 
     def show(self) -> None:
         self.window.show()
+
+    def show_startup_error(self, message: str) -> None:
+        """Why the start failed, over the window's contents."""
+        self.window.quit = slint.quit_event_loop
+        self.window.startup_error = sentence(message)
 
     def activate(self) -> None:
         """Bring the window to the front, where the desktop lets it
