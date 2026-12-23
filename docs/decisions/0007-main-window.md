@@ -290,6 +290,24 @@ Threads (17 with FemtoVG, 8 with the software renderer) and idle CPU
 - No thread was added: the cover of the playing release is decoded on
   the worker that loaded GStreamer.
 
+## A start that fails (2026-12-23)
+
+Started from the desktop, nobody sees stderr: a missing beets library
+opened the window and closed it again, a wrong setting did nothing at
+all. The error is still printed, and now also shown until it's closed,
+with a Quit button (the exit status stays 1):
+
+- **The beets config or a setting**: in a small window of its own
+  (`error_window.slint`), with the software renderer, as the renderer's
+  setting may be what's wrong.
+- **The library, or GStreamer and the output**: over the main window's
+  contents, as it's there already (`startup_error.slint`, shared).
+
+A failed Roquette gives up its socket (0012), so the next start is one
+of its own rather than bringing the old error to the front. Without a
+display, and in measured runs, it ends at once as before. An error in
+`--play`'s query is only printed: it's typed in a terminal.
+
 ## Consequences and open issues
 
 - **Nothing reads the context yet**: the first module that follows it

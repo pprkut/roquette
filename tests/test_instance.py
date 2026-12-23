@@ -141,6 +141,20 @@ def test_the_socket_goes_with_the_instance(path: Path) -> None:
     assert not path.exists()
 
 
+def test_closed_once(path: Path) -> None:
+    """A Roquette whose start failed gives the socket up, and closes it
+    again when it ends: the next one's stays, even with the same inode."""
+    failed = instance.claim(path, Request())
+    assert failed is not None
+    failed.close()
+    following = instance.claim(path, Request())
+    assert following is not None
+    failed._inode = path.lstat().st_ino
+    failed.close()
+    assert path.exists()
+    following.close()
+
+
 def test_a_socket_left_behind_is_replaced(path: Path) -> None:
     path.parent.mkdir()
     left = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

@@ -1,0 +1,70 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Button, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// Why Roquette can't start, over all of the window it's in.
+export component StartupError inherits Rectangle {
+    in property <string> message;
+    callback quit();
+
+    background: Palette.background;
+
+    // Nothing below it is clicked, scrolled or hovered.
+    TouchArea {
+        scroll-event(event) => {
+            accept
+        }
+    }
+
+    // Placed by hand: centred by layouts, its width would depend on itself.
+    VerticalLayout {
+        x: (parent.width - self.width) / 2;
+        width: min(520px, parent.width - 48px);
+        alignment: center;
+        spacing: 12px;
+
+        Text {
+            text: "Roquette can't start";
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: Palette.foreground;
+            wrap: word-wrap;
+        }
+
+        // Not a Text: a path or a command in it can be copied.
+        TextInput {
+            text: root.message;
+            read-only: true;
+            single-line: false;
+            wrap: word-wrap;
+            color: Palette.foreground;
+            selection-background-color: Palette.selection-background;
+            selection-foreground-color: Palette.selection-foreground;
+        }
+
+        Text {
+            text: "Once that's solved, start Roquette again.";
+            color: Palette.foreground;
+            opacity: Theme.dim;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+
+            button := Button {
+                text: "Quit";
+                primary: true;
+                clicked => {
+                    root.quit();
+                }
+            }
+        }
+    }
+
+    init => {
+        button.focus();
+    }
+}

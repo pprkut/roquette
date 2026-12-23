@@ -1,0 +1,25 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { StartupError } from "startup_error.slint";
+
+// For what goes wrong before there's a main window: the beets config or
+// a setting in it.
+export component ErrorWindow inherits Window {
+    in property <string> message;
+    callback quit();
+
+    title: "Roquette";
+    icon: @image-url("roquette.svg");
+    preferred-width: 600px;
+    preferred-height: 280px;
+
+    StartupError {
+        width: 100%;
+        height: 100%;
+        message: root.message;
+        quit => {
+            root.quit();
+        }
+    }
+}

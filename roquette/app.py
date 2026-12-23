@@ -10,6 +10,7 @@ import dataclasses
 import os
 import shlex
 import signal
+import sqlite3
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -218,6 +219,35 @@ def run(args: argparse.Namespace) -> int:
             instance.close()
 
 
+def shows_errors(args: argparse.Namespace) -> bool:
+    """Whether a start that fails says so in a window too: started from
+    the desktop, nobody sees stderr. Measured runs end instead, and so
+    does a start without a display."""
+    display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    return not measuring(args) and bool(display)
+
+
+def show_error(message: str) -> None:
+    """Show why the start failed in a window of its own, until it's closed."""
+    # The renderer's setting may be what's wrong.
+    os.environ.setdefault("SLINT_BACKEND", "winit-software")
+    import slint
+
+    from roquette import APP_ID
+    from roquette.ui import window as ui
+
+    slint.set_xdg_app_id(APP_ID)
+    window = ui.error_window(ui.load_ui("error_window"), message)
+
+    async def main() -> None:
+        asyncio.get_running_loop().add_signal_handler(
+            signal.SIGTERM, slint.quit_event_loop
+        )
+        window.show()
+
+    slint.run_event_loop(main())
+
+
 def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
     stopwatch = Stopwatch(args.measure)
     # Before Slint is imported, as the renderer is a setting.
@@ -225,6 +255,11 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
         library_config, settings = read_settings(args)
     except (LibraryError, SettingsError) as error:
         print(f"roquette: {error}", file=sys.stderr)
+        if shows_errors(args):
+            # The next start is one of its own, not handed over to this.
+            if instance is not None:
+                instance.close()
+            show_error(str(error))
         return 1
     stopwatch.mark("config read")
     # SLINT_BACKEND overrides the setting (scripts/measure.sh).
@@ -288,9 +323,10 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
     # decodes the now-playing cover.
     pool = ThreadPoolExecutor(1, "roquette worker")
     status = 0
-    # Set once the library and GStreamer are loaded: a start that hands
-    # over a query waits for it.
+    # Set once the library and GStreamer are loaded, or the start failed
+    # (`failure`): a start that hands over a query waits for it.
     ready = asyncio.Event()
+    failure: str | None = None
 
     def activate(request: "Request") -> None:
         if window is not None:
@@ -300,6 +336,8 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
         """Play what `query` finds, handed over by a start; why not, or
         None."""
         await ready.wait()
+        if failure is not None:
+            return failure
         assert library is not None and window is not None
         try:
             ids = await library.query(query)
@@ -309,6 +347,21 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
             return f"{query!r} finds no tracks"
         window.play(ids)
         return None
+
+    def failed(message: str) -> None:
+        """The start failed: say so, and quit, or leave it to the user."""
+        nonlocal failure, status
+        print(f"roquette: {message}", file=sys.stderr)
+        failure = message
+        status = 1
+        ready.set()
+        if window is None or not shows_errors(args):
+            slint.quit_event_loop()
+            return
+        # The next start is one of its own, not handed over to this.
+        if instance is not None:
+            instance.close()
+        window.show_startup_error(message)
 
     async def main() -> None:
         nonlocal window, library, status
@@ -327,9 +380,7 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
         try:
             opened = await library.open()
         except LibraryError as error:
-            print(f"roquette: {error}", file=sys.stderr)
-            status = 1
-            slint.quit_event_loop()
+            failed(str(error))
             return
         mode = "writable" if opened.writable else "read-only"
         stopwatch.note(
@@ -337,7 +388,11 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
             f" plugins: {' '.join(library.plugins) or 'none'}"
         )
         stopwatch.mark("library opened")
-        collection = await library.collection()
+        try:
+            collection = await library.collection()
+        except (LibraryError, sqlite3.Error) as error:
+            failed(f"the beets library {opened.database}: {error}")
+            return
         window.set_library(library, collection)
         playlist = asyncio.ensure_future(window.load_playlist())
         # GStreamer is loaded once the window is filled: loading it on
@@ -360,7 +415,14 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
                 file=sys.stderr,
             )
         await playlist
-        window.set_engine(await gstreamer)
+        try:
+            engine = await gstreamer
+        except (ImportError, RuntimeError, ValueError) as error:
+            # PyGObject or GStreamer isn't there, or an element of it, or
+            # the output's setting is wrong (GLib.Error is a RuntimeError).
+            failed(f"playback can't be set up: {error}")
+            return
+        window.set_engine(engine)
         stopwatch.mark("gstreamer loaded")
         ready.set()
         window.start_mpris()

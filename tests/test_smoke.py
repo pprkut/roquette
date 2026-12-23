@@ -157,6 +157,77 @@ def test_scroll_the_playlist(beets_dir: Path, tmp_path: Path, renderer: str) -> 
     assert problems(output) == [], output
 
 
+# Starts roquette, and quits it with the button of the error it shows,
+# once a moment has passed with the event loop running.
+QUIT_THE_ERROR = """
+import sys
+from datetime import timedelta
+import slint
+from roquette.__main__ import main
+from roquette.instance import socket_path
+from roquette.ui import window as ui
+
+def quit_soon(window, shown):
+    def press():
+        print("shown:", getattr(window, shown))
+        print("next start on its own:", not socket_path().exists())
+        window.quit()
+    slint.Timer.single_shot(timedelta(seconds=1), press)
+
+error_window = ui.error_window
+def before_the_main_window(*args):
+    window = error_window(*args)
+    quit_soon(window, "message")
+    return window
+ui.error_window = before_the_main_window
+
+show_startup_error = ui.MainWindow.show_startup_error
+def in_the_main_window(self, message):
+    show_startup_error(self, message)
+    quit_soon(self.window, "startup_error")
+ui.MainWindow.show_startup_error = in_the_main_window
+
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+@pytest.mark.parametrize(
+    ("config", "args", "message"),
+    [
+        ("roquette: {ui: {renderer: qt}}", [], "In the beets config, roquette.ui"),
+        ("library: nowhere.db", [], "There's no beets library at"),
+        ("", ["--audio-sink", "nosuchsink"], "Playback can't be set up: "),
+    ],
+)
+def test_a_failed_start_is_shown(
+    beets_dir: Path, tmp_path: Path, config: str, args: list[str], message: str
+) -> None:
+    """In a window that stays until it's closed, and that the next start
+    isn't handed over to; without a library, the live playlist saved is
+    left as it was."""
+    (tmp_path / "run").mkdir(mode=0o700)
+    saved = tmp_path / "state" / "roquette" / "playlist.m3u8"
+    saved.parent.mkdir(parents=True)
+    saved.write_text("#EXTM3U\n/nowhere/a.flac\n")
+    over = tmp_path / "over.yaml"
+    over.write_text(config + "\n")
+    result = subprocess.run(
+        [sys.executable, "-c", QUIT_THE_ERROR, "--beets-config", str(over), *args],
+        cwd=REPOSITORY,
+        env=environment(beets_dir, tmp_path, "software"),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 1, result.stderr
+    assert f"shown: {message}" in result.stdout, result.stdout + result.stderr
+    assert "next start on its own: True" in result.stdout
+    assert problems(result.stderr) == [], result.stderr
+    if "library" in message or "config" in message:
+        # Once the library is there, what it doesn't have is dropped.
+        assert saved.read_text() == "#EXTM3U\n/nowhere/a.flac\n"
+
+
 def test_a_second_start_hands_over(beets_dir: Path, tmp_path: Path) -> None:
     """Not measured, the first Roquette listens; a second start hands its
     --play over to it and ends."""

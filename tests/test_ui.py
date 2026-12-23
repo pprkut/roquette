@@ -36,7 +36,7 @@ from roquette.ui.window import WindowOptions, load_ui
 from tests.test_live import FakePlayer
 
 
-@pytest.mark.parametrize("name", ["main_window", "empty_window"])
+@pytest.mark.parametrize("name", ["main_window", "empty_window", "error_window"])
 def test_compiles(name: str, caplog: pytest.LogCaptureFixture) -> None:
     """Without warnings either, which Slint logs."""
     caplog.set_level(logging.WARNING)

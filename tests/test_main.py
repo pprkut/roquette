@@ -124,11 +124,27 @@ def test_settings_for_a_run(beets_dir: Path) -> None:
     assert settings.audio == AudioSettings(None, 400.0, 100.0)
 
 
+def test_failed_starts_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a window, where there's a display and nothing is measured."""
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert not app.shows_errors(parse_args([]))
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert app.shows_errors(parse_args([]))
+    assert not app.shows_errors(parse_args(["--measure"]))
+    assert not app.shows_errors(parse_args(["--autoscroll", "tree"]))
+
+
 def test_settings_checked_first(
-    beets_dir: Path, capsys: pytest.CaptureFixture[str]
+    beets_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A setting roquette can't use stops it before the window is made;
     one it doesn't know is reported."""
+    # Not shown in a window.
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     (beets_dir / "config.yaml").write_text(
         "roquette:\n  ui: {renderer: qt, sidebar: left}\n", encoding="utf-8"
     )

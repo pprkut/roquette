@@ -4,6 +4,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Splitter } from "splitter.slint";
+import { StartupError } from "startup_error.slint";
 import { Playlist, PlaylistPane, PlaylistRow } from "playlist_pane.slint";
 import { PlayState, Transport, TransportBar } from "transport_bar.slint";
 import { Autoscroll } from "autoscroll.slint";
@@ -145,6 +146,10 @@ export component MainWindow inherits Window {
     in-out property <length> nav-width: 160px;
     callback module-selected(index: int);
 
+    // Why the start failed, shown instead of the rest, or "".
+    in property <string> startup-error;
+    callback quit();
+
     // The physical pixels per logical pixel, for decoding covers to the
     // size they're shown at.
     out property <float> scale-factor: 1px / 1phx;
@@ -232,5 +237,14 @@ export component MainWindow inherits Window {
         }
 
         TransportBar { }
+    }
+
+    if root.startup-error != "": StartupError {
+        width: 100%;
+        height: 100%;
+        message: root.startup-error;
+        quit => {
+            root.quit();
+        }
     }
 }
