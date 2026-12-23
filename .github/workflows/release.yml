@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: CC0-1.0
+
+name: Release
+
+# A release's files, for a tag v*: the sdist and the wheel, their SHA-256
+# sums and build provenance, in a draft release to read and publish by
+# hand. Pull requests that change how they're made build them, without a
+# release. See docs/decisions/0013-release.md.
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release-check.sh
+      - justfile
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The version in roquette/__init__.py and the AppStream metadata, and
+  # the tag's.
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: just
+      # Assigned first: a failure inside echo's argument wouldn't fail
+      # the step.
+      - id: version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(just release-check "$TAG")
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+  # roquette is pure Python: one wheel for every architecture.
+  build:
+    name: Build the sdist and the wheel
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: scripts/setup-ci.sh
+      # The files in the packages have the time of the commit.
+      - name: just package
+        run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          just package
+      # The wheel in place of the checkout that setup-ci.sh installed,
+      # started from outside of it.
+      - name: Try the wheel
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          python3 -m pip install --quiet --force-reinstall --no-deps build/dist/*.whl
+          cd "$RUNNER_TEMP"
+          roquette --version
+          [ "$(roquette --version)" = "roquette $VERSION" ]
+          python3 -c 'import beetsplug.roquette, roquette.app; print(roquette.__file__)' | tee /dev/stderr | grep --quiet site-packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: build/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # In a job of its own, which runs none of roquette's or its
+  # dependencies' code: the right to write the release and to the
+  # attestations' OIDC token. The release is a draft, with GitHub's notes
+  # from the pull requests; it's published by hand.
+  release:
+    name: Draft the release
+    needs: [check, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release
+      id-token: write # the attestations' signature
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: SHA-256 sums
+        working-directory: dist
+        run: sha256sum -- *.tar.gz *.whl | tee SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.whl
+      # A re-run finds the draft an earlier run made, and replaces its files.
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        shell: bash
+        run: |
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+              if [[ "$draft" != true ]]; then
+                  echo "::error::$TAG is already released; its files stay as they are"
+                  exit 1
+              fi
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/*
+          else
+              args=(--draft --verify-tag --generate-notes --title "Roquette $VERSION")
+              # 0.2.0a1, 0.2.0b1, 0.2.0rc1
+              [[ "$VERSION" =~ [0-9](a|b|rc)[0-9] ]] && args+=(--prerelease)
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${args[@]}" dist/*
+          fi
