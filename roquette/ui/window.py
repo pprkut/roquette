@@ -54,9 +54,13 @@ def sentence(message: str) -> str:
     return message if message.endswith((".", "!", "?")) else f"{message}."
 
 
-def error_window(ui: SimpleNamespace, message: str) -> Any:
+def error_window(
+    ui: SimpleNamespace, message: str, color_scheme: str | None = None
+) -> Any:
     """The window for an error before there's a main window, to be shown."""
     window = checked(ui.ErrorWindow())
+    if color_scheme:
+        window.color_scheme_override = color_scheme
     window.message = sentence(message)
     window.quit = slint.quit_event_loop
     return window

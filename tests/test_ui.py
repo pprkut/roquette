@@ -83,6 +83,17 @@ def text(n: int) -> TrackText:
     return TrackText(f"Track {n}", "Artist", "Album", "Artist", 1, n, 60.0)
 
 
+@pytest.mark.parametrize("scheme", [None, "light", "dark"])
+def test_error_window(scheme: str | None) -> None:
+    """The error as a sentence, in the colour scheme asked for."""
+    compiled = SimpleNamespace(
+        ErrorWindow=lambda: SimpleNamespace(color_scheme_override="")
+    )
+    window = ui.error_window(compiled, "there's no beets library", scheme)
+    assert window.message == "There's no beets library."
+    assert window.color_scheme_override == (scheme or "")
+
+
 def stub_window() -> SimpleNamespace:
     """A stand-in for the Slint window, with its globals."""
     return SimpleNamespace(
