@@ -171,6 +171,6 @@ package:
 licenses:
     pip-licenses --from=mixed --partial-match --ignore-packages roquette slint --allow-only="MIT;BSD;Apache;ISC;Mozilla Public License 2.0;MPL-2.0;GNU Lesser General Public License;LGPL;Python Software Foundation;PSF-2.0;Zlib;Unlicense;CC0;GPL-2.0-or-later;GPL-3.0-or-later;GNU General Public License v2 or later (GPLv2+);GNU General Public License v3 or later (GPLv3+)"
 
-# Check the installed packages for security advisories (pip-audit, OSV and PyPI)
+# Check the installed packages for security advisories (pip-audit, OSV and PyPI), except those in ci/ignored-advisories.txt
 advisories:
-    pip-audit --skip-editable
+    pip-audit --skip-editable $(sed 's/#.*//; s/[^ ]\+/--ignore-vuln &/' ci/ignored-advisories.txt)
