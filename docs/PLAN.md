@@ -744,6 +744,9 @@ One milestone each, in an order decided at the time:
     supported beets 2.x and the newest; coverage and JUnit results to
     Codecov (OIDC, tokenless for forks); building the sdist and wheel and
     checking them (`twine check`, `validate-pyproject`).
+  - `release.yml`, for tags `v*`: the sdist and the wheel in a draft
+    release on GitHub (see `docs/decisions/0013-release.md`, with the
+    steps to release).
   - From M5, jobs that need a display (the Xvfb smoke test) run for pull
     requests, `master`, weekly and on demand.
 
