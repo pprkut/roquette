@@ -169,5 +169,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: scripts/setup-ci.sh
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: just
+      # Not scripts/setup-ci.sh: the build doesn't need Roquette's
+      # dependencies, nor their system libraries.
+      - name: Install the packaging tools
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --group package
       - run: just package
