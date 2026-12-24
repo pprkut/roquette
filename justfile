@@ -15,24 +15,11 @@ run *args:
 
 # Install the .desktop file and the icons into ~/.local/share, for Roquette run from the checkout on dev/beets (as `just run`): the desktop's launcher, task bar and media controls then know it
 install-desktop:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    data=${XDG_DATA_HOME:-$HOME/.local/share}
-    install -Dm0644 roquette/ui/roquette.svg "$data/icons/hicolor/scalable/apps/{{appid}}.svg"
-    install -Dm0644 data/{{appid}}-symbolic.svg "$data/icons/hicolor/symbolic/apps/{{appid}}-symbolic.svg"
-    mkdir -p "$data/applications"
-    sed -e 's|^Exec=roquette$|Exec=env BEETSDIR=dev/beets python3 -m roquette|' \
-        -e '/^Exec=/a Path={{justfile_directory()}}' \
-        data/{{appid}}.desktop > "$data/applications/{{appid}}.desktop"
-    echo "installed $data/applications/{{appid}}.desktop"
+    BEETSDIR=dev/beets python3 -m roquette --install-desktop
 
 # Remove what install-desktop installed
 uninstall-desktop:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    data=${XDG_DATA_HOME:-$HOME/.local/share}
-    rm -f "$data/applications/{{appid}}.desktop" "$data/icons/hicolor/scalable/apps/{{appid}}.svg" \
-        "$data/icons/hicolor/symbolic/apps/{{appid}}-symbolic.svg"
+    python3 -m roquette --uninstall-desktop
 
 # Copy the beets config and library into dev/beets (read-only on the live data); --force replaces the copy
 dev-library *args:
@@ -125,7 +112,7 @@ zizmor:
 
 # Validate the .desktop file and the AppStream metadata (desktop-file-utils, appstream), offline
 validate-data:
-    desktop-file-validate data/{{appid}}.desktop
+    desktop-file-validate roquette/desktop/{{appid}}.desktop
     appstreamcli validate --pedantic --no-net data/{{appid}}.metainfo.xml
 
 # Lint the Python code (ruff)
