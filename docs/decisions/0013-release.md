@@ -54,7 +54,8 @@ Not now:
 
 1. Set the version in `roquette/__init__.py` (`0.1.0`), and add the
    release to the AppStream metadata, newest first (version, date, the
-   notes). `just release-check` and `just validate-data` check them.
+   notes). `just release-check` and `just validate-data` check them. The
+   README's installation names the wheel's file, with the version.
 2. Tag `master` with the version (`git tag -s v0.1.0`) and push the tag.
 3. When `release.yml` and the tests have run, read the draft release, add
    what the notes miss, and publish it.
