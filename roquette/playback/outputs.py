@@ -11,6 +11,7 @@ asks GStreamer's device providers, which connect to the sound server:
 blocking, for a worker thread or the command line.
 """
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +21,9 @@ gi.require_version("Gst", "1.0")
 from gi.repository import GObject, Gst  # noqa: E402
 
 __all__ = ["Output", "describe", "list_outputs", "name_target"]
+
+# How long the device providers may take to start, in seconds.
+_START_TIMEOUT = 10.0
 
 # Properties that don't pick a device, and can't be given in a description.
 _SKIP = {"name", "parent"}
@@ -54,11 +58,39 @@ def list_outputs() -> list[Output]:
     if not monitor.start():
         return []
     try:
+        wait_until_started(monitor.get_bus())
         devices = monitor.get_devices() or []
     finally:
         monitor.stop()
     outputs = [output for d in devices if (output := output_of(d)) is not None]
     return sorted(outputs, key=lambda o: not o.default)
+
+
+def wait_until_started(bus: Any, timeout: float = _START_TIMEOUT) -> bool:
+    """Wait for a device monitor's providers; whether they're there.
+
+    From GStreamer 1.28 on, the monitor starts them on a thread, and says
+    on its bus when that's done (also if none could be started). Until
+    then the devices may be another list: each of the sound server's, and
+    ALSA's behind them. Stopped before, it crashes if no provider has
+    started, as without a sound server (1.28.10 still does; its
+    `get_devices` waits by itself, from 1.28.3 on).
+    """
+    if Gst.version()[:2] < (1, 28):
+        return True
+    deadline = time.monotonic() + timeout
+    while (left := deadline - time.monotonic()) > 0:
+        message = bus.timed_pop(int(left * Gst.SECOND))
+        if message is None:
+            break
+        # By name: PyGObject's MessageType doesn't have the type.
+        structure = message.get_structure()
+        if (
+            structure is not None
+            and structure.get_name() == "GstMessageDeviceMonitorStarted"
+        ):
+            return True
+    return False
 
 
 def output_of(device: Any) -> Output | None:

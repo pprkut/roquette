@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import gi
+import pytest
 
 from roquette.playback.engine import make_sink
 from roquette.playback.outputs import (
@@ -16,6 +17,7 @@ from roquette.playback.outputs import (
     describe,
     name_target,
     output_of,
+    wait_until_started,
 )
 
 gi.require_version("Gst", "1.0")
@@ -149,10 +151,23 @@ def test_name_target() -> None:
     assert describe(fakesink) == "fakesink"
 
 
+@pytest.mark.skipif(Gst.version()[:2] < (1, 28), reason="starts them at once")
+def test_wait_until_started() -> None:
+    bus = Gst.Bus.new()
+    bus.post(Gst.Message.new_eos(None))
+    assert not wait_until_started(bus, 0.05)
+    # Other messages, the devices added say, come before it.
+    bus.post(Gst.Message.new_eos(None))
+    bus.post(Gst.Message.new_device_monitor_started(None, False))
+    assert wait_until_started(bus, 5)
+
+
 # Checked in a process of its own, as `--list-outputs` runs it.
 _LIST_OUTPUTS = """
 from roquette.playback.outputs import Output, list_outputs
-outputs = list_outputs()
+# More than once: a race in it shows now and then only.
+for _ in range(20):
+    outputs = list_outputs()
 assert all(isinstance(o, Output) for o in outputs)
 assert outputs == sorted(outputs, key=lambda o: not o.default)
 print(len(outputs))
@@ -161,10 +176,10 @@ print(len(outputs))
 
 def test_list_outputs() -> None:
     """In a new process, as roquette lists them (`--list-outputs`).
-    GStreamer's device monitor crashes now and then in CI (1.28.2), in
-    the tests' own process and in a new one: the Python stack of a crash
-    is in the assertion's message, and CI prints its backtrace from the
-    core dump."""
+    GStreamer's device monitor crashed now and then in CI (1.28.2),
+    stopped while it was starting (`wait_until_started`): the Python
+    stack of a crash is in the assertion's message, and CI prints its
+    backtrace from the core dump."""
     result = subprocess.run(
         [sys.executable, "-X", "faulthandler", "-c", _LIST_OUTPUTS],
         cwd=Path(__file__).resolve().parent.parent,

@@ -254,6 +254,13 @@ mean changing files of the music library.
   node instead (`node.name`, which `target-object` takes too), e.g.
   `pipewiresink target-object="alsa_output.usb-YAMAHA_Yamaha_NX-N500-00.analog-stereo"`
   on the desktop.
+  It waits for the device monitor to say that it has started, which
+  takes a thread of its own from GStreamer 1.28 on: read before (1.28.0
+  to 1.28.2), the list may have every device once more for PulseAudio and
+  ALSA, and stopped before, the monitor crashes if no provider has
+  started, as on CI without a sound server (`monitor_thread_func` sets
+  `started->next` of an empty list; still in 1.28.10, not reported
+  upstream yet).
 - **The sink's buffer and segments: 0.4 s and 0.1 s** for sinks that have
   them (pulsesink, alsasink), instead of GStreamer's 0.2 s and 10 ms,
   set on every element playbin3 adds (`element-setup`), so autoaudiosink's
