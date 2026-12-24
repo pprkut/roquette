@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import slint
 
+from roquette import __version__
 from roquette.library import LibraryError
 from roquette.library.service import Collection, LibraryService
 from roquette.measure import Stopwatch
@@ -30,7 +31,7 @@ from roquette.queue.playlist import Repeat, Shuffle
 from roquette.saving import StateThread
 from roquette.settings.state import StateFile, UiState
 from roquette.threads import Inbox
-from roquette.ui import modules
+from roquette.ui import about, modules
 from roquette.ui.checked import checked
 from roquette.ui.modules import ModuleUi
 from roquette.ui.mpris import MprisBridge
@@ -193,6 +194,8 @@ class MainWindow:
         w.status = "Loading the library…"
         w.module_selected = self._module_selected
         w.layout_changed = self._save_state
+        w.version = __version__
+        w.about_opened = self._about_opened
         w.Autoscroll.finished = self._autoscroll_finished
 
     def show(self) -> None:
@@ -372,6 +375,9 @@ class MainWindow:
 
     def _module_selected(self, index: int) -> None:
         self.show_module(self.host.ids[index])
+
+    def _about_opened(self) -> None:
+        self.window.about_details = about.details(gstreamer=self.engine is not None)
 
     # Playlist
 

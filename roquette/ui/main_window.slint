@@ -4,6 +4,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Splitter } from "splitter.slint";
+import { About } from "about.slint";
 import { StartupError } from "startup_error.slint";
 import { Playlist, PlaylistPane, PlaylistRow } from "playlist_pane.slint";
 import { PlayState, Transport, TransportBar } from "transport_bar.slint";
@@ -46,12 +47,67 @@ component NavEntry inherits Rectangle {
     }
 }
 
+// Opens the About dialog.
+component AboutEntry inherits FocusScope {
+    callback clicked();
+
+    height: 24px;
+    accessible-role: button;
+    accessible-label: text.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.Return || event.text == Key.Space {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+
+    Rectangle {
+        x: 4px;
+        width: parent.width - 8px;
+        border-radius: Theme.selection-radius;
+        background: touch.has-hover ? Theme.hover : transparent;
+        border-width: root.has-focus ? 1px : 0px;
+        border-color: Theme.selection-border;
+    }
+
+    text := Text {
+        x: 14px;
+        width: parent.width - 28px;
+        text: "About Roquette";
+        overflow: elide;
+        vertical-alignment: center;
+        font-size: 0.85rem;
+        color: Palette.foreground;
+        opacity: Theme.dim;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 // The modules, one entry each.
 component Navigation inherits FocusScope {
     in property <[string]> modules;
     in property <int> current;
     in property <string> status;
     callback select(index: int);
+    callback about();
+
+    // The keyboard focus is back where the dialog was opened.
+    in property <bool> about-shown;
+    changed about-shown => {
+        if !root.about-shown {
+            about-entry.focus();
+        }
+    }
 
     key-pressed(event) => {
         if event.text == Key.UpArrow {
@@ -93,6 +149,16 @@ component Navigation inherits FocusScope {
                 font-size: 0.85rem;
                 color: Palette.foreground;
                 opacity: Theme.dim;
+            }
+        }
+
+        Rectangle {
+            height: 6px;
+        }
+
+        about-entry := AboutEntry {
+            clicked => {
+                root.about();
             }
         }
     }
@@ -146,6 +212,16 @@ export component MainWindow inherits Window {
     in-out property <length> nav-width: 160px;
     callback module-selected(index: int);
 
+    // The About dialog, and what it shows, set when it's opened.
+    in property <string> version;
+    in property <string> about-details;
+    out property <bool> about-shown;
+    callback about-opened();
+    public function open-about() {
+        root.about-opened();
+        root.about-shown = true;
+    }
+
     // Why the start failed, shown instead of the rest, or "".
     in property <string> startup-error;
     callback quit();
@@ -182,8 +258,12 @@ export component MainWindow inherits Window {
                 modules: root.modules;
                 current: root.module;
                 status: root.status;
+                about-shown: root.about-shown;
                 select(index) => {
                     root.module-selected(index);
+                }
+                about => {
+                    root.open-about();
                 }
             }
 
@@ -218,8 +298,12 @@ export component MainWindow inherits Window {
                 modules: root.modules;
                 current: root.module;
                 status: root.status;
+                about-shown: root.about-shown;
                 select(index) => {
                     root.module-selected(index);
+                }
+                about => {
+                    root.open-about();
                 }
             }
 
@@ -237,6 +321,16 @@ export component MainWindow inherits Window {
         }
 
         TransportBar { }
+    }
+
+    if root.about-shown: About {
+        width: 100%;
+        height: 100%;
+        version: root.version;
+        details: root.about-details;
+        close => {
+            root.about-shown = false;
+        }
     }
 
     if root.startup-error != "": StartupError {
