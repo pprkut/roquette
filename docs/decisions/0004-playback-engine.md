@@ -101,17 +101,35 @@ in its `have-type` signal, waits in `gst_element_sync_state_with_parent`
 for the state lock. No Python runs on either thread, and nothing is
 posted: playback just stops. A sink that doesn't sync to the clock
 (the tests') makes it likely, within a few to a few dozen track changes
-of 0.9 s files, without load; in real time, 40 changes never did. A
-related hang under load: `stop()` at the end (NULL) waits for a pad's
-stream lock while a decodebin3 probe on the multiqueue's output holds it
-and waits for a lock of libgstplayback's. (Without debug symbols the
-functions in libgstplayback aren't named.)
+of 0.9 s files, without load; in real time, 40 changes never did.
+**1.28.10 doesn't deadlock here** (2026-12-23): 20,160 rounds of
+`scripts/gst-gapless-deadlock.py` without one. Its release notes don't
+name a fix.
 
-`scripts/gst-gapless-deadlock.py` reproduces the first without roquette
-(plain playbin3, `about-to-finish`, a fakesink): run it again with a
-newer GStreamer, and with it in hand report it upstream. Until then the
-engine's tests that hit it end the test run after their timeout,
-printing every thread's stack (`tests/audio.py`), rather than hang.
+**A stop or a restart in the middle still deadlocks with 1.28.10.**
+`set_state` (to NULL or READY) waits for a pad's stream lock while a
+decodebin3 probe on the multiqueue's output holds it and waits for a
+lock of libgstplayback's. (Without debug symbols the functions in
+libgstplayback aren't named; one of two backtraces had `set_state`
+waiting elsewhere, in a pad's removal.) First seen as `stop()` hanging
+under load; then on CI's 1.28.2, as the next track was started
+(`test_track_gain_out_of_order`, 2026-12-23).
+
+- It takes the gapless hand-over: with the next file queued, a playbin3
+  restarted at random moments, as fast as it can play, deadlocks within
+  a hundred restarts or so; with a single file, 15,104 were fine.
+- In real time it's rare: one in 1,895 restarts, of 0.9 s files, with 24
+  players at once.
+- `set_state` runs on the event loop's thread, so **the window freezes**,
+  rather than only the music stopping: when a track is skipped or
+  stopped near its end, once the next one is queued. Not seen in use.
+
+`scripts/gst-gapless-deadlock.py` reproduces both without roquette
+(plain playbin3, `about-to-finish`, a fakesink), the second with
+`--restart`: run them again with a newer GStreamer, and with them in hand
+report the second upstream. Until then the engine's tests that hit it end
+the test run after their timeout, printing every thread's stack
+(`tests/audio.py`), rather than hang.
 
 ### Memory per track
 
@@ -355,6 +373,9 @@ music, on the desktop.
   - GStreamer's own threads wake per FLAC frame (93 ms) and per buffer
     of playsink's queue; larger buffers would need a different
     pipeline.
+  - playbin3 can deadlock when it's stopped or restarted with the next
+    file queued, which freezes the window (see "A track change that never
+    finishes"); not reported upstream yet.
   - playbin3 1.24 grows by 0.1 MiB a track, 1.28 doesn't (see "Memory
     per track"); on a system with 1.24, as Ubuntu 24.04 has, a long run
     grows.
