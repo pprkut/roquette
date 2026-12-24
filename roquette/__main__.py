@@ -48,6 +48,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         metavar="MIB",
         help="memory for decoded covers (default: %(default)s MiB)",
     )
+    desktop_files = parser.add_mutually_exclusive_group()
+    desktop_files.add_argument(
+        "--install-desktop",
+        action="store_true",
+        help="install the .desktop file and the icons for you, in ~/.local/share,"
+        " so that the desktop's launcher has this Roquette, and quit; for"
+        " installations with pipx and the like, a distribution's package has them",
+    )
+    desktop_files.add_argument(
+        "--uninstall-desktop",
+        action="store_true",
+        help="remove what --install-desktop installed, and quit",
+    )
     playback = parser.add_argument_group(
         "playback",
         "The options with a setting in brackets set that setting of the beets"
@@ -184,6 +197,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Before Slint, GStreamer or any worker starts a thread.
     memory.one_arena()
     args = parse_args(argv)
+    if args.install_desktop or args.uninstall_desktop:
+        from roquette import desktop
+
+        return desktop.run(remove=args.uninstall_desktop)
     from roquette import app
 
     return app.run(args)

@@ -24,14 +24,19 @@ of its own (`dbus-daemon`, `dbus-run-session`).
 
 ## What was built
 
-- **`data/`**: `io.github.pprkut.roquette.desktop`,
-  `io.github.pprkut.roquette.metainfo.xml` and the symbolic icon; the
-  icon is `roquette/ui/roquette.svg`, the window's too. The wheel
+- **`roquette/desktop/`**: `io.github.pprkut.roquette.desktop` and the
+  symbolic icon; the icon is `roquette/ui/roquette.svg`, the window's
+  too. **`data/`**: `io.github.pprkut.roquette.metainfo.xml`. The wheel
   installs them under `share/`. `just validate-data` validates the `.desktop`
   file and the metadata (desktop-file-utils, appstream), in `just
-  check` and in CI's general workflow. `just install-desktop` installs
-  the `.desktop` file and the icons into `~/.local/share` for Roquette
-  run from the checkout.
+  check` and in CI's general workflow.
+- **`roquette --install-desktop`** (and `--uninstall-desktop`) installs
+  the `.desktop` file and the icons into `~/.local/share`, for
+  installations whose `share/` no desktop looks in: pipx links commands
+  and man pages only, and [won't link these](https://github.com/pypa/pipx/issues/717).
+  The `Exec` line gets the command's full path, as `~/.local/bin` isn't
+  in every session's `$PATH`, and `$BEETSDIR` if it's set. `just
+  install-desktop` is the same for Roquette run from the checkout.
 - **`roquette/instance.py`**: one Roquette at a time.
 - **`roquette/ui/activation.py`**: the window brought to the front, on
   X11.
