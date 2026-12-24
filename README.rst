@@ -18,7 +18,8 @@ of looking at a collection.
 Current status
 --------------
 
-Roquette is being restarted. The Tree shows the collection by artist (a
+Roquette is young: it browses a beets library, queues and plays it, and not much
+more yet. The Tree shows the collection by artist (a
 release of several artists under each of them, as MusicBrainz credits them),
 release, disc and track, and searches it with a beets query as you type
 (``artist:floyd year:1970..1979``; Escape clears it). A double click (or Return)
@@ -33,14 +34,64 @@ transport bar has Stop (its menu stops after the current track), repeat and
 shuffle (a click goes to the next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
 details behind a click on the speaker. The media keys and the desktop's media
-controls work through MPRIS. Not much more yet. The roadmap is in
+controls work through MPRIS. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
+
+Installing
+----------
+
+Roquette runs on Linux and needs:
+
+- a beets library: if you don't have one, `set beets up
+  <https://beets.readthedocs.io/en/stable/guides/main.html>`_ and import your
+  music with ``beet import``;
+- Python 3.12 or later and beets 2.14 or later;
+- PyGObject and GStreamer with its base and good plugins, from your
+  distribution. GStreamer 1.28 is the version Roquette is tested with.
+
+There are no distribution packages yet. Each `release
+<https://github.com/pprkut/roquette/releases>`_ has a wheel, to be installed with
+`pipx <https://pipx.pypa.io/>`_, which gets the rest from PyPI. First, what comes
+from the distribution::
+
+    # Arch Linux
+    sudo pacman -S python-pipx python-gobject gst-plugins-base gst-plugins-good libxkbcommon-x11
+    # Fedora
+    sudo dnf install pipx python3-gobject gstreamer1-plugins-base gstreamer1-plugins-good libxkbcommon-x11
+    # Ubuntu 26.04
+    sudo apt install pipx python3-gi gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libxkbcommon-x11-0
+
+These play FLAC, MP3, Ogg Vorbis, Opus and WavPack; AAC and ALAC need
+GStreamer's libav plugin (``gst-libav``, ``gstreamer1-plugin-libav`` or
+``gstreamer1.0-libav``).
+
+Then beets, and Roquette into the same environment, so that both use the same
+version of beets and ``beet`` finds Roquette's plugin::
+
+    pipx install --system-site-packages beets
+    pipx inject --include-apps beets ./roquette-0.1.0-py3-none-any.whl
+
+``--system-site-packages`` is for the distribution's PyGObject. If you have beets
+from pipx without it, run the first command with ``--force`` added; what you
+injected into it stays.
+
+pipx doesn't put an application into the desktop's launcher; Roquette does that
+itself, for you alone (``roquette --uninstall-desktop`` removes it again, before
+you uninstall Roquette)::
+
+    roquette --install-desktop
+
+If your beets config is in a ``$BEETSDIR``, set it for this command too: the
+launcher then uses it.
+
+``roquette`` starts it from a terminal. If it can't start, it says why in a
+window.
 
 On the desktop
 --------------
 
-Installed (``pip install``), Roquette brings its ``.desktop`` file, its icon
-and its AppStream metadata, under the id ``io.github.pprkut.roquette``.
+Roquette's ``.desktop`` file, its icon and its AppStream metadata have the id
+``io.github.pprkut.roquette``.
 
 One Roquette runs at a time: starting it again brings the running one's window
 to the front, and ``roquette --play QUERY`` makes the running one play what the
@@ -72,8 +123,7 @@ write to it unless the config says so::
 Of the config's plugins, Roquette loads only those listed in
 ``roquette.beets_plugins`` (by default ``roquette``, ``types``, ``inline``,
 ``playlist`` and ``smartplaylist``) that the config enables; the rest are
-``beet``'s business. Add ``roquette`` to ``plugins:`` (with the checkout's
-``beetsplug/`` in ``pluginpath:``): it declares the types of the ratings and
+``beet``'s business. Add ``roquette`` to ``plugins:``: it declares the types of the ratings and
 play statistics Roquette keeps in beets, so that ``beet ls play_count:10..``
 works, and runs queries on them in SQL. If ``beet`` often writes to the library
 while Roquette plays, switching the database to SQLite's WAL journal
