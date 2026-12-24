@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from roquette import __version__
 from tests.playable import playable_library
 
 pytestmark = [
@@ -155,6 +156,44 @@ def test_scroll_the_playlist(beets_dir: Path, tmp_path: Path, renderer: str) -> 
     assert "autoscroll over; playlist rows read:" in output, output
     assert f"of {entries * SCALE}," in output, output
     assert problems(output) == [], output
+
+
+# Starts roquette, opens the About dialog, and quits.
+OPEN_ABOUT = """
+import sys
+from datetime import timedelta
+import slint
+from roquette.__main__ import main
+from roquette.ui import window as ui
+
+show = ui.MainWindow.show
+def show_and_open(self):
+    show(self)
+    def open_about():
+        self.window.open_about()
+        print("shown:", self.window.about_shown)
+        print(self.window.version, self.window.about_details)
+        slint.Timer.single_shot(timedelta(seconds=1), slint.quit_event_loop)
+    slint.Timer.single_shot(timedelta(seconds=1), open_about)
+ui.MainWindow.show = show_and_open
+
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def test_about(beets_dir: Path, tmp_path: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", OPEN_ABOUT, "--audio-sink", "fakesink"],
+        cwd=REPOSITORY,
+        env=environment(beets_dir, tmp_path, "software"),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "shown: True" in result.stdout
+    assert f"{__version__} beets " in result.stdout
+    assert problems(result.stderr) == [], result.stderr
 
 
 # Starts roquette, and quits it with the button of the error it shows,

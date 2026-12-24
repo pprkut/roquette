@@ -308,6 +308,23 @@ of its own rather than bringing the old error to the front. Without a
 display, and in measured runs, it ends at once as before. An error in
 `--play`'s query is only printed: it's typed in a terminal.
 
+## The About dialog (2026-12-24)
+
+"About Roquette" at the bottom of navigation, as there's no menu bar,
+opens it (`about.slint`) over the main window's contents: the version,
+the licence, a link to the repository, and the versions of beets,
+GStreamer, Slint and Python, which can be copied into a bug report.
+
+- **Slint's `AboutSlint`** is in it: the royalty-free licence asks for it
+  in an about dialog "accessible from the top level menu", or for a
+  badge on a web page ("Licensing" in the plan).
+- **An element of the main window**, not a window of its own: it only
+  exists while it's open.
+- **The keyboard focus stays in it**: Slint has no modal elements, so it
+  handles Tab itself, for the three elements that take the focus.
+  Escape, Close and a click beside it close it, and the focus goes back
+  to the entry.
+
 ## Consequences and open issues
 
 - **Nothing reads the context yet**: the first module that follows it

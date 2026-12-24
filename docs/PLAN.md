@@ -183,7 +183,8 @@ a flexible attribute. Open, to be discussed before it's built:
 The rest of the player doesn't depend on it, so it's a module-sized
 milestone after the main player (see "Phase 5"), but the seek bar is
 built for it from M5 on.
-- **Navigation** on the other side, listing the modules.
+- **Navigation** on the other side, listing the modules, with the About
+  dialog's entry at the bottom.
 - **Main view**: the active module.
 
 ### Recording versions

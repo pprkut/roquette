@@ -1,0 +1,211 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { AboutSlint, Button, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+component Link inherits FocusScope {
+    in property <string> text;
+    in property <string> url;
+
+    function open() {
+        Platform.open-url(root.url);
+    }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.open();
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.Return || event.text == Key.Space {
+            root.open();
+            return accept;
+        }
+        reject
+    }
+
+    HorizontalLayout {
+        Text {
+            text: root.text;
+            color: Palette.accent-background;
+        }
+    }
+
+    // Underlined with the focus.
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: root.has-focus ? Palette.accent-background : transparent;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.open();
+        }
+    }
+}
+
+// What Roquette is, over the window it's in. AboutSlint is the attribution
+// Slint's royalty-free licence asks for ("Licensing" in docs/PLAN.md).
+export component About inherits FocusScope {
+    in property <string> version;
+    // The versions of what it runs on, a line each.
+    in property <string> details;
+    callback close();
+
+    // Also while the versions' text or the button has the focus.
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            root.close();
+            return accept;
+        }
+        // Not on to what's below it.
+        if event.text == Key.Tab {
+            if link.has-focus {
+                versions.focus();
+            } else if versions.has-focus {
+                button.focus();
+            } else {
+                link.focus();
+            }
+            return accept;
+        }
+        if event.text == Key.Backtab {
+            if link.has-focus {
+                button.focus();
+            } else if versions.has-focus {
+                link.focus();
+            } else {
+                versions.focus();
+            }
+            return accept;
+        }
+        reject
+    }
+
+    Rectangle {
+        background: #00000080;
+    }
+
+    // Nothing below it is clicked, scrolled or hovered.
+    TouchArea {
+        clicked => {
+            root.close();
+        }
+        scroll-event(event) => {
+            accept
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(420px, parent.width - 24px);
+        height: min(content.preferred-height, parent.height - 24px);
+        clip: true;
+        background: Palette.background;
+        border-width: 1px;
+        border-color: Theme.separator;
+        border-radius: 6px;
+
+        // A click beside the text doesn't close it.
+        TouchArea { }
+
+        content := VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                spacing: 16px;
+
+                Image {
+                    source: @image-url("roquette.svg");
+                    width: 64px;
+                    height: 64px;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    Text {
+                        text: "Roquette";
+                        font-size: 1.5rem;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: "Version " + root.version;
+                        color: Palette.foreground;
+                        opacity: Theme.dim;
+                    }
+                }
+            }
+
+            Text {
+                text: "The music player for obsessive-compulsive music geeks, powered by beets.";
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+
+                Text {
+                    text: "© 2017–2026 Heinz Wiesinger. MIT license.";
+                    color: Palette.foreground;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+
+                    link := Link {
+                        text: "github.com/pprkut/roquette";
+                        url: "https://github.com/pprkut/roquette";
+                    }
+                }
+            }
+
+            // Not a Text: it can be copied into a bug report.
+            versions := TextInput {
+                text: root.details;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: 0.85rem;
+                color: Palette.foreground;
+                selection-background-color: Palette.selection-background;
+                selection-foreground-color: Palette.selection-foreground;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                AboutSlint {
+                    width: 160px;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+
+                button := Button {
+                    text: "Close";
+                    primary: true;
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+
+    init => {
+        button.focus();
+    }
+}
