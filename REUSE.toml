@@ -14,3 +14,10 @@ SPDX-License-Identifier = "CC0-1.0"
 path = "docs/decisions/*/*.webp"
 SPDX-FileCopyrightText = "Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands"
 SPDX-License-Identifier = "MIT"
+
+# Screenshots for the README and the AppStream metadata. The covers in
+# them belong to their owners; the licence is for the rest.
+[[annotations]]
+path = "docs/screenshots/*.png"
+SPDX-FileCopyrightText = "Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands"
+SPDX-License-Identifier = "MIT"
