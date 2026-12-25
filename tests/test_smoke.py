@@ -258,7 +258,9 @@ def test_space_plays_and_pauses(beets_dir: Path, tmp_path: Path) -> None:
 
     try:
         wait_for("library loaded")
-        window = xdotool("search", "--sync", "--name", "^Roquette$").split()[0]
+        window = xdotool(
+            "search", "--sync", "--onlyvisible", "--name", "^Roquette$"
+        ).split()[0]
         xdotool("windowfocus", "--sync", window)
         # In the tree, which has the focus.
         press("space", presses=1)
