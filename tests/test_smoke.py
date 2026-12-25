@@ -13,6 +13,7 @@ that keeps time, and scrolling a module from top to bottom
 
 import asyncio
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -194,6 +195,90 @@ def test_about(beets_dir: Path, tmp_path: Path) -> None:
     assert "shown: True" in result.stdout
     assert f"{__version__} beets " in result.stdout
     assert problems(result.stderr) == [], result.stderr
+
+
+# Starts roquette, and says when Play/Pause is called.
+SAY_PLAY_PAUSE = """
+import sys
+from roquette.__main__ import main
+from roquette.ui.transport import TransportControls
+
+TransportControls._play_pause = lambda self: print("play/pause", flush=True)
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def xdotool(*args: str) -> str:
+    return subprocess.run(
+        ["xdotool", *args], capture_output=True, text=True, check=True, timeout=20
+    ).stdout
+
+
+def test_space_plays_and_pauses(beets_dir: Path, tmp_path: Path) -> None:
+    if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
+        pytest.skip("needs xdotool and X11")
+    # It would type into whatever window has the focus.
+    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
+    if active.returncode == 0:
+        pytest.skip("a window manager runs: not a display of its own")
+    output = tmp_path / "output"
+    environ = environment(beets_dir, tmp_path, "software")
+    environ.pop("WAYLAND_DISPLAY", None)
+    with output.open("w") as file:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                SAY_PLAY_PAUSE,
+                "--measure",
+                "--module",
+                "tree",
+                "--audio-sink",
+                "fakesink",
+            ],
+            cwd=REPOSITORY,
+            env=environ,
+            stdout=file,
+            stderr=subprocess.STDOUT,
+        )
+
+    def wait_for(text: str, count: int = 1) -> None:
+        deadline = time.monotonic() + 30
+        while output.read_text().count(text) < count:
+            assert process.poll() is None, output.read_text()
+            assert time.monotonic() < deadline, output.read_text()
+            time.sleep(0.05)
+
+    def press(*keys: str, presses: int) -> None:
+        """Press the keys; Play/Pause has been called `presses` times then."""
+        xdotool("key", "--delay", "50", *keys)
+        wait_for("play/pause", presses)
+        time.sleep(0.3)
+        assert output.read_text().count("play/pause") == presses
+
+    try:
+        wait_for("library loaded")
+        window = xdotool("search", "--sync", "--name", "^Roquette$").split()[0]
+        xdotool("windowfocus", "--sync", window)
+        # In the tree, which has the focus.
+        press("space", presses=1)
+        press("ctrl+space", "shift+space", "alt+space", presses=1)
+        # In the search field it's a space; down goes to the tree again.
+        xdotool("mousemove", "700", "22", "click", "1")
+        press("a", "space", "b", presses=1)
+        press("Down", "space", presses=2)
+        # In the live playlist.
+        xdotool("mousemove", "170", "500", "click", "1")
+        press("space", presses=3)
+        # Held down.
+        xdotool("keydown", "space")
+        time.sleep(1.2)
+        xdotool("keyup", "space")
+        press("Down", presses=4)
+    finally:
+        process.terminate()
+        process.wait(timeout=20)
+    assert problems(output.read_text()) == []
 
 
 # Starts roquette, and quits it with the button of the error it shows,

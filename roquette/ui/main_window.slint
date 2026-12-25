@@ -59,7 +59,8 @@ component AboutEntry inherits FocusScope {
     }
 
     key-pressed(event) => {
-        if event.text == Key.Return || event.text == Key.Space {
+        // Not Space, which plays and pauses.
+        if event.text == Key.Return {
             root.clicked();
             return accept;
         }
@@ -235,92 +236,111 @@ export component MainWindow inherits Window {
     in property <bool> playlist-left: true;
     in-out property <length> playlist-width: 340px;
 
-    VerticalLayout {
-        HorizontalLayout {
-            vertical-stretch: 1;
+    // The keys that work wherever the focus is, unless what has it takes
+    // them (a space in the search field). The dialogs are beside it: theirs
+    // don't get here.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
 
-            // The live playlist on one side, navigation on the other
-            // (roquette.ui.playlist_side), each in two places: Slint can't
-            // reorder a layout's children, and only one of them is made.
-            if root.playlist-left: PlaylistPane {
-                width: root.playlist-width;
-            }
-
-            if root.playlist-left: Splitter {
-                width: 6px;
-                size <=> root.playlist-width;
-                min-size: 200px;
-                max-size: 700px;
-            }
-
-            if !root.playlist-left: Navigation {
-                width: root.nav-width;
-                modules: root.modules;
-                current: root.module;
-                status: root.status;
-                about-shown: root.about-shown;
-                select(index) => {
-                    root.module-selected(index);
+        key-pressed(event) => {
+            if event.text == Key.Space && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift {
+                // Held down, it's still one press.
+                if !event.repeat {
+                    Transport.play-pause();
                 }
-                about => {
-                    root.open-about();
-                }
+                return accept;
             }
-
-            if !root.playlist-left: Splitter {
-                width: 6px;
-                size <=> root.nav-width;
-                min-size: 100px;
-                max-size: 400px;
-            }
-
-            // Only the module shown exists (`module-id`); the others are
-            // made when they're selected. What's wider than the space it
-            // has doesn't cover the panes beside it.
-            Rectangle {
-                horizontal-stretch: 1;
-                clip: true;
-
-                if root.module-id == "tree": TreeView { }
-                if root.module-id == "covers": CoversView { }
-            }
-
-            if root.playlist-left: Splitter {
-                width: 6px;
-                resizes-next: true;
-                size <=> root.nav-width;
-                min-size: 100px;
-                max-size: 400px;
-            }
-
-            if root.playlist-left: Navigation {
-                width: root.nav-width;
-                modules: root.modules;
-                current: root.module;
-                status: root.status;
-                about-shown: root.about-shown;
-                select(index) => {
-                    root.module-selected(index);
-                }
-                about => {
-                    root.open-about();
-                }
-            }
-
-            if !root.playlist-left: Splitter {
-                width: 6px;
-                resizes-next: true;
-                size <=> root.playlist-width;
-                min-size: 200px;
-                max-size: 700px;
-            }
-
-            if !root.playlist-left: PlaylistPane {
-                width: root.playlist-width;
-            }
+            reject
         }
 
-        TransportBar { }
+        VerticalLayout {
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                // The live playlist on one side, navigation on the other
+                // (roquette.ui.playlist_side), each in two places: Slint can't
+                // reorder a layout's children, and only one of them is made.
+                if root.playlist-left: PlaylistPane {
+                    width: root.playlist-width;
+                }
+
+                if root.playlist-left: Splitter {
+                    width: 6px;
+                    size <=> root.playlist-width;
+                    min-size: 200px;
+                    max-size: 700px;
+                }
+
+                if !root.playlist-left: Navigation {
+                    width: root.nav-width;
+                    modules: root.modules;
+                    current: root.module;
+                    status: root.status;
+                    about-shown: root.about-shown;
+                    select(index) => {
+                        root.module-selected(index);
+                    }
+                    about => {
+                        root.open-about();
+                    }
+                }
+
+                if !root.playlist-left: Splitter {
+                    width: 6px;
+                    size <=> root.nav-width;
+                    min-size: 100px;
+                    max-size: 400px;
+                }
+
+                // Only the module shown exists (`module-id`); the others are
+                // made when they're selected. What's wider than the space it
+                // has doesn't cover the panes beside it.
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+
+                    if root.module-id == "tree": TreeView { }
+                    if root.module-id == "covers": CoversView { }
+                }
+
+                if root.playlist-left: Splitter {
+                    width: 6px;
+                    resizes-next: true;
+                    size <=> root.nav-width;
+                    min-size: 100px;
+                    max-size: 400px;
+                }
+
+                if root.playlist-left: Navigation {
+                    width: root.nav-width;
+                    modules: root.modules;
+                    current: root.module;
+                    status: root.status;
+                    about-shown: root.about-shown;
+                    select(index) => {
+                        root.module-selected(index);
+                    }
+                    about => {
+                        root.open-about();
+                    }
+                }
+
+                if !root.playlist-left: Splitter {
+                    width: 6px;
+                    resizes-next: true;
+                    size <=> root.playlist-width;
+                    min-size: 200px;
+                    max-size: 700px;
+                }
+
+                if !root.playlist-left: PlaylistPane {
+                    width: root.playlist-width;
+                }
+            }
+
+            TransportBar { }
+        }
     }
 
     if root.about-shown: About {

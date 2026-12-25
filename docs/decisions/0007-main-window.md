@@ -338,8 +338,10 @@ GStreamer, Slint and Python, which can be copied into a bug report.
   API doesn't say whether the window is visible (as M4 found for
   maximised); the ticks change the text once a second, and Slint draws
   nothing for a window that isn't shown.
-- **Keyboard shortcuts** for the transport (space for Play/Pause, …)
-  aren't there yet; MPRIS (M8) brings the media keys.
+- **Keyboard shortcuts** for the transport: Space plays and pauses since
+  2026-12-25, wherever the focus is, unless what has it takes the key (the
+  search field). The others aren't there yet; MPRIS (M8) brings the media
+  keys.
 - **The cover of the playing track** is read from beets' `artpath` like
   the grid's, through the shared thumbnail cache.
 - **Not tried on the desktop**: the dev library, the listening test of
