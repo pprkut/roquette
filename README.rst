@@ -33,8 +33,9 @@ with ReplayGain; the playlist is kept from one start to the next. The
 transport bar has Stop (its menu stops after the current track), repeat and
 shuffle (a click goes to the next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
-details behind a click on the speaker. The media keys and the desktop's media
-controls work through MPRIS. The roadmap is in
+details behind a click on the speaker. Space plays and pauses, except in the
+search field. The media keys and the desktop's media controls work through
+MPRIS. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
 
 Installing

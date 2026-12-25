@@ -62,9 +62,10 @@ packages=(
     libxkbcommon-x11-0
     dbus-daemon
 )
-# - Xvfb, and Mesa for the FemtoVG renderer's OpenGL.
+# - Xvfb, Mesa for the FemtoVG renderer's OpenGL, and xdotool to press
+#   keys.
 if [ "$display" = true ]; then
-    packages+=(xvfb xauth libegl1 libgl1-mesa-dri)
+    packages+=(xvfb xauth libegl1 libgl1-mesa-dri xdotool)
 fi
 # - In cloud sessions, the validators of the .desktop file and the
 #   AppStream metadata (`just validate-data`), which CI's general
