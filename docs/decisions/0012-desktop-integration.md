@@ -76,10 +76,8 @@ for its flag, a tile with a leaf and a play sign, a waveform in the
 leaf's outline, the leaf as a rock guitar with lightning bolts), the
 rock guitar was liked in colour, but none held up as well in the tray.
 
-The AppStream metadata has no screenshots and no releases yet:
-`appstreamcli validate --pedantic` only notes the missing releases.
-Screenshots from the dev library are better taken on the desktop;
-releases come with the first one.
+The AppStream metadata has no releases yet, which `appstreamcli validate
+--pedantic` notes; they come with the first one.
 
 ### One Roquette at a time
 
@@ -260,5 +258,6 @@ idle after 5 s for 30 s. Each cell is the two rounds:
   `just install-desktop` installs what that needs.
 - **No track list** over MPRIS, no rating (`xesam:userRating`, with
   M9), no `Fullscreen`.
-- **The AppStream metadata** has no screenshots and no releases.
+- **The AppStream metadata** has no releases; the screenshots (since
+  2026-12-25) are in `docs/screenshots/`, read from `master`.
 - **dbus-fast on the development machine** is a new system package.

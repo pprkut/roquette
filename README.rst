@@ -15,6 +15,10 @@ plugin, settings are a section of the beets config. Roquette plays the music
 and the rest of the MetaBrainz universe know about it, in modules for every way
 of looking at a collection.
 
+.. image:: https://raw.githubusercontent.com/pprkut/roquette/master/docs/screenshots/covers.png
+   :alt: Roquette with the live playlist, the covers of the collection and the
+         transport bar
+
 Current status
 --------------
 
@@ -220,4 +224,4 @@ License
 
 Roquette is licensed under the MIT license and follows the
 `REUSE specification <https://reuse.software/>`_; see ``LICENSES/`` and the
-headers of the files.
+headers of the files. The covers in the screenshots belong to their owners.
