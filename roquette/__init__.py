@@ -3,7 +3,7 @@
 
 """roquette, the music player for obsessive-compulsive music geeks."""
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 # The application's id: the .desktop file's name and the icon's
 # (desktop/), the window's (Wayland app id, X11 WM_CLASS), MPRIS'

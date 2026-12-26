@@ -42,6 +42,28 @@ SPDX-License-Identifier: CC0-1.0
     <binary>roquette</binary>
     <dbus type="user">org.mpris.MediaPlayer2.roquette</dbus>
   </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-26">
+      <url type="details">https://github.com/pprkut/roquette/releases/tag/v0.1.0</url>
+      <description>
+        <p>
+          The first release of Roquette: it browses a beets library,
+          queues and plays it.
+        </p>
+        <ul>
+          <li>The Tree shows the collection by artist, release, disc and track, and searches it with beets queries as you type</li>
+          <li>Covers shows every release with its cover</li>
+          <li>The live playlist takes tracks by double click, menu or drag and drop, and is kept from one start to the next</li>
+          <li>Playback is gapless, with ReplayGain by track or by album, repeat, and shuffle by track or by release</li>
+          <li>Media keys and the desktop's media controls work through MPRIS</li>
+        </ul>
+        <p>
+          Settings are edited in the beets config for now. The beets
+          library is only read, unless the config allows more.
+        </p>
+      </description>
+    </release>
+  </releases>
   <url type="homepage">https://github.com/pprkut/roquette</url>
   <url type="bugtracker">https://github.com/pprkut/roquette/issues</url>
   <url type="vcs-browser">https://github.com/pprkut/roquette</url>
