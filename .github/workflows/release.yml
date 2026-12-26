@@ -5,8 +5,8 @@ name: Release
 
 # A release's files, for a tag v*: the sdist and the wheel, their SHA-256
 # sums and build provenance, in a draft release to read and publish by
-# hand. Pull requests that change how they're made build them, without a
-# release. See docs/decisions/0013-release.md.
+# hand. Pull requests that change the version, or how they're made, build
+# them, without a release. See docs/decisions/0013-release.md.
 on:
   push:
     tags:
@@ -16,6 +16,8 @@ on:
       - .github/workflows/release.yml
       - scripts/release-check.sh
       - justfile
+      - roquette/__init__.py
+      - data/io.github.pprkut.roquette.metainfo.xml
   workflow_dispatch:
 
 permissions: {}
