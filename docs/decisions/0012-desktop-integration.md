@@ -35,8 +35,12 @@ of its own (`dbus-daemon`, `dbus-run-session`).
   installations whose `share/` no desktop looks in: pipx links commands
   and man pages only, and [won't link these](https://github.com/pypa/pipx/issues/717).
   The `Exec` line gets the command's full path, as `~/.local/bin` isn't
-  in every session's `$PATH`, and `$BEETSDIR` if it's set. `just
-  install-desktop` is the same for Roquette run from the checkout.
+  in every session's `$PATH`, and `$BEETSDIR` if it's set. KDE's
+  programs are told to read their icons again (the `iconChanged` signal
+  of `KIconLoader`): those that run only look in the icon directories
+  that were there when they started, so that Plasma didn't show an icon
+  in a new `scalable/` until the next login. `just install-desktop` is
+  the same for Roquette run from the checkout.
 - **`roquette/instance.py`**: one Roquette at a time.
 - **`roquette/ui/activation.py`**: the window brought to the front, on
   X11.
@@ -252,10 +256,10 @@ idle after 5 s for 30 s. Each cell is the two rounds:
 - **Wayland**: the window isn't brought to the front by a second start
   or MPRIS' Raise. Needs window activation in Slint's Python API (or
   winit's surface); the token is already passed on.
-- **Not tried on the desktop**: Plasma's media controls and media keys,
-  KWin's handling of the activation (focus stealing prevention, other
-  virtual desktops), the icon in the task bar and the launcher.
-  `just install-desktop` installs what that needs.
+- **Tried on the desktop** (Plasma 6.7 on X11, 2026-12-26): MPRIS'
+  controls, the launcher and the task bar. Not tried: media keys, KWin's
+  handling of the activation (focus stealing prevention, other virtual
+  desktops), Wayland.
 - **No track list** over MPRIS, no rating (`xesam:userRating`, with
   M9), no `Fullscreen`.
 - **The AppStream metadata** has no releases; the screenshots (since

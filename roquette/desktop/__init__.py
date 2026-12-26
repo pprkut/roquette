@@ -8,6 +8,8 @@ environment, where no desktop looks, and the checkout isn't installed at all:
 for those, `roquette --install-desktop` writes them to ~/.local/share.
 """
 
+import asyncio
+import contextlib
 import os
 import re
 import sys
@@ -107,6 +109,43 @@ def uninstall(share: Path) -> list[Path]:
     return removed
 
 
+def refresh_icons() -> None:
+    """Have the KDE programs that run read their icons again.
+
+    Plasma and KRunner only look in the icon directories that were there
+    when they started: without this, a first icon in scalable/ isn't found
+    until the next login. Without a session bus, or KDE, nothing happens.
+    """
+    with contextlib.suppress(Exception):
+        asyncio.run(asyncio.wait_for(_announce_icons(), 5))
+
+
+async def _announce_icons() -> None:
+    from dbus_fast import BusType, Message
+    from dbus_fast.aio import MessageBus
+
+    bus = await MessageBus(bus_type=BusType.SESSION).connect()
+    try:
+        # What KIconLoader::emitChange() sends; 0 is the group of the
+        # desktop's icons, but all are read again.
+        await bus.send(
+            Message.new_signal(
+                "/KIconLoader", "org.kde.KIconLoader", "iconChanged", "i", [0]
+            )
+        )
+        # Answered once the bus has the signal.
+        await bus.call(
+            Message(
+                destination="org.freedesktop.DBus",
+                path="/org/freedesktop/DBus",
+                interface="org.freedesktop.DBus.Peer",
+                member="Ping",
+            )
+        )
+    finally:
+        bus.disconnect()
+
+
 def run(*, remove: bool) -> int:
     """--install-desktop and --uninstall-desktop."""
     share = data_home()
@@ -119,4 +158,5 @@ def run(*, remove: bool) -> int:
     except OSError as error:
         print(f"roquette: {error}", file=sys.stderr)
         return 1
+    refresh_icons()
     return 0
