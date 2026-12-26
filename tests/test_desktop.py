@@ -1,10 +1,13 @@
 # SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 # SPDX-License-Identifier: MIT
 
+import asyncio
 import sys
 from pathlib import Path
 
 import pytest
+from dbus_fast import Message
+from dbus_fast.aio import MessageBus
 
 from roquette import APP_ID, desktop
 from roquette.__main__ import main
@@ -15,6 +18,12 @@ FILES = [
     f"icons/hicolor/scalable/apps/{APP_ID}.svg",
     f"icons/hicolor/symbolic/apps/{APP_ID}-symbolic.svg",
 ]
+
+
+@pytest.fixture(autouse=True)
+def no_session_bus(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The desktop the tests run on isn't told of their icons."""
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={tmp_path}/no-bus")
 
 
 def files(share: Path) -> list[str]:
@@ -113,6 +122,38 @@ def test_options(
     assert files(tmp_path) == []
     with pytest.raises(SystemExit):
         main(["--install-desktop", "--uninstall-desktop"])
+
+
+def test_refresh_icons(bus_address: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", bus_address)
+
+    async def main() -> Message:
+        bus = await MessageBus(bus_address).connect()
+        received: asyncio.Future[Message] = asyncio.get_running_loop().create_future()
+
+        def handle(message: Message) -> None:
+            if message.member == "iconChanged" and not received.done():
+                received.set_result(message)
+
+        bus.add_message_handler(handle)
+        try:
+            await bus.call(
+                Message(
+                    destination="org.freedesktop.DBus",
+                    path="/org/freedesktop/DBus",
+                    interface="org.freedesktop.DBus",
+                    member="AddMatch",
+                    signature="s",
+                    body=["type='signal',interface='org.kde.KIconLoader'"],
+                )
+            )
+            await asyncio.to_thread(desktop.refresh_icons)
+            return await asyncio.wait_for(received, 10)
+        finally:
+            bus.disconnect()
+
+    message = asyncio.run(main())
+    assert (message.path, message.signature) == ("/KIconLoader", "i")
 
 
 def test_install_fails(
