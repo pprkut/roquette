@@ -35,8 +35,8 @@ A workflow, `release.yml`, for tags `v*`:
   verify FILE --repo pprkut/roquette`) and makes a **draft** release with
   GitHub's notes. Versions such as `0.2.0rc1` are marked as pre-releases.
 
-**Pull requests** that change the workflow, the script or the `justfile`
-run it without the last job; the packages are the run's artifacts for a
+**Pull requests** that change the workflow, the script, the `justfile` or
+the version run it without the last job; the packages are the run's artifacts for a
 week.
 
 The tests aren't part of it: the other workflows run for the tag as for
