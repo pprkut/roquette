@@ -17,8 +17,9 @@ from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist, QueuedSource
 from roquette.queue.pane import Marker, PlaylistPane
 from roquette.ui.modules import DraggedLater, DraggedTracks
-from roquette.ui.playlist import DraggedEntries, PlaylistView
+from roquette.ui.playlist import MIXED, DraggedEntries, PlaylistView
 from tests.test_live import FakePlayer
+from tests.test_transport import FakeRatings
 from tests.test_ui import FakeLibrary
 
 type Test = Callable[[PlaylistView, LivePlaylist, FakePlayer], Awaitable[None]]
@@ -310,3 +311,34 @@ def test_text_read_through_the_reader() -> None:
         live.close()
 
     asyncio.run(main())
+
+
+def test_rating_the_selection() -> None:
+    async def test(view: PlaylistView, live: LivePlaylist, _: FakePlayer) -> None:
+        v = view.view
+        # Track 1 is in it twice.
+        await added(view, 1, 2, 1, 3)
+        v.menu_opened(0)
+        assert (v.menu_rating, v.can_rate) == (MIXED, False)
+        ratings = FakeRatings(t1=6)
+        view.ratings = ratings
+        v.menu_opened(0)
+        assert (v.menu_rating, v.can_rate) == (6, True)
+        v.menu_opened(3)
+        assert v.menu_rating == 0
+        v.press(0, False, False)
+        v.press(2, False, True)
+        v.menu_opened(1)
+        assert v.menu_rating == MIXED
+        v.rate(8)
+        assert ratings.stored == {1: 8, 2: 8}
+        v.menu_opened(1)
+        assert v.menu_rating == 8
+        ratings.locked = True
+        v.menu_opened(1)
+        assert v.menu_rating == MIXED
+        ratings.writable = False
+        v.rate(1)
+        assert ratings.stored == {1: 8, 2: 8}
+
+    run(test)

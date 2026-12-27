@@ -281,6 +281,9 @@ class MainWindow:
                 library.count_skip,
             )
             live.on_left = self._left
+        library.on_rated = self.transport.rated
+        self.transport.set_ratings(library)
+        self.playlist.ratings = library
         self.playlist.set_live(live, library)
         self.transport.release_text = library.release_text
         self.transport.set_live(live)
@@ -294,6 +297,7 @@ class MainWindow:
         self.collection = collection
         self._show_counts(collection)
         self.host.set_collection(collection)
+        self.transport.library_changed()
         if self.live is not None:
             self.playlist.library_changed()
             self._spawn(self.live.reload())

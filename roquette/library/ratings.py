@@ -14,13 +14,29 @@ not the ones without a rating. A 0.0 written by something else
 import math
 import sqlite3
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Protocol
 
 from roquette.library.index import rows_by_id
 
 FIELD = "fmps_rating"
 # Five stars, in half stars.
 HIGHEST = 10
+
+
+class Ratings(Protocol):
+    """The library service, as the views use it for ratings (in half
+    stars, 0 for "not rated")."""
+
+    @property
+    def writable(self) -> bool: ...
+
+    async def ratings(self, ids: Iterable[int]) -> dict[int, int]: ...
+
+    def ratings_now(self, ids: Iterable[int]) -> dict[int, int] | None:
+        """`ratings` without waiting; None when they can't be read now."""
+        ...
+
+    def rate(self, ids: Iterable[int], rating: int) -> None: ...
 
 
 def half_stars(value: Any) -> int:

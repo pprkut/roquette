@@ -15,9 +15,11 @@ import asyncio
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -277,6 +279,109 @@ def test_space_plays_and_pauses(beets_dir: Path, tmp_path: Path) -> None:
         time.sleep(1.2)
         xdotool("keyup", "space")
         press("Down", presses=4)
+    finally:
+        process.terminate()
+        process.wait(timeout=20)
+    assert problems(output.read_text()) == []
+
+
+# Starts roquette with skips counted after half a second, and
+# says which track starts.
+SAY_STARTED = """
+import sys
+from roquette.__main__ import main
+from roquette.queue import statistics
+
+statistics.SKIP_AFTER = 0.5
+started = statistics.PlayTracker.started
+def say(self, source, track, length):
+    print("started", track, flush=True)
+    started(self, source, track, length)
+statistics.PlayTracker.started = say
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def test_rating_and_counting(tmp_path: Path) -> None:
+    """Rated with the stars and the playlist's menu, a play and a skip
+    counted: all of it in the beets library."""
+    if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
+        pytest.skip("needs xdotool and X11")
+    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
+    if active.returncode == 0:
+        pytest.skip("a window manager runs: not a display of its own")
+    beets_dir = playable_library(tmp_path / "playable")
+    with (beets_dir / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("roquette:\n  library:\n    writable: yes\n")
+    output = tmp_path / "output"
+    environ = environment(beets_dir, tmp_path, "software")
+    environ.pop("WAYLAND_DISPLAY", None)
+    with output.open("w") as file:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                SAY_STARTED,
+                "--play",
+                "album:Wall",
+                "--audio-sink",
+                "fakesink sync=true",
+            ],
+            cwd=REPOSITORY,
+            env=environ,
+            stdout=file,
+            stderr=subprocess.STDOUT,
+        )
+
+    def stored(field: str) -> dict[str, str]:
+        connection = sqlite3.connect(
+            f"{(beets_dir / 'library.db').as_uri()}?mode=ro", uri=True
+        )
+        try:
+            return dict(
+                connection.execute(
+                    "SELECT title, value FROM item_attributes"
+                    " JOIN items ON items.id = entity_id WHERE key = ?",
+                    (field,),
+                ).fetchall()
+            )
+        finally:
+            connection.close()
+
+    def wait_until(true: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 30
+        while not true():
+            assert process.poll() is None, output.read_text()
+            assert time.monotonic() < deadline, output.read_text()
+            time.sleep(0.05)
+
+    def click(x: int, y: int, button: str = "1") -> None:
+        xdotool("mousemove", str(x), str(y))
+        time.sleep(0.2)
+        xdotool("click", button)
+        time.sleep(0.2)
+
+    try:
+        wait_until(lambda: "started" in output.read_text())
+        window = xdotool("search", "--onlyvisible", "--name", "^Roquette$").split()[0]
+        shell = xdotool("getwindowgeometry", "--shell", window)
+        height = int(dict(p.split("=") for p in shell.split())["HEIGHT"])
+        # The right half of the fourth star, at 68 + 3 * 15 px.
+        click(68 + 3 * 15 + 11, height - 15)
+        wait_until(lambda: stored("fmps_rating") == {"In the Flesh?": "0.8"})
+        wait_until(lambda: stored("play_count") == {"In the Flesh?": "1"})
+        # The second row's menu, its Rating, and that one's first item.
+        click(170, 65, "3")
+        click(230, 150)
+        click(520, 155)
+        wait_until(lambda: stored("fmps_rating").get("The Thin Ice") == "1.0")
+        # Next: the first track was played, so only the second is skipped.
+        click(426, height - 32)
+        wait_until(lambda: output.read_text().count("started") == 2)
+        time.sleep(0.6)
+        click(426, height - 32)
+        wait_until(lambda: stored("skip_count") == {"The Thin Ice": "1"})
+        assert stored("play_count") == {"In the Flesh?": "1"}
     finally:
         process.terminate()
         process.wait(timeout=20)

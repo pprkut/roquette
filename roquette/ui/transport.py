@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 """The transport bar (`transport_bar.slint`) wired to the engine and the
-live playlist: now playing, Play/Pause, Stop and "stop after the
+live playlist: now playing with its rating, Play/Pause, Stop and "stop after the
 current track", Previous and Next, repeat and shuffle, the seek bar,
 the volume with the playing track's ReplayGain.
 
@@ -12,8 +12,9 @@ waits for it. The position ticks once a second, only while playing.
 """
 
 import asyncio
+import sqlite3
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import Executor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import slint
 
 from roquette.library.index import ReleaseText
+from roquette.library.ratings import Ratings
 from roquette.modules.rows import format_length
 from roquette.playback import volume as volumes
 from roquette.playback.gain import AppliedGain
@@ -93,6 +95,10 @@ class TransportControls:
         self._pending_timer: asyncio.TimerHandle | None = None
         self._pending_left = 0.0
         self._pending_due = 0.0
+        # Reads and sets the ratings, once the library is there.
+        self.ratings: Ratings | None = None
+        # The rating of the track shown, in half stars.
+        self.rating = 0
         self._cover_for: int | None = None
         # The cover file of the release shown, once it's read.
         self._cover_path: Path | None = None
@@ -110,6 +116,7 @@ class TransportControls:
         v.set_repeat = self._set_repeat
         v.set_shuffle = self._set_shuffle
         v.volume_changed = self._volume_changed
+        v.rate = self._rate
         self._clear_now_playing()
         self._show_level()
 
@@ -158,6 +165,10 @@ class TransportControls:
     def set_live(self, live: LivePlaylist) -> None:
         self.live = live
         self.playlist_changed()
+
+    def set_ratings(self, ratings: Ratings) -> None:
+        self.ratings = ratings
+        self._show_rating()
 
     def close(self) -> None:
         for task in self._tasks:
@@ -273,7 +284,7 @@ class TransportControls:
         v = self.view
         v.title = track.title
         v.artist = f"{track.artist} · {track.album}" if track.album else track.artist
-        v.rating = ""
+        self._show_rating()
         v.duration = source.length or track.length
         v.duration_text = format_length(v.duration)
         self._show_position(
@@ -291,7 +302,7 @@ class TransportControls:
         v = self.view
         v.title = ""
         v.artist = ""
-        v.rating = ""
+        self._show_rating()
         v.duration = 0.0
         v.duration_text = format_length(0)
         v.has_cover = False
@@ -300,6 +311,64 @@ class TransportControls:
         self._show_position(0.0)
         self._show_level()
         self._changed()
+
+    # The rating
+
+    def rated(self, ids: Collection[int]) -> None:
+        """The ratings of the tracks `ids` changed."""
+        if self._track in ids:
+            self._show_rating()
+            self._changed()
+
+    def library_changed(self) -> None:
+        """The rating may be another one."""
+        before = self.rating
+        self._show_rating()
+        if self.rating != before:
+            self._changed()
+
+    @property
+    def _track(self) -> int | None:
+        """The id of the track shown."""
+        playable = self._playing.playable if self._playing is not None else None
+        return playable.id if playable is not None else None
+
+    def _show_rating(self) -> None:
+        track, ratings = self._track, self.ratings
+        if track is None or ratings is None:
+            self._set_rating(0)
+            self.view.can_rate = False
+            return
+        self.view.can_rate = ratings.writable
+        found = ratings.ratings_now([track])
+        if found is not None:
+            self._set_rating(found.get(track, 0))
+            return
+        # Another program holds a lock: the reader waits for it.
+        self._set_rating(0)
+
+        async def read() -> None:
+            try:
+                found = await ratings.ratings([track])
+            except sqlite3.Error as error:
+                print(f"roquette: reading the rating: {error}", file=sys.stderr)
+                return
+            if self._track == track:
+                self._set_rating(found.get(track, 0))
+                self._changed()
+
+        task = asyncio.get_running_loop().create_task(read())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _set_rating(self, rating: int) -> None:
+        self.rating = rating
+        self.view.rating = rating
+
+    def _rate(self, rating: int) -> None:
+        track, ratings = self._track, self.ratings
+        if track is not None and ratings is not None and ratings.writable:
+            ratings.rate([track], rating)
 
     def _show_position(self, position: float) -> None:
         self.view.position = position

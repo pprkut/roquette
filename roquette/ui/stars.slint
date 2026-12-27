@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+
+export global Ratings {
+    property <[string]> texts: ["Not rated", "½", "★", "★½", "★★", "★★½", "★★★", "★★★½", "★★★★", "★★★★½", "★★★★★"];
+
+    // A rating in half stars as text, for menus.
+    public pure function text(rating: int) -> string {
+        return root.texts[rating];
+    }
+}
+
+// A rating of five stars, in half stars; 0 is "not rated". Editable, a
+// click sets the rating under the mouse, or clears it if it's that
+// already; without a rating it then shows empty stars, else nothing.
+export component Stars inherits Rectangle {
+    in property <int> rating;
+    in property <bool> editable;
+    in property <length> star-size: 15px;
+    callback rated(rating: int);
+
+    property <int> hovered: max(1, min(10, ceil(touch.mouse-x / (root.star-size / 2))));
+    // Until the mouse moves again after a click, the rating it made shows.
+    property <bool> clicked;
+    property <int> shown: touch.has-hover && root.editable && !root.clicked ? root.hovered : root.rating;
+
+    width: root.star-size * 5;
+    height: root.star-size;
+
+    accessible-role: slider;
+    accessible-label: "Rating";
+    accessible-value: root.rating;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 10;
+    accessible-value-step: 1;
+    accessible-enabled: root.editable;
+    accessible-action-set-value(value) => {
+        if root.editable && value.is-float() {
+            root.rated(max(0, min(10, round(value.to-float()))));
+        }
+    }
+
+    if root.editable || root.rating > 0: Rectangle {
+        for n in 5: Icon {
+            x: n * root.star-size;
+            size: root.star-size;
+            shape: Icons.star;
+            color: Palette.foreground.with-alpha(0.2);
+        }
+
+        Rectangle {
+            x: 0;
+            width: root.star-size * root.shown / 2;
+            height: parent.height;
+            clip: true;
+
+            for n in 5: Icon {
+                x: n * root.star-size;
+                size: root.star-size;
+                shape: Icons.star;
+                color: Theme.rating;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.editable;
+        mouse-cursor: root.editable ? pointer : default;
+        moved => {
+            root.clicked = false;
+        }
+        changed has-hover => {
+            root.clicked = false;
+        }
+        changed mouse-x => {
+            root.clicked = false;
+        }
+        clicked => {
+            root.clicked = true;
+            root.rated(root.hovered == root.rating ? 0 : root.hovered);
+        }
+    }
+}
