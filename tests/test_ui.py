@@ -22,7 +22,7 @@ import pytest
 from roquette.library.index import Playable, PlaylistItem, TrackText
 from roquette.measure import Stopwatch
 from roquette.playback.gain import ReplayGain
-from roquette.playback.source import State
+from roquette.playback.source import PlaybackError, Problem, State
 from roquette.queue import m3u
 from roquette.queue.live import LivePlaylist
 from roquette.queue.m3u import Saved
@@ -457,6 +457,74 @@ def test_the_cover_grid_takes_the_columns_of_a_view_made_before_it() -> None:
         inbox.close()
 
     asyncio.run(main())
+
+
+def test_a_playback_error_isnt_counted(capsys: pytest.CaptureFixture[str]) -> None:
+    """The failed track is over, though it stays the current one until
+    the next is audible; the next file failing leaves it alone."""
+    from tests import test_live
+    from tests.test_statistics import Tracked
+    from tests.test_transport import FakeEngine
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        window = ui.MainWindow(COMPILED, WindowOptions(), Stopwatch(False), inbox)
+        engine: Any = FakeEngine()
+        engine.attach = lambda loop: None
+        engine.close = lambda: None
+        engine.sink_name = lambda: "none"
+        live = LivePlaylist(test_live.FakeLibrary())
+        live.on_started = window._started
+        live.on_left = window._left
+        window.live = live
+        window.set_engine(engine)
+        live.append([test_live.item(n) for n in (1, 2, 3)])
+
+        async def play_for(seconds: float) -> tuple[Tracked, Any, Any]:
+            """The first track (60 s), and the one opened after it."""
+            tracked = Tracked()
+            window.tracker = tracked.tracker
+            live.play(live.playlist[0])
+            await live.settle()
+            source = test_live.playing(engine)
+            engine.start(source)
+            tracked.tracker.state_changed(State.PLAYING)
+            tracked.wait(seconds)
+            return tracked, source, live.next_source(source)
+
+        def fail(source: Any, then: Any) -> None:
+            engine.on_error(PlaybackError(source, Problem.DECODE, "broken", then))
+
+        try:
+            # Next, before what follows is audible.
+            tracked, source, following = await play_for(10)
+            fail(source, following)
+            live.next()
+            await live.settle()
+            assert (tracked.plays, tracked.skips) == ([], [])
+            # Just before it would count as played.
+            tracked, source, following = await play_for(29)
+            fail(source, following)
+            tracked.wait(10)
+            assert (tracked.plays, tracked.skips) == ([], [])
+            # The next file fails, or the engine can't tell which.
+            tracked, source, following = await play_for(29)
+            fail(following, None)
+            fail(None, None)
+            tracked.wait(10)
+            assert ([t for t, _ in tracked.plays], tracked.skips) == ([1], [])
+            tracked, source, following = await play_for(10)
+            fail(following, None)
+            live.next()
+            await live.settle()
+            assert (tracked.plays, tracked.skips) == ([], [1])
+        finally:
+            window.close()
+            inbox.close()
+
+    asyncio.run(main())
+    # Reported as before.
+    assert capsys.readouterr().err.count("can't play") == 5
 
 
 def test_the_window_with_the_library_and_the_engine(

@@ -24,7 +24,7 @@ from roquette.library.service import Collection, LibraryService
 from roquette.measure import Stopwatch
 from roquette.modules.host import Context, ModuleHost
 from roquette.playback.gain import AppliedGain
-from roquette.playback.source import State
+from roquette.playback.source import PlaybackError, State
 from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist, QueuedSource
 from roquette.queue.m3u import PlaylistFile
@@ -253,7 +253,7 @@ class MainWindow:
         if self.live is not None:
             self.live.attach(engine)
         engine.on_state_changed = self._state_changed
-        engine.on_error = self.transport.error
+        engine.on_error = self._playback_failed
         engine.on_seeked = self.mpris.seeked
         self.transport.attach(engine)
 
@@ -452,6 +452,14 @@ class MainWindow:
     def _left(self, source: QueuedSource, skipped: bool) -> None:
         if self.tracker is not None:
             self.tracker.left(source, skipped=skipped)
+
+    def _playback_failed(self, error: PlaybackError) -> None:
+        if self.tracker is not None and error.source is not None:
+            # An error isn't a skip, nor is the wait for the next track
+            # listening. The next file, opened ahead, isn't the one
+            # tracked.
+            self.tracker.left(error.source, skipped=False)
+        self.transport.error(error)
 
     def _shown(self, source: QueuedSource) -> None:
         """The track that started is shown (once it's heard): in the
