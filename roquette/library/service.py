@@ -22,6 +22,7 @@ replaced the database, the reader and the writer connect again.
 
 import asyncio
 import sqlite3
+import sys
 from array import array
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -46,11 +47,16 @@ from roquette.library.index import (
     track_text,
 )
 from roquette.library.query import Query, Stopped, parse, query_ids
+from roquette.library.ratings import FIELD, field_value, read_ratings
 from roquette.library.screen import ScreenReader
 from roquette.library.watch import DatabaseWatch
 from roquette.library.workers import Worker
 from roquette.library.writes import WriteLibrary, store_fields
 from roquette.threads import Inbox
+
+# Quitting waits this long for the writes on their way: `beet` may hold
+# the database's lock.
+FINISH_WRITES = 2.0
 
 
 class ReadOnlyError(LibraryError):
@@ -102,6 +108,32 @@ def close_connections(library: beets.library.Library) -> None:
     library._close()
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class _NewRating:
+    """A rating given, compared by identity: the same stars again are
+    another one."""
+
+    rating: int
+
+
+def _count(item: Any, field: str) -> int:
+    """The count after one more; a value that isn't a number starts over."""
+    try:
+        return int(item.get(field, 0) or 0) + 1
+    except (TypeError, ValueError):
+        return 1
+
+
+def _failed(future: asyncio.Future[None], what: str) -> bool:
+    """Whether a write failed, which is reported."""
+    if future.cancelled():
+        return False
+    error = future.exception()
+    if error is not None:
+        print(f"roquette: {what} couldn't be saved: {error}", file=sys.stderr)
+    return error is not None
+
+
 class LibraryService:
     def __init__(self, inbox: Inbox, settings: config.LibraryConfig) -> None:
         """On the beets config `config.read_config` read."""
@@ -116,6 +148,11 @@ class LibraryService:
         self._preloaded: asyncio.Future[Collection] | None = None
         # The rows on screen, read on the event loop's thread.
         self.screen = ScreenReader(settings)
+        # Called with the tracks whose rating roquette changed: its own
+        # writes aren't outside changes, which `watch` tells of.
+        self.on_rated: Callable[[Sequence[int]], None] | None = None
+        # The ratings on their way to the database.
+        self._rating: dict[int, _NewRating] = {}
 
     @property
     def writable(self) -> bool:
@@ -177,6 +214,12 @@ class LibraryService:
         self.screen.close()
         self._reader.close()
         if self._writer is not None:
+            if not self._writer.finish(FINISH_WRITES):
+                print(
+                    "roquette: the beets library stayed locked: the last"
+                    " ratings or play counts may not be in it",
+                    file=sys.stderr,
+                )
             self._writer.close()
 
     # Reading
@@ -248,20 +291,92 @@ class LibraryService:
             lambda library: playlist_items_by_path(library, wanted)
         )
 
+    async def ratings(self, ids: Iterable[int]) -> dict[int, int]:
+        """The ratings of the tracks `ids` in half stars, 0 for "not
+        rated" (`roquette.library.ratings`); a rating just given counts
+        before it's in the database."""
+        wanted = list(ids)
+
+        def read(library: beets.library.Library) -> dict[int, int]:
+            with library.transaction():
+                return read_ratings(library._connection(), wanted)
+
+        found = await self._reader.run(read)
+        return found | self._new_ratings(wanted)
+
+    def ratings_now(self, ids: Iterable[int]) -> dict[int, int] | None:
+        """`ratings` as `track_text_now`."""
+        wanted = list(ids)
+        new = self._new_ratings(wanted)
+        if len(new) == len(set(wanted)):
+            return new
+        found = self.screen.ratings(wanted)
+        return None if found is None else found | new
+
+    def _new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
+        return {i: self._rating[i].rating for i in ids if i in self._rating}
+
     # Writing
 
-    async def store(
-        self, item_id: int, update: Callable[[Any], Mapping[str, Any]]
-    ) -> None:
-        """Set fields of an item in one transaction: `update` gets the
-        item as it is in the database (on the writer's thread) and
-        returns the new values. Waits while `beet` holds the lock."""
+    def store(
+        self,
+        item_ids: int | Iterable[int],
+        update: Callable[[Any], Mapping[str, Any]],
+    ) -> asyncio.Future[None]:
+        """Set fields of an item, or of several, in one transaction:
+        `update` gets each item as it is in the database (on the writer's
+        thread) and returns the new values, None to remove one. Waits
+        while `beet` holds the lock. The write is queued when this
+        returns: `close` waits for it."""
         if self._writer is None:
             raise ReadOnlyError(
                 "roquette doesn't write to this beets library;"
                 " set roquette.library.writable in the beets config to allow it"
             )
-        await self._writer.run(lambda library: store_fields(library, item_id, update))
+        return self._writer.submit(
+            lambda library: store_fields(library, item_ids, update)
+        )
+
+    def rate(self, ids: Iterable[int], rating: int) -> None:
+        """Rate the tracks `ids`, in half stars; 0 clears the rating. The
+        views hear of it right away, and again if it couldn't be kept."""
+        rated = list(dict.fromkeys(ids))
+        value = field_value(rating)
+        stored = self.store(rated, lambda item: {FIELD: value})
+        new = _NewRating(rating)
+        self._rating.update(dict.fromkeys(rated, new))
+
+        def done(future: asyncio.Future[None]) -> None:
+            for item_id in rated:
+                # Not if it was rated again meanwhile.
+                if self._rating.get(item_id) is new:
+                    del self._rating[item_id]
+            if _failed(future, "the rating"):
+                self._rated(rated)
+
+        stored.add_done_callback(done)
+        self._rated(rated)
+
+    def _rated(self, ids: Sequence[int]) -> None:
+        if self.on_rated is not None:
+            self.on_rated(ids)
+
+    def count_play(self, item_id: int, at: float) -> None:
+        """One more play of a track, begun `at` (seconds since the
+        epoch), as beets' `mpdstats` counts them."""
+
+        def played(item: Any) -> dict[str, int]:
+            return {"play_count": _count(item, "play_count"), "last_played": int(at)}
+
+        self.store(item_id, played).add_done_callback(
+            lambda future: _failed(future, "the play count")
+        )
+
+    def count_skip(self, item_id: int) -> None:
+        """One more time a track was skipped."""
+        self.store(
+            item_id, lambda item: {"skip_count": _count(item, "skip_count")}
+        ).add_done_callback(lambda future: _failed(future, "the skip count"))
 
     # Outside changes
 

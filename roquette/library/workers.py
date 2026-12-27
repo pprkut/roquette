@@ -14,6 +14,7 @@ is no longer wanted or the worker closes. The event loop awaits them
 without blocking: results come back through the inbox.
 """
 
+import asyncio
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
@@ -45,6 +46,13 @@ class Worker[L: beets.library.Library]:
     ) -> T:
         """`job` with the worker's library, on its thread; while the
         database is locked, until `stop` returns true."""
+        return await self.submit(job, stop)
+
+    def submit[T](
+        self, job: Callable[[L], T], stop: Callable[[], bool] = lambda: False
+    ) -> asyncio.Future[T]:
+        """`run` that has queued the job when it returns, so that
+        `finish` waits for it."""
 
         def call() -> T:
             library = self._library
@@ -52,7 +60,16 @@ class Worker[L: beets.library.Library]:
                 raise RuntimeError("the worker's library isn't open")
             return retrying(lambda: job(library), stop=lambda: self._closed or stop())
 
-        return await self._inbox.run(self._executor, call)
+        return self._inbox.submit(self._executor, call)
+
+    def finish(self, timeout: float) -> bool:
+        """Wait for the jobs queued, at most `timeout` seconds; whether
+        they're done."""
+        try:
+            self._executor.submit(lambda: None).result(timeout)
+        except TimeoutError:
+            return False
+        return True
 
     def close(self) -> None:
         """Stop the thread after its current job, which stops waiting for

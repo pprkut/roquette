@@ -314,10 +314,10 @@ def _by_id(
     library: beets.library.Library, sql: str, ids: Sequence[int]
 ) -> Iterator[tuple[Any, ...]]:
     with library.music_dir_context(), library.transaction():
-        yield from _rows_by_id(library._connection(), sql, ids)
+        yield from rows_by_id(library._connection(), sql, ids)
 
 
-def _rows_by_id(
+def rows_by_id(
     connection: sqlite3.Connection, sql: str, ids: Sequence[int]
 ) -> Iterator[tuple[Any, ...]]:
     for chunk in chunks(ids):
@@ -349,7 +349,7 @@ def read_track_text(
     """`track_text` through a connection of the caller's."""
     sql = f"SELECT id, {_TEXT} FROM items WHERE id IN ({{}})"
     return {
-        _int(row[0]): _text(row, 1) for row in _rows_by_id(connection, sql, list(ids))
+        _int(row[0]): _text(row, 1) for row in rows_by_id(connection, sql, list(ids))
     }
 
 
@@ -367,7 +367,7 @@ def read_release_text(
     artpath, albumtypes = fields["artpath"], fields["albumtypes"]
     found = {}
     # Paths are stored relative to the music directory.
-    for row in _rows_by_id(connection, sql, list(ids)):
+    for row in rows_by_id(connection, sql, list(ids)):
         cover = artpath.from_sql(row[4])
         # Releases imported before beets had `albumtypes` have one type.
         types = albumtypes.from_sql(row[6]) if row[6] else [row[7]]
@@ -399,7 +399,7 @@ def read_medium_text(
     sql = "SELECT id, disc, media, disctitle FROM items WHERE id IN ({})"
     return {
         _int(row[0]): MediumText(_int(row[1]), _str(row[2]), _str(row[3]))
-        for row in _rows_by_id(connection, sql, list(ids))
+        for row in rows_by_id(connection, sql, list(ids))
     }
 
 
