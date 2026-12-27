@@ -152,6 +152,46 @@ def test_counting(library: Library, beets_dir: Path) -> None:
     assert float(found["last_played"]) == 1_800_000_000
 
 
+def test_a_count_that_isnt_a_number_starts_over(
+    library: Library, beets_dir: Path
+) -> None:
+    writable(beets_dir)
+    hey = library.items["Hey You"]
+    connection = sqlite3.connect(library.path)
+    with connection:
+        connection.execute(
+            "INSERT INTO item_attributes (entity_id, key, value)"
+            " VALUES (?, 'skip_count', 'often')",
+            (hey,),
+        )
+    connection.close()
+
+    async def main(service: LibraryService) -> None:
+        service.count_skip(hey)
+
+    with_service(main)
+    assert fields(library, "Hey You")["skip_count"] == "1"
+    # Without the plugin, beets doesn't know the field's type and gives
+    # the text.
+    assert services._count({"skip_count": "often"}, "skip_count") == 1
+    assert services._count({"skip_count": "2"}, "skip_count") == 3
+
+
+def test_rating_a_track_that_is_gone(
+    library: Library, beets_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The others are rated; nothing needs to listen."""
+    writable(beets_dir)
+
+    async def main(service: LibraryService) -> None:
+        service.rate([999_999, library.items["Hey You"]], 5)
+        await written(service)
+
+    with_service(main)
+    assert fields(library, "Hey You")["fmps_rating"] == "0.5"
+    assert "couldn't be saved" not in capsys.readouterr().err
+
+
 def test_closing_doesnt_wait_forever(
     library: Library,
     beets_dir: Path,

@@ -527,6 +527,64 @@ def test_a_playback_error_isnt_counted(capsys: pytest.CaptureFixture[str]) -> No
     assert capsys.readouterr().err.count("can't play") == 5
 
 
+@pytest.mark.parametrize("statistics", [True, False])
+def test_plays_and_skips_are_stored(
+    library: Any, beets_dir: Path, monkeypatch: pytest.MonkeyPatch, statistics: bool
+) -> None:
+    """From the engine to the beets library, unless it's measured."""
+    from roquette.library.config import read_config
+    from roquette.library.service import LibraryService
+    from roquette.queue import statistics as rules
+    from tests import test_live
+    from tests.test_library_ratings import fields
+    from tests.test_library_service import writable
+    from tests.test_transport import FakeEngine
+
+    writable(beets_dir)
+    names = ["Hey You", "The Thin Ice"]
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        service = LibraryService(inbox, read_config())
+        options = WindowOptions(statistics=statistics)
+        window = ui.MainWindow(COMPILED, options, Stopwatch(False), inbox)
+        engine: Any = FakeEngine()
+        engine.attach = lambda loop: None
+        engine.close = lambda: None
+        engine.sink_name = lambda: "none"
+        try:
+            await service.open()
+            window.set_engine(engine)
+            window.set_library(service, await service.collection())
+            live = window.live
+            assert live is not None
+            window.play([library.items[name] for name in names])
+            await settle(window)
+            await live.settle()
+            # Any time played makes a skip, then a play.
+            monkeypatch.setattr(rules, "SKIP_AFTER", 0.0)
+            engine.start(test_live.playing(engine))
+            engine.on_state_changed(State.PLAYING)
+            live.next()
+            await live.settle()
+            monkeypatch.setattr(rules, "PLAYED_SECONDS", 0.0)
+            engine.start(test_live.playing(engine))
+            await asyncio.sleep(0.05)
+        finally:
+            window.close()
+            service.close()
+            inbox.close()
+
+    asyncio.run(main())
+    counts = [
+        {k: v for k, v in fields(library, name).items() if k.endswith("_count")}
+        for name in names
+    ]
+    assert counts == (
+        [{"skip_count": "1"}, {"play_count": "1"}] if statistics else [{}, {}]
+    )
+
+
 def test_the_window_with_the_library_and_the_engine(
     library: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

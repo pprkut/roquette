@@ -313,6 +313,17 @@ def test_text_read_through_the_reader() -> None:
     asyncio.run(main())
 
 
+def test_rating_before_the_live_playlist() -> None:
+    """The library is still being opened: nothing to rate."""
+    window = SimpleNamespace(Playlist=SimpleNamespace(reveal=0))
+    view = PlaylistView(window, PlaylistActions(lambda: None, lambda: None))
+    ratings = FakeRatings(t1=6)
+    view.ratings = ratings
+    view.view.rate(8)
+    assert ratings.stored == {1: 6}
+    view.close()
+
+
 def test_rating_the_selection() -> None:
     async def test(view: PlaylistView, live: LivePlaylist, _: FakePlayer) -> None:
         v = view.view
