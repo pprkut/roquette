@@ -3,6 +3,7 @@
 
 import { LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { CoverBox } from "cover_box.slint";
 import { AutoscrollTimer } from "autoscroll.slint";
 
 // A row of the tree (roquette.modules.tree.TreeRowText).
@@ -104,27 +105,11 @@ component ReleaseLabel inherits HorizontalLayout {
 
     spacing: 8px;
 
-    Rectangle {
-        width: Theme.tree-cover-size;
-        height: Theme.tree-cover-size;
+    CoverBox {
         y: (parent.height - self.height) / 2;
-        background: root.entry.has-cover && root.entry.cover.width > 0 ? transparent : Theme.cover-placeholder;
-
-        if root.entry.has-cover: Image {
-            width: parent.width;
-            height: parent.height;
-            source: root.entry.cover;
-            image-fit: contain;
-        }
-
-        if !root.entry.has-cover: Text {
-            text: "♪";
-            font-size: 18px;
-            color: Palette.foreground;
-            opacity: 0.3;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+        size: Theme.tree-cover-size;
+        cover: root.entry.cover;
+        has-cover: root.entry.has-cover;
     }
 
     VerticalLayout {
