@@ -584,7 +584,8 @@ def test_a_release_that_is_gone() -> None:
         pane.update(on_releases(5, 5))
         row = pane.row(0)
         assert row.missing and row.title == "Not in the library"
-        assert pane.cover(0) is None and pane.plain_text(0) == ""
+        assert pane.cover(0) is None
+        assert pane.plain_text(0) == "01 x.flac\n02 x.flac"
 
     run(test)
 
@@ -748,6 +749,22 @@ def test_shift_after_a_header_keeps_its_group() -> None:
         pane.press(1, shift=True)
         pane.navigate("up", shift=True)
         assert selected(pane) == [0, 1, 2]
+
+    run(test)
+
+
+def test_what_a_row_is_as_text() -> None:
+    async def test() -> None:
+        texts = FakeTexts()
+        pane, _ = make(1, 2, texts=texts)
+        texts.gone = {2}
+        texts.now = False
+        assert pane.plain_text(0) == pane.plain_text(1) == ""
+        await asyncio.sleep(0.01)
+        assert pane.plain_text(0) == "A1 – T1"
+        assert pane.plain_text(1) == "02 x.flac"
+        pane.tracks._text[1] = TrackText("T1", "", "", "", 1, 1, 61.0)
+        assert pane.plain_text(0) == "T1"
 
     run(test)
 

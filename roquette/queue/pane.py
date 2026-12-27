@@ -124,6 +124,14 @@ def _joined(*parts: str) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def _artist_title(artist: str, title: str) -> str:
+    return " – ".join(p for p in (artist, title) if p)
+
+
+def _file_name(entry: Entry) -> str:
+    return Path(os.fsdecode(entry.item.path)).name
+
+
 # What a row waits for: the text of a track or a release, a track's
 # statistics, a release's cover.
 _TRACK, _RELEASE, _STATISTICS, _COVER = range(4)
@@ -270,7 +278,7 @@ class PlaylistPane:
                 number = str(text.track) if text.track else ""
                 detail = text.artist if text.artist != text.albumartist else ""
         elif missing:
-            title = Path(os.fsdecode(entry.item.path)).name
+            title = _file_name(entry)
             detail = "not in the library"
         else:
             self.empty += 1
@@ -306,14 +314,22 @@ class PlaylistPane:
         )
 
     def plain_text(self, row: int) -> str:
-        """What the row is as text, once it's read: "artist – title"."""
+        """What the row is as text, once it's read: "artist – title", or
+        the title without an artist. Of what isn't in the library, the
+        files' names."""
         kind, index = self._layout.place(row)
-        item = self._entries[index].item
+        entry = self._entries[index]
         if kind is Kind.HEADER:
-            release = self.releases.get(item.album_id)
-            return f"{release.albumartist} – {release.title}" if release else ""
-        text = self.tracks.get(item.id)
-        return f"{text.artist} – {text.title}" if text else ""
+            album_id = entry.item.album_id
+            release = self.releases.get(album_id)
+            if release is not None:
+                return _artist_title(release.albumartist, release.title)
+            missing = self.releases.is_missing(album_id)
+            return "\n".join(map(_file_name, self.row_entries(row))) if missing else ""
+        text = self.tracks.get(entry.item.id)
+        if text is not None:
+            return _artist_title(text.artist, text.title)
+        return _file_name(entry) if self.tracks.is_missing(entry.item.id) else ""
 
     def cover(self, row: int) -> tuple[int, Path | None] | None:
         """The album id and cover file (None if it has none) of the
