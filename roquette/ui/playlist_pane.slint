@@ -102,7 +102,8 @@ component PlaylistEntry inherits Rectangle {
     property <bool> shift;
 
     property <bool> header: root.entry.kind == 1;
-    property <bool> hovered: touch.has-hover;
+    // The stars take the pointer from the row's touch area.
+    property <bool> hovered: touch.has-hover || stars.has-hover;
     property <string> marker-shape: root.entry.marker == 2 ? Icons.pause : Icons.play;
     // Empty stars show only below the pointer.
     property <bool> stars-shown: stars.visible && (root.entry.rating > 0 || root.hovered);
