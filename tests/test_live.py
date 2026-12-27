@@ -495,6 +495,27 @@ def test_tracks_not_in_the_library() -> None:
     run(scenario)
 
 
+def test_a_track_not_in_the_library_before_one_not_looked_up() -> None:
+    """The one after it is looked up in turn, and still gone back to."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        library.gone = {20}
+        live.append([item(n) for n in range(1, 31)])
+        player.start(await started(live, player))
+        await live.settle()
+        assert not any(21 in asked for asked in library.asked)
+        left: list[bool] = []
+        live.on_left = lambda source, skipped: left.append(skipped)
+        live.play(live.playlist[19], back=True)
+        await live.settle()
+        assert playing(player).entry is live.playlist[20]
+        assert left == [False]
+
+    run(scenario)
+
+
 def test_the_library_changed() -> None:
     async def scenario(
         live: LivePlaylist, player: FakePlayer, library: FakeLibrary

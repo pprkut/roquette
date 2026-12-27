@@ -54,6 +54,17 @@ def test_beets_keeps_its_lock_when_a_commit_fails(tmp_path: Path) -> None:
     library._db_lock.release()
 
 
+def test_items_without_new_values_are_left_as_they_are(tmp_path: Path) -> None:
+    path, item_id = make_library(tmp_path)
+    library = writes.WriteLibrary(str(path), str(tmp_path))
+    before = library.get_item(item_id)
+    writes.store_fields(library, [item_id, item_id + 1], lambda item: {})
+    after = library.get_item(item_id)
+    assert before is not None and after is not None
+    assert dict(after) == dict(before)
+    library._close()
+
+
 def test_write_library_releases_its_lock(tmp_path: Path) -> None:
     path, item_id = make_library(tmp_path)
     library = writes.WriteLibrary(str(path), str(tmp_path), timeout=0.05)
