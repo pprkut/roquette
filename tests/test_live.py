@@ -752,8 +752,19 @@ def test_leaving_a_track() -> None:
         await live.settle()
         player.start(playing(player))
         assert taken() == [(3, False)]
-        live.stop()
+        # Nor is the same track in a new playlist; another one is.
+        live.replace([item(3), item(4)], first=0)
+        live.play(live.playlist[0])
+        await live.settle()
+        player.start(playing(player))
         assert taken() == [(3, False)]
+        live.replace([item(4), item(3)], first=0)
+        live.play(live.playlist[0])
+        await live.settle()
+        player.start(playing(player))
+        assert taken() == [(3, True)]
+        live.stop()
+        assert taken() == [(4, False)]
         live.play()
         await live.settle()
         player.start(playing(player))
