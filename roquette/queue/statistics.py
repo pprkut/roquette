@@ -100,7 +100,7 @@ class PlayTracker:
 
     def left(self, source: object, *, skipped: bool) -> None:
         """The user went on from `source`: to another track (`skipped`),
-        or back, or stopped."""
+        or back, or stopped; or it failed."""
         if source is not self._source or self._source is None:
             # It wasn't audible yet.
             return
