@@ -54,9 +54,11 @@ own.
 - **The selection stays one of entries.** A header stands for its group:
   a click selects its entries, dragging it moves them, its menu acts on
   them, and a double-click plays the first. It isn't highlighted itself.
+  Shift extends the selection from all of the group.
 - **The keys** move from entry to entry, over the headers.
 - **A click on a row's stars** rates that row's track only, and leaves the
-  selection as it is; the menu's Rating is for the selection.
+  selection as it is; the menu's Rating is for the selection. A
+  double-click counts as one click: the second would clear the rating.
 - **A drop on a header** goes before its group. A drop inside a group of
   another release splits it, in two groups or tracks on their own.
 - **"Show Current Track"**, in the context menu, scrolls the playing

@@ -359,10 +359,10 @@ def test_rating_and_counting(tmp_path: Path) -> None:
             assert time.monotonic() < deadline, output.read_text()
             time.sleep(0.05)
 
-    def click(x: int, y: int, button: str = "1") -> None:
+    def click(x: int, y: int, button: str = "1", clicks: int = 1) -> None:
         xdotool("mousemove", str(x), str(y))
         time.sleep(0.2)
-        xdotool("click", button)
+        xdotool("click", "--repeat", str(clicks), "--delay", "80", button)
         time.sleep(0.2)
 
     try:
@@ -382,7 +382,8 @@ def test_rating_and_counting(tmp_path: Path) -> None:
         click(520, 26 + 2 * 42 + 21 + 90)
         wait_until(lambda: stored("fmps_rating") == rated)
         # The right half of the third star in the third track's row.
-        click(340 - 16 - 5 * 13 + 2 * 13 + 10, 26 + 3 * 42 + 29)
+        star = 340 - 16 - 5 * 13 + 2 * 13 + 10
+        click(star, 26 + 3 * 42 + 29)
         rated["Hey You"] = "0.6"
         wait_until(lambda: stored("fmps_rating") == rated)
         # Next: the first track was played, so only the second is skipped.
@@ -392,6 +393,15 @@ def test_rating_and_counting(tmp_path: Path) -> None:
         click(426, height - 32)
         wait_until(lambda: stored("skip_count") == {"The Thin Ice": "1"})
         assert stored("play_count") == {"In the Flesh?": "1"}
+        # In the fourth's, a double-click is one click; another one later
+        # clears the rating.
+        click(star, 26 + 4 * 42 + 29, clicks=2)
+        both = rated | {"Is There Anybody Out There?": "0.6"}
+        wait_until(lambda: stored("fmps_rating") == both)
+        time.sleep(0.8)
+        assert stored("fmps_rating") == both
+        click(star, 26 + 4 * 42 + 29)
+        wait_until(lambda: stored("fmps_rating") == rated)
     finally:
         process.terminate()
         process.wait(timeout=20)

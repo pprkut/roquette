@@ -22,8 +22,8 @@ component FiveStars inherits Path {
 
 // A rating of five stars, in half stars; 0 is "not rated". Editable, a
 // click sets the rating under the mouse, or clears it if it's that
-// already, and there are empty stars behind the rating (`outlined`:
-// always, or only with the mouse on them).
+// already; the second click of a double-click does nothing. `outlined`:
+// with empty stars behind the rating, if it's editable.
 export component Stars inherits Rectangle {
     in property <int> rating;
     in property <bool> editable;
@@ -36,6 +36,8 @@ export component Stars inherits Rectangle {
     property <int> hovered: max(1, min(10, ceil(touch.mouse-x / (root.star-size / 2))));
     // Until the mouse moves again after a click, the rating it made shows.
     property <bool> clicked;
+    // Where the last click was, for `double-click`.
+    property <length> clicked-x;
     property <int> shown: touch.has-hover && root.editable && !root.clicked ? root.hovered : root.rating;
 
     width: root.star-size * 5;
@@ -76,6 +78,16 @@ export component Stars inherits Rectangle {
         }
     }
 
+    // Runs while another click makes a double-click (Slint's own time for
+    // one): the touch area's `double-clicked` comes after the `clicked`.
+    double-click := Timer {
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+        }
+    }
+
     touch := TouchArea {
         enabled: root.editable;
         mouse-cursor: root.editable ? pointer : default;
@@ -90,6 +102,13 @@ export component Stars inherits Rectangle {
         }
         clicked => {
             root.clicked = true;
+            if double-click.running && abs(self.mouse-x - root.clicked-x) < root.star-size / 2 {
+                double-click.restart();
+                return;
+            }
+            root.clicked-x = self.mouse-x;
+            double-click.running = true;
+            double-click.restart();
             root.rated(root.hovered == root.rating ? 0 : root.hovered);
         }
         pointer-event(event) => {
