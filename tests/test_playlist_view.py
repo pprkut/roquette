@@ -474,6 +474,19 @@ def test_the_header_s_cover(tmp_path: Path) -> None:
         # The size it's shown at, in physical pixels.
         assert (cover.width, cover.height) == (72, 72)
         assert "covers loaded: 1, cached: 1" in view.measurements()
+        # beet makes it another file: that's loaded.
+        library.cover = tmp_path / "other.png"
+        Image.new("RGB", (100, 50), "blue").save(library.cover)
+        view.library_changed()
+        changed.clear()
+        assert cast(dict[str, Any], model.row_data(0))["cover"].width == 0
+        cover = (await told())["cover"]
+        assert (cover.width, cover.height) == (72, 36)
+        # And removes it.
+        library.cover = None
+        view.library_changed()
+        assert not cast(dict[str, Any], model.row_data(0))["has-cover"]
+        assert model.covers.cached == (0, 0)
         view.close()
         actions.close()
         live.close()

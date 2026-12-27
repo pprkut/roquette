@@ -146,6 +146,16 @@ def test_cache_is_bounded_by_size() -> None:
     assert 2 in cache and 3 not in cache
 
 
+def test_cache_discards() -> None:
+    cache: ImageCache[int, str] = ImageCache(max_bytes=300)
+    cache.put(1, "image 1", 100)
+    cache.put(2, "image 2", 50)
+    cache.discard(1)
+    cache.discard(3)
+    assert 1 not in cache and cache.get(2) == "image 2"
+    assert cache.bytes == 50
+
+
 def test_cache_keeps_its_minimum() -> None:
     cache: ImageCache[int, str] = ImageCache(max_bytes=100, min_entries=3)
     for key in range(3):
