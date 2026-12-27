@@ -64,10 +64,42 @@ score tag.
 has its file's rating (checked against the tags with a script of its
 own). A second run has nothing to do.
 
+## `just measure`
+
+On the desktop (Plasma on X11, Iris Xe) with FemtoVG, the dev
+library, `master` (6d5853c) and M9 (cce1372)
+in turns: `master`, M9, M9, `master`; playing into a fakesink. Each cell
+is the two runs; startup is the median of 5 starts, in ms from starting
+`python3`.
+
+| what | `master` | M9 |
+|---|---|---|
+| window created | 304.4, 301.9 | 299.1, 304.3 |
+| library loaded | 454.8, 456.7 | 451.5, 457.2 |
+| the floor's RSS MiB | 175.6, 175.4 | 175.2, 175.4 |
+| idle RSS / PSS MiB | 214.6 / 142.2, 214.3 / 142.0 | 215.3 / 142.9, 215.2 / 143.1 |
+| idle CPU % | 0.0, 0.0 | 0.0, 0.0 |
+| playing, shown: CPU % | 2.6, 2.4 | 2.5, 2.3 |
+| playing, shown: wake-ups/s, all / main | 58.8 / 11.5, 56.5 / 9.9 | 58.1 / 11.0, 57.0 / 9.6 |
+| playing, shown: RSS / PSS MiB | 224.1 / 150.0, 223.9 / 149.9 | 225.1 / 151.2, 225.0 / 151.0 |
+| playing, hidden: CPU % | 1.0, 0.9 | 0.9, 0.9 |
+
+M9 costs about 1 MiB; the rest is the same within the runs' spread, and
+the budgets are kept (idle 225 / 165 MiB, filled under 500 ms). Measured
+runs don't count plays, so the tracker's one timer a track isn't in
+these figures.
+
+The scrolls (M9 doesn't change the lists) vary more between runs than
+between the two: 10× the tree ran at 48, 40 and 60 fps on `master` and
+43.5, 41 and 60 on M9, each side's 60 in the last two runs, one after
+the other, where all the scrolls agree. Two of M9's three runs took
+127 and 148 % CPU for the covers with a warm cache, the others 42 to
+55 %: there, the scroll before had loaded fewer covers, so that the
+cache wasn't warm yet. Why it had isn't known; it wasn't so in the last
+run.
+
 ## Consequences and open issues
 
-- **`just measure` is still to be run**, against `master`: the machine
-  was busy when M9 was finished, and the figures would have said little.
 - **The live library** still has the state from before: the user runs the
   script there, with beets' own config (it doesn't need
   `roquette.library.writable`).
