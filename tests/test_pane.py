@@ -782,7 +782,13 @@ def test_shift_after_a_header_keeps_its_group() -> None:
         pane.press(1)
         pane.release(1)
         pane.navigate("down", shift=True)
+        assert selected(pane) == [1, 2, 3, 4, 5]
+        assert pane.index(pane.focus) == 5
+        # Back to the group, then on from its other end.
+        pane.navigate("up", shift=True)
         assert selected(pane) == [1, 2, 3, 4]
+        pane.navigate("up", shift=True)
+        assert selected(pane) == [0, 1, 2, 3, 4]
         pane.press(6, shift=True)
         assert selected(pane) == [1, 2, 3, 4, 5]
         pane.press(0, shift=True)
@@ -799,6 +805,44 @@ def test_shift_after_a_header_keeps_its_group() -> None:
         pane.press(1, shift=True)
         pane.navigate("up", shift=True)
         assert selected(pane) == [0, 1, 2]
+
+    run(test)
+
+
+def test_shift_goes_on_from_a_header() -> None:
+    """From the end of its group farther from the anchor."""
+
+    async def test() -> None:
+        # Rows: 0 header, 1-3; 4 header, 5-8; 9 header, 10-11.
+        pane, _ = grouped(*[4] * 3, *[5] * 4, *[6] * 2)
+
+        def after(anchor: int, header: int, *keys: str) -> list[int]:
+            pane.press(anchor)
+            pane.release(anchor)
+            pane.press(header, shift=True)
+            pane.release(header, shift=True)
+            for key in keys:
+                pane.navigate(key, 2, shift=True)
+            return selected(pane)
+
+        assert after(1, 4) == list(range(7))
+        assert after(1, 4, "down") == list(range(8))
+        assert after(1, 4, "up") == list(range(6))
+        assert after(1, 4, "page-down") == list(range(8))
+        # The anchor below: the group's first entry is the end moved.
+        assert after(11, 4) == [3, 4, 5, 6, 7, 8]
+        assert after(11, 4, "up") == [2, 3, 4, 5, 6, 7, 8]
+        assert after(11, 4, "down") == [4, 5, 6, 7, 8]
+        # In the group: all of it is the anchor from then on.
+        assert after(6, 4, "down") == [3, 4, 5, 6, 7]
+        assert after(6, 4, "up") == [2, 3, 4, 5, 6]
+        # From header to header.
+        assert after(0, 4, "down") == list(range(8))
+        assert after(9, 4, "up") == [2, 3, 4, 5, 6, 7, 8]
+        # Without Shift, from there too.
+        after(1, 4)
+        pane.navigate("down")
+        assert selected(pane) == [7]
 
     run(test)
 
