@@ -8,6 +8,7 @@ import asyncio
 import dataclasses
 import sqlite3
 import sys
+import time
 from collections.abc import Callable, Coroutine, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist, QueuedSource
 from roquette.queue.m3u import PlaylistFile
 from roquette.queue.playlist import Repeat, Shuffle
+from roquette.queue.statistics import PlayTracker
 from roquette.saving import StateThread
 from roquette.settings.state import StateFile, UiState
 from roquette.threads import Inbox
@@ -92,6 +94,9 @@ class WindowOptions:
     replaygain_source: str = "beets"
     # Where the live playlist is kept, or None not to keep it.
     playlist_file: Path | None = None
+    # Count plays and skips, if the library may be written to; measured
+    # runs don't.
+    statistics: bool = True
 
 
 class MainWindow:
@@ -134,6 +139,8 @@ class MainWindow:
         self.library: LibraryService | None = None
         self.collection: Collection | None = None
         self.live: LivePlaylist | None = None
+        # Counts plays and skips, if they're kept.
+        self.tracker: PlayTracker | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
 
         self.actions = PlaylistActions(lambda: self.library, lambda: self.live)
@@ -221,6 +228,8 @@ class MainWindow:
     def close(self) -> None:
         for task in self._tasks:
             task.cancel()
+        if self.tracker is not None:
+            self.tracker.close()
         self.mpris.close()
         self.actions.close()
         self.host.close()
@@ -264,6 +273,14 @@ class MainWindow:
         if self.engine is not None:
             live.attach(self.engine)
         self.live = live
+        if library.writable and options.statistics:
+            self.tracker = PlayTracker(
+                asyncio.get_running_loop(),
+                time.time,
+                library.count_play,
+                library.count_skip,
+            )
+            live.on_left = self._left
         self.playlist.set_live(live, library)
         self.transport.release_text = library.release_text
         self.transport.set_live(live)
@@ -422,7 +439,15 @@ class MainWindow:
         self.actions.replace(ids, play=start)
 
     def _started(self, source: QueuedSource, gain: AppliedGain) -> None:
+        if self.tracker is not None and source.playable is not None:
+            self.tracker.started(
+                source, source.playable.id, source.length or source.playable.length
+            )
         self.transport.started(source, gain)
+
+    def _left(self, source: QueuedSource, skipped: bool) -> None:
+        if self.tracker is not None:
+            self.tracker.left(source, skipped=skipped)
 
     def _shown(self, source: QueuedSource) -> None:
         """The track that started is shown (once it's heard): in the
@@ -449,5 +474,7 @@ class MainWindow:
     def _state_changed(self, state: State) -> None:
         if state is State.STOPPED:
             self.host.playing(None)
+        if self.tracker is not None:
+            self.tracker.state_changed(state)
         self.transport.state_changed(state)
         self.playlist.state_changed(state)

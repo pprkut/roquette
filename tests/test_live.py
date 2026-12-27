@@ -705,3 +705,59 @@ def test_pinned(pinned: bool) -> None:
         assert [e.pinned for e in live.playlist] == [pinned, pinned]
 
     run(scenario)
+
+
+def test_leaving_a_track() -> None:
+    """What the play statistics count skips from."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        left: list[tuple[int, bool]] = []
+
+        def note(source: QueuedSource, skipped: bool) -> None:
+            assert source.entry is not None
+            left.append((source.entry.item.id, skipped))
+
+        def taken() -> list[tuple[int, bool]]:
+            found = left[:]
+            left.clear()
+            return found
+
+        live.on_left = note
+        live.append([item(1), item(2), item(3)])
+        live.play()
+        await live.settle()
+        player.start(playing(player))
+        assert taken() == []
+        live.next()
+        await live.settle()
+        player.start(playing(player))
+        assert taken() == [(1, True)]
+        # Gapless into the next one, the track wasn't left.
+        following = live.next_source(playing(player))
+        assert following is not None
+        player.start(following)
+        assert taken() == []
+        live.previous()
+        await live.settle()
+        player.start(playing(player))
+        assert taken() == [(3, False)]
+        live.play(live.playlist[2])
+        await live.settle()
+        player.start(playing(player))
+        assert taken() == [(2, True)]
+        # The same entry again isn't skipped.
+        live.play(live.playlist[2])
+        await live.settle()
+        player.start(playing(player))
+        assert taken() == [(3, False)]
+        live.stop()
+        assert taken() == [(3, False)]
+        live.play()
+        await live.settle()
+        player.start(playing(player))
+        player.finish()
+        assert taken() == []
+
+    run(scenario)

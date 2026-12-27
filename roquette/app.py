@@ -316,6 +316,7 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
         replaygain=settings.replaygain.mode,
         replaygain_source=settings.replaygain.source,
         playlist_file=state_dir() / "playlist.m3u8",
+        statistics=not measuring(args),
     )
     window: ui.MainWindow | None = None
     library: LibraryService | None = None
