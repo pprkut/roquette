@@ -25,7 +25,10 @@ class Cover(NamedTuple):
 
 
 class ReleaseCovers:
-    """By album id; `loaded` is told of each cover that was loading."""
+    """By album id; `loaded` is told of each cover that was loading.
+
+    A release's cover may become another file, or none, while it's cached
+    or loading: each is known by its path, too."""
 
     def __init__(
         self,
@@ -39,10 +42,12 @@ class ReleaseCovers:
         self._thumbnails = thumbnails
         self._inbox = inbox
         self._tell = loaded
-        self._loader: CoverLoader[int] | None = None
-        self._cache: ImageCache[int, slint.Image] = ImageCache(cache_bytes)
-        # Releases whose cover can't be read.
-        self._missing: set[int] = set()
+        self._loader: CoverLoader[tuple[int, Path]] | None = None
+        self._cache: ImageCache[int, tuple[Path, slint.Image]] = ImageCache(cache_bytes)
+        # The covers asked for last, while they're loaded.
+        self._wanted: dict[int, Path] = {}
+        # The covers that can't be read.
+        self._missing: dict[int, Path] = {}
         self._empty = slint.Image()
         # How many were loaded, for the measurements.
         self.loaded = 0
@@ -58,11 +63,16 @@ class ReleaseCovers:
 
     def get(self, album_id: int, path: Path | None) -> Cover:
         """The cover in the file `path` of the release `album_id`."""
-        image = self._cache.get(album_id)
-        if image is not None:
-            return Cover(image, True, False)
-        if path is None or album_id in self._missing:
-            return Cover(self._empty, False, False)
+        cached = self._cache.get(album_id)
+        if cached is not None:
+            if cached[0] == path:
+                return Cover(cached[1], True, False)
+            self._cache.discard(album_id)
+        if path is None:
+            self._wanted.pop(album_id, None)
+            return self.none
+        if self._missing.get(album_id) == path:
+            return self.none
         self._request(album_id, path)
         return Cover(self._empty, True, True)
 
@@ -77,6 +87,7 @@ class ReleaseCovers:
 
     def drop(self) -> None:
         self._cache.clear()
+        self._wanted.clear()
         self._missing.clear()
         if self._loader is not None:
             self._loader.cancel_all()
@@ -86,27 +97,34 @@ class ReleaseCovers:
             self._loader.close()
             self._loader = None
         self._cache.clear()
+        self._wanted.clear()
 
     def _request(self, album_id: int, path: Path) -> None:
         if self._inbox is None:
             return
+        self._wanted[album_id] = path
         if self._loader is None:
             inbox = self._inbox
 
-            def deliver(album_id: int, pixels: Pixels | None) -> None:
-                inbox.post(self._loaded, album_id, pixels)
+            def deliver(cover: tuple[int, Path], pixels: Pixels | None) -> None:
+                inbox.post(self._loaded, *cover, pixels)
 
             self._loader = CoverLoader(self.size, self._thumbnails, deliver)
-        self._loader.request(album_id, path)
+        self._loader.request((album_id, path), path)
 
-    def _loaded(self, album_id: int, pixels: Pixels | None) -> None:
+    def _loaded(self, album_id: int, path: Path, pixels: Pixels | None) -> None:
+        if self._wanted.get(album_id) != path:
+            # The release has another cover by now, which `loaded` will be
+            # told of, or none.
+            return
+        del self._wanted[album_id]
         if pixels is None:
-            self._missing.add(album_id)
+            self._missing[album_id] = path
         else:
             shape = (pixels.height, pixels.width, 3)
             image = slint.Image.load_from_array(
                 memoryview(pixels.data).cast("B", shape)
             )
-            self._cache.put(album_id, image, len(pixels.data))
+            self._cache.put(album_id, (path, image), len(pixels.data))
             self.loaded += 1
         self._tell(album_id)

@@ -76,6 +76,8 @@ own.
 - **The covers** are loaded as the tree's (`roquette/ui/covers.py`, from
   the thumbnail cache, on a worker). The pane keeps 1 MiB of them at
   scale 1, about 270; four times that at scale 2.
+  When a release's cover becomes another file, or none, the pane and the
+  tree show that.
 - **After a change**, the rows that differ are found as before, by the
   entries; a neighbour that joins or leaves a group is among them.
 

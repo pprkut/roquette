@@ -255,6 +255,11 @@ class ImageCache[K: Hashable, V]:
             _, (_, evicted) = self._entries.popitem(last=False)
             self.bytes -= evicted
 
+    def discard(self, key: K) -> None:
+        entry = self._entries.pop(key, None)
+        if entry is not None:
+            self.bytes -= entry[1]
+
     def clear(self) -> None:
         self._entries.clear()
         self.bytes = 0
