@@ -375,8 +375,8 @@ class LivePlaylist:
         playing = self._source
         if playing is None or playing.entry is source.entry:
             return False
-        if playing.playable is None or source.playable is None:
-            return True
+        # `_source_for` gives every source its track.
+        assert playing.playable is not None and source.playable is not None
         return playing.playable.id != source.playable.id
 
     def _leave(self, *, skipped: bool) -> None:

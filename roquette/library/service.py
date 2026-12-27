@@ -126,8 +126,6 @@ def _count(item: Any, field: str) -> int:
 
 def _failed(future: asyncio.Future[None], what: str) -> bool:
     """Whether a write failed, which is reported."""
-    if future.cancelled():
-        return False
     error = future.exception()
     if error is not None:
         print(f"roquette: {what} couldn't be saved: {error}", file=sys.stderr)
