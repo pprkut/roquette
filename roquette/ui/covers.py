@@ -71,6 +71,10 @@ class ReleaseCovers:
         """For a row without a cover."""
         return Cover(self._empty, False, False)
 
+    def retry(self) -> None:
+        """Those that couldn't be read may be there now."""
+        self._missing.clear()
+
     def drop(self) -> None:
         self._cache.clear()
         self._missing.clear()

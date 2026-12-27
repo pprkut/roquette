@@ -13,6 +13,7 @@ that keeps time, and scrolling a module from top to bottom
 
 import asyncio
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -157,7 +158,9 @@ def test_scroll_the_playlist(beets_dir: Path, tmp_path: Path, renderer: str) -> 
     output = result.stderr
     assert result.returncode == 0, output
     assert "autoscroll over; playlist rows read:" in output, output
-    assert f"of {entries * SCALE}," in output, output
+    # A row for each entry, and the headers of the releases.
+    rows = re.search(r"\(0 empty\) of (\d+),", output)
+    assert rows is not None and int(rows[1]) > entries * SCALE, output
     assert problems(output) == [], output
 
 
@@ -303,8 +306,9 @@ sys.exit(main(sys.argv[1:]))
 
 
 def test_rating_and_counting(tmp_path: Path) -> None:
-    """Rated with the stars and the playlist's menu, a play and a skip
-    counted: all of it in the beets library."""
+    """Rated with the stars, in the transport bar and in the playlist, and
+    with the playlist's menu, a play and a skip counted: all of it in the
+    beets library."""
     if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
         pytest.skip("needs xdotool and X11")
     active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
@@ -370,11 +374,17 @@ def test_rating_and_counting(tmp_path: Path) -> None:
         click(68 + 3 * 15 + 11, height - 15)
         wait_until(lambda: stored("fmps_rating") == {"In the Flesh?": "0.8"})
         wait_until(lambda: stored("play_count") == {"In the Flesh?": "1"})
-        # The second row's menu, its Rating, and that one's first item.
-        click(170, 65, "3")
-        click(230, 150)
-        click(520, 155)
-        wait_until(lambda: stored("fmps_rating").get("The Thin Ice") == "1.0")
+        # The second track's menu, below the release's header and the first
+        # track, its Rating, and that one's first item.
+        rated = {"In the Flesh?": "0.8", "The Thin Ice": "1.0"}
+        click(170, 26 + 2 * 42 + 21, "3")
+        click(230, 26 + 2 * 42 + 21 + 85)
+        click(520, 26 + 2 * 42 + 21 + 90)
+        wait_until(lambda: stored("fmps_rating") == rated)
+        # The right half of the third star in the third track's row.
+        click(340 - 16 - 5 * 13 + 2 * 13 + 10, 26 + 3 * 42 + 29)
+        rated["Hey You"] = "0.6"
+        wait_until(lambda: stored("fmps_rating") == rated)
         # Next: the first track was played, so only the second is skipped.
         click(426, height - 32)
         wait_until(lambda: output.read_text().count("started") == 2)

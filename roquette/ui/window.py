@@ -175,7 +175,7 @@ class MainWindow:
         self.mpris = MprisBridge(self)
         self.transport.on_changed = self.mpris.changed
 
-        self.playlist = PlaylistView(w, self.actions)
+        self.playlist = PlaylistView(w, self.actions, inbox, options.thumbnails)
 
         # The live playlist's file and the UI state's are written on it.
         self._state_thread = StateThread()
@@ -281,9 +281,10 @@ class MainWindow:
                 library.count_play,
                 library.count_skip,
             )
-        library.on_rated = self.transport.rated
+        library.on_rated = self._rated
+        library.on_played = self.playlist.statistics_changed
         self.transport.set_ratings(library)
-        self.playlist.ratings = library
+        self.playlist.set_ratings(library)
         self.playlist.set_live(live, library)
         self.transport.release_text = library.release_text
         self.transport.set_live(live)
@@ -448,6 +449,10 @@ class MainWindow:
                 source, source.playable.id, source.length or source.playable.length
             )
         self.transport.started(source, gain)
+
+    def _rated(self, ids: Sequence[int]) -> None:
+        self.transport.rated(ids)
+        self.playlist.statistics_changed(ids)
 
     def _left(self, source: QueuedSource, skipped: bool) -> None:
         if self.tracker is not None:

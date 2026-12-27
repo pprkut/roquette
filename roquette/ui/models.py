@@ -8,6 +8,7 @@ from typing import Any
 import slint
 
 from roquette.queue.pane import PlaylistPane
+from roquette.ui.covers import ReleaseCovers
 
 type RowData = dict[str, Any]
 
@@ -49,20 +50,32 @@ class LazyModel(slint.Model[RowData]):
 
 
 class PlaylistModel(LazyModel):
-    """The rows of the playlist's pane; empty until it has a pane."""
+    """The rows of the playlist's pane; empty until it has a pane. The
+    covers of releases are loaded when their rows are shown."""
 
     def __init__(self) -> None:
         super().__init__()
         self.pane: PlaylistPane | None = None
+        self.covers: ReleaseCovers | None = None
 
     def row_data(self, row: int) -> RowData | None:
-        pane = self.pane
-        if pane is None or not 0 <= row < len(pane):
+        pane, covers = self.pane, self.covers
+        if pane is None or covers is None or not 0 <= row < len(pane):
             return None
-        return pane.row(row)._asdict()
+        data: RowData = pane.row(row)._asdict()
+        cover = covers.none
+        found = pane.cover(row)
+        if found is not None:
+            album_id, path = found
+            cover = covers.get(album_id, path)
+            if cover.loading:
+                pane.wait_for_cover(row, album_id)
+        data["cover"] = cover.image
+        data["has-cover"] = cover.has_cover
+        return data
 
     def rows_loaded(self, rows: list[int]) -> None:
-        """The text of `rows` arrived."""
+        """What `rows` show arrived."""
         for row in rows:
             if row < self._count:
                 self.notify_row_changed(row)

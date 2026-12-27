@@ -19,7 +19,8 @@ from typing import Any, cast
 
 import pytest
 
-from roquette.library.index import Playable, PlaylistItem, TrackText
+from roquette.library.index import Playable, PlaylistItem, ReleaseText, TrackText
+from roquette.library.statistics import TrackStatistics
 from roquette.measure import Stopwatch
 from roquette.playback.gain import ReplayGain
 from roquette.playback.source import PlaybackError, Problem, State
@@ -50,6 +51,8 @@ class FakeLibrary:
 
     def __init__(self) -> None:
         self.slow = asyncio.Event()
+        # The release's cover file.
+        self.cover: Path | None = None
 
     async def playlist_items(self, ids: Sequence[int]) -> list[PlaylistItem]:
         if list(ids) == [1]:
@@ -78,6 +81,18 @@ class FakeLibrary:
     def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
         return {i: text(i) for i in ids}
 
+    async def release_text(self, ids: Iterable[int]) -> dict[int, ReleaseText]:
+        return {i: ReleaseText("Album", "Artist", 1973, self.cover) for i in ids}
+
+    def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
+        return {i: ReleaseText("Album", "Artist", 1973, self.cover) for i in ids}
+
+    async def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics]:
+        return dict.fromkeys(ids, TrackStatistics())
+
+    def statistics_now(self, ids: Iterable[int]) -> dict[int, TrackStatistics] | None:
+        return dict.fromkeys(ids, TrackStatistics())
+
 
 def text(n: int) -> TrackText:
     return TrackText(f"Track {n}", "Artist", "Album", "Artist", 1, n, 60.0)
@@ -101,12 +116,12 @@ def stub_window() -> SimpleNamespace:
         window_height=0,
         scale_factor=1.0,
         Theme=SimpleNamespace(
-            cover_size=160, tree_cover_size=40, row_height=26, tree_release_height=48
+            cover_size=160, tree_cover_size=40, playlist_cover_size=36
         ),
         TreeModule=SimpleNamespace(query="", reveal=0),
         CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
-        Playlist=SimpleNamespace(reveal=0),
+        Playlist=SimpleNamespace(reveal=0, centre=0),
         Autoscroll=SimpleNamespace(),
     )
 
@@ -213,21 +228,22 @@ def test_the_pane_shows_the_live_playlist() -> None:
         pane = window.playlist.pane
         assert pane is not None
         assert [pane.row(i).title for i in range(len(pane))] == [
+            "Album",
             "Track 4",
             "Track 2",
             "Track 3",
         ]
-        assert window.playlist.model.row_count() == 3
+        assert window.playlist.model.row_count() == 4
         assert window.window.Playlist.count == "3 tracks"
         # Playing: the marker moves once the now-playing display does.
         window.actions.append([5], play=0)
         await settle(window)
-        assert pane.row(3).marker == Marker.STOPPED
+        assert pane.row(4).marker == Marker.STOPPED
         player.start(player.played[-1][0])
         window._state_changed(State.PLAYING)
         await settle(window)
         assert window.window.Transport.title == "Track 5"
-        assert pane.row(3).marker == Marker.PLAYING
+        assert pane.row(4).marker == Marker.PLAYING
         window.transport._next()
         inbox.close()
 
