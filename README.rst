@@ -37,7 +37,9 @@ with ReplayGain; the playlist is kept from one start to the next. The
 transport bar has Stop (its menu stops after the current track), repeat and
 shuffle (a click goes to the next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
-details behind a click on the speaker. Space plays and pauses, except in the
+details behind a click on the speaker. The stars under the playing track rate it,
+in half stars (a click on the rating it has clears it), and the playlist's context
+menu rates the tracks selected. Space plays and pauses, except in the
 search field. The media keys and the desktop's media controls work through
 MPRIS. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
@@ -124,6 +126,14 @@ write to it unless the config says so::
     roquette:
       library:
         writable: yes
+
+With that, it keeps the ratings (``fmps_rating``, 0.1 to 1.0; a track that isn't
+rated has none) and counts plays and skips (``play_count``, ``skip_count``,
+``last_played``, as beets' ``mpdstats`` plugin has them). A play is half of the
+track, or 4 minutes, listened to; a skip is going on to another track before
+that, after 5 seconds. Without it, ratings are only shown. In a checkout,
+``scripts/import-ratings.py`` imports the ratings Amarok wrote into the files'
+``FMPS_RATING`` tags; ``--pretend`` says what it would do.
 
 Of the config's plugins, Roquette loads only those listed in
 ``roquette.beets_plugins`` (by default ``roquette``, ``types``, ``inline``,
