@@ -95,6 +95,9 @@ class FakeLibrary:
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         return {i: ReleaseText("Album", "Artist", 1973, self.cover) for i in ids}
 
+    def new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
+        return {}
+
     async def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics]:
         return dict.fromkeys(ids, TrackStatistics())
 

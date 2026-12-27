@@ -138,6 +138,16 @@ class RowText[T]:
         self._loading.clear()
         self._missing.clear()
 
+    def kept(self, item_id: int) -> T | None:
+        """The text there is, without reading it."""
+        return self._text.get(item_id)
+
+    def keep(self, item_id: int, text: T) -> None:
+        """Return `text` until it's read (again): what's known of it
+        before the library can be read."""
+        self._store([(item_id, text)])
+        self._stale.add(item_id)
+
     def refresh(self, ids: Iterable[int] | None = None) -> None:
         """The library changed (or only the tracks `ids`): read the text
         again when it's asked for, and return the text from before until

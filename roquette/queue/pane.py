@@ -100,6 +100,8 @@ class Texts(Protocol):
 
     async def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics]: ...
 
+    def new_ratings(self, ids: Iterable[int]) -> dict[int, int]: ...
+
     def statistics_now(
         self, ids: Iterable[int]
     ) -> dict[int, TrackStatistics] | None: ...
@@ -142,6 +144,7 @@ class PlaylistPane:
     what they show once it has arrived."""
 
     def __init__(self, texts: Texts, rows_loaded: Callable[[list[int]], None]) -> None:
+        self._texts = texts
         self._entries: list[Entry] = []
         self._layout = Layout()
         # Each entry's place, made when it's needed after a change.
@@ -511,15 +514,27 @@ class PlaylistPane:
 
     def statistics_changed(self, ids: Iterable[int]) -> list[int]:
         """The tracks `ids` were rated, or played. Returns their rows
-        around the ones shown; the others read it when they're shown."""
+        around the ones shown; the others read it when they're shown.
+
+        A rating that isn't in the database yet shows with the plays from
+        before, should another program hold a lock: the read waits for it.
+        """
         changed = set(ids)
+        rows: list[int] = []
+        shown: set[int] = set()
+        for row in self._around_shown():
+            place = self._layout.place(row)
+            item_id = self._entries[place.entry].item.id
+            if place.kind is not Kind.HEADER and item_id in changed:
+                rows.append(row)
+                shown.add(item_id)
+        for item_id, rating in self._texts.new_ratings(changed).items():
+            kept = self.statistics.kept(item_id)
+            if kept is not None or item_id in shown:
+                kept = kept or TrackStatistics()
+                self.statistics.keep(item_id, kept._replace(rating=rating))
         self.statistics.refresh(changed)
-        return [
-            row
-            for row in self._around_shown()
-            if (place := self._layout.place(row)).kind is not Kind.HEADER
-            and self._entries[place.entry].item.id in changed
-        ]
+        return rows
 
     def _around_shown(self) -> range:
         return range(
