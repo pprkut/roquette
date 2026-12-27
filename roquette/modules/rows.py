@@ -64,14 +64,14 @@ class RowText[T]:
         self._limit = limit
         self._text: OrderedDict[int, T] = OrderedDict()
         self._wanted: set[int] = set()
-        self._loading: set[int] = set()
+        # The ids being read, by the reader's read that brings them: what
+        # another one brings is from before a `clear()` or `refresh()`.
+        self._loading: dict[int, object] = {}
         self._missing: set[int] = set()
         # Text from before the library changed, shown until it's read again.
         self._stale: set[int] = set()
         self._flush: asyncio.Handle | None = None
         self._tasks: set[asyncio.Task[None]] = set()
-        # Text read before a `clear()` is dropped when it arrives.
-        self._generation = 0
         # A read failed, and was reported: the next failures aren't,
         # until a read works again.
         self._failing = False
@@ -132,21 +132,28 @@ class RowText[T]:
 
     def clear(self) -> None:
         """Forget all text."""
-        self._generation += 1
         self._text.clear()
         self._stale.clear()
         self._wanted.clear()
         self._loading.clear()
         self._missing.clear()
 
-    def refresh(self) -> None:
-        """The library changed: read the text again when it's asked for,
-        and return the text from before until then."""
-        self._generation += 1
-        self._stale = set(self._text)
-        self._wanted.clear()
-        self._loading.clear()
-        self._missing.clear()
+    def refresh(self, ids: Iterable[int] | None = None) -> None:
+        """The library changed (or only the tracks `ids`): read the text
+        again when it's asked for, and return the text from before until
+        then."""
+        if ids is None:
+            self._stale = set(self._text)
+            self._wanted.clear()
+            self._loading.clear()
+            self._missing.clear()
+            return
+        for item_id in ids:
+            if item_id in self._text:
+                self._stale.add(item_id)
+            if self._loading.pop(item_id, None) is not None:
+                # A view waits for it: what's on its way may be from before.
+                self.want([item_id])
 
     def close(self) -> None:
         self.clear()
@@ -175,14 +182,13 @@ class RowText[T]:
             return
         ids = sorted(self._wanted)
         self._wanted.clear()
-        self._loading.update(ids)
-        task = asyncio.get_running_loop().create_task(
-            self._read_ids(ids, self._generation)
-        )
+        read = object()
+        self._loading.update(dict.fromkeys(ids, read))
+        task = asyncio.get_running_loop().create_task(self._read_ids(ids, read))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _read_ids(self, ids: list[int], generation: int) -> None:
+    async def _read_ids(self, ids: list[int], read: object) -> None:
         self.reads += 1
         try:
             found = await self._load(ids)
@@ -193,15 +199,15 @@ class RowText[T]:
                 self._failing = True
             return
         finally:
-            if generation == self._generation:
-                self._loading.difference_update(ids)
+            ids = [i for i in ids if self._loading.get(i) is read]
+            for item_id in ids:
+                del self._loading[item_id]
         self._failing = False
-        if generation != self._generation:
-            return
-        self._found(ids, found)
+        if ids:
+            self._found(ids, found)
 
     def _found(self, ids: list[int], found: dict[int, T]) -> None:
-        self._store(found.items())
+        self._store((i, found[i]) for i in ids if i in found)
         for item_id in ids:
             if item_id not in found:
                 self._missing.add(item_id)

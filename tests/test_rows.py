@@ -338,3 +338,46 @@ def test_cells_from_the_reader_while_locked() -> None:
         grid.close()
 
     run(main)
+
+
+def test_refreshing_some_ids() -> None:
+    """Only their text is read again; what a read on its way brings for
+    them is from before, and isn't kept."""
+
+    async def main() -> None:
+        current = dict(TRACKS)
+        asked: list[list[int]] = []
+        hold = asyncio.Event()
+
+        async def load(ids: list[int]) -> dict[int, TrackText]:
+            asked.append(ids)
+            found = {i: current[i] for i in ids if i in current}
+            if len(asked) == 1:
+                await hold.wait()
+            return found
+
+        loaded: list[list[int]] = []
+        text: RowText[TrackText] = RowText(load, loaded.append)
+        text.get(1)
+        text.get(2)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert asked == [[1, 2]]
+        current[1] = current[1]._replace(title="New")
+        # 3 was never asked for: it isn't read now either.
+        text.refresh([1, 3])
+        await asyncio.sleep(0.01)
+        assert asked == [[1, 2], [1]] and loaded == [[1]]
+        hold.set()
+        await asyncio.sleep(0.01)
+        assert loaded == [[1], [2]]
+        assert text.get(1) == current[1] and text.get(2) == TRACKS[2]
+        # Shown until it's read again.
+        current[2] = current[2]._replace(title="Newer")
+        text.refresh([2])
+        assert text.get(2) == TRACKS[2] and text.is_stale(2)
+        assert not text.is_stale(1)
+        await asyncio.sleep(0.01)
+        assert text.get(2) == current[2]
+
+    run(main)
