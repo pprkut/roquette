@@ -29,18 +29,19 @@ release, disc and track, and searches it with a beets query as you type
 (``artist:floyd year:1970..1979``; Escape clears it). A double click (or Return)
 on a row adds its tracks to the playlist and plays them if nothing plays; the
 context menu appends, plays next or replaces the playlist, and rows can be
-dragged onto it, where they're dropped. The playlist is a line for each track:
-a double click (or Return) plays it, Delete removes the tracks selected (click,
+dragged onto it, where they're dropped. The playlist is grouped by release, each
+with its cover, and shows the tracks' ratings and how often they were played: a
+double click (or Return) plays a track, Delete removes the tracks selected (click,
 Ctrl+click, Shift+click, Shift and the arrow keys, Ctrl+A), dragging moves them
-(with Ctrl, copies them), as Alt+Up and Alt+Down do. Playback is gapless and
-with ReplayGain; the playlist is kept from one start to the next. The
+(with Ctrl, copies them), as Alt+Up and Alt+Down do; a release's header stands
+for its tracks. Playback is gapless and with ReplayGain; the playlist is kept from one start to the next. The
 transport bar has Stop (its menu stops after the current track), repeat and
 shuffle (a click goes to the next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
-details behind a click on the speaker. The stars under the playing track rate it,
-in half stars (a click on the rating it has clears it), and the playlist's context
-menu rates the tracks selected. Space plays and pauses, except in the
-search field. The media keys and the desktop's media controls work through
+details behind a click on the speaker. The stars under the playing track, and those
+of the playlist's tracks, rate it in half stars (a click on the rating it has clears
+it), and the playlist's context menu rates the tracks selected. Space plays and
+pauses, except in the search field. The media keys and the desktop's media controls work through
 MPRIS. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
 

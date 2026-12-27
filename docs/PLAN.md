@@ -626,7 +626,10 @@ ReplayGain, within the budgets, including the 8-hour run.
   counts at ≥ 50% or ≥ 4 minutes (the scrobbling rule), a skip is going
   on to another track before that (after a minimum, so skimming isn't a
   skip). Only with `roquette.library.writable`.
-- **M10 — Playlist pane, Amarok-style.** Grouped by release: a header with
+- **M10 — Playlist pane, Amarok-style.** *(done: rows of one height, a
+  header stands for its group, a track on its own shows its release
+  itself, stars and plays read with the rows on screen, see
+  `docs/decisions/0015-grouped-playlist.md`)* Grouped by release: a header with
   cover, release, album artist and year, then multi-line track rows with
   rating, length and the track artist where it differs; editable ratings;
   play-count/last-played hints.
