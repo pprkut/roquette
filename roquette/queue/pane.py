@@ -163,7 +163,8 @@ class PlaylistPane:
         self._shown = 0
         self.selected: set[Entry] = set()
         self.focus: Entry | None = None
-        self.anchor: Entry | None = None
+        # Several for a header: its group's, all in the range.
+        self.anchor: list[Entry] = []
         self.marked: Entry | None = None
         self.marker = Marker.NONE
         # Pressed while they were selected: they're selected alone once
@@ -419,9 +420,10 @@ class PlaylistPane:
                 self.focus = new[at] if at >= 0 else None
                 if reselect and self.focus is not None:
                     self.selected = {self.focus}
-                    self.anchor = self.focus
-            if self.anchor in gone:
-                self.anchor = self.focus
+                    self.anchor = [self.focus]
+            if not gone.isdisjoint(self.anchor):
+                kept = [e for e in self.anchor if e not in gone]
+                self.anchor = kept or ([self.focus] if self.focus is not None else [])
         return self._rows_changed(
             old, old_layout, start, len(old) - end, len(new) - end
         )
@@ -539,11 +541,10 @@ class PlaylistPane:
     def _range(self, entries: Sequence[Entry]) -> set[Entry]:
         """The entries from the anchor to `entries` (a row's)."""
         first, last = self.index(entries[0]), self.index(entries[-1])
-        anchor = self.index(self.anchor)
-        if anchor < 0:
-            anchor = first
-            self.anchor = entries[0]
-        return set(self._entries[min(anchor, first) : max(anchor, last) + 1])
+        if not self.anchor:
+            self.anchor = list(entries)
+        anchor = [self.index(e) for e in self.anchor]
+        return set(self._entries[min(first, *anchor) : max(last, *anchor) + 1])
 
     def press(self, row: int, *, ctrl: bool = False, shift: bool = False) -> list[int]:
         """The mouse button went down on `row`: Ctrl adds or takes the
@@ -560,13 +561,13 @@ class PlaylistPane:
             found = self._range(entries)
             return self._select(self.selected | found if ctrl else found)
         if ctrl:
-            self.anchor = entries[0]
+            self.anchor = entries
         if self.selected.issuperset(entries):
             # Taken out of the selection (Ctrl), or selected alone, once
             # it's released.
             self._pressed = entries
             return []
-        self.anchor = entries[0]
+        self.anchor = entries
         return self._select(self.selected.union(entries) if ctrl else set(entries))
 
     def release(
@@ -579,7 +580,7 @@ class PlaylistPane:
             return []
         if ctrl:
             return self._select(self.selected.difference(pressed))
-        self.anchor = pressed[0]
+        self.anchor = pressed
         return self._select(set(pressed))
 
     def select_for_menu(self, row: int) -> list[int]:
@@ -616,7 +617,7 @@ class PlaylistPane:
         self.focus = entry
         if shift:
             return self._select(self._range([entry]))
-        self.anchor = entry
+        self.anchor = [entry]
         return self._select({entry})
 
     def _entry_near(self, index: int, rows: int) -> int:
