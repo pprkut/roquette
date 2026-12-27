@@ -54,7 +54,8 @@ own.
 - **The selection stays one of entries.** A header stands for its group:
   a click selects its entries, dragging it moves them, its menu acts on
   them, and a double-click plays the first. It isn't highlighted itself.
-  Shift extends the selection from all of the group.
+  Shift extends the selection from all of the group, and moves the end
+  farther from where it began.
 - **The keys** move from entry to entry, over the headers.
 - **A click on a row's stars** rates that row's track only, and leaves the
   selection as it is; the menu's Rating is for the selection. A

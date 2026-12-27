@@ -571,16 +571,17 @@ class PlaylistPane:
 
     def _range(self, entries: Sequence[Entry]) -> set[Entry]:
         """The entries from the anchor to `entries` (a row's)."""
-        first, last = self.index(entries[0]), self.index(entries[-1])
         if not self.anchor:
             self.anchor = list(entries)
-        anchor = [self.index(e) for e in self.anchor]
-        return set(self._entries[min(first, *anchor) : max(last, *anchor) + 1])
+        places = [self.index(e) for e in (*self.anchor, entries[0], entries[-1])]
+        return set(self._entries[min(places) : max(places) + 1])
 
     def press(self, row: int, *, ctrl: bool = False, shift: bool = False) -> list[int]:
         """The mouse button went down on `row`: Ctrl adds or takes the
         row out of the selection, Shift selects up to it from the anchor;
-        a header's are its group's entries. A selected row stays selected
+        a header's are its group's entries. The focus is on the end the
+        range is moved by, the farther one from the anchor, so that Shift
+        and a key go on from there. A selected row stays selected
         with the others, to be dragged together (with Ctrl, copied),
         until it's released."""
         entries = self.row_entries(row)
@@ -589,6 +590,12 @@ class PlaylistPane:
             return []
         self.focus = entries[0]
         if shift:
+            if set(entries).issuperset(self.anchor):
+                # A header's group around the anchor: both its ends are
+                # the range's.
+                self.anchor = entries
+            elif min(map(self.index, self.anchor)) < self.index(entries[0]):
+                self.focus = entries[-1]
             found = self._range(entries)
             return self._select(self.selected | found if ctrl else found)
         if ctrl:
@@ -624,13 +631,20 @@ class PlaylistPane:
     def navigate(self, key: str, page: int = 1, *, shift: bool = False) -> list[int]:
         """Move the focus ("up", "down", "page-up" and "page-down" by
         `page` rows, "home", "end"), selecting the entry it moves to, or
-        with Shift those from the anchor; or select all ("select-all")."""
+        with Shift those from the anchor; or select all ("select-all").
+        From within the anchor of a header's group, Shift goes on from the
+        end of the group."""
         count = len(self._entries)
         if not count:
             return []
         if key == "select-all":
             return self._select(set(self._entries))
         current = self.index(self.focus)
+        if shift and self.anchor and current >= 0:
+            places = [self.index(e) for e in self.anchor]
+            if min(places) <= current <= max(places):
+                back = key in ("up", "page-up")
+                current = min(places) if back else max(places)
         if current < 0:
             target = count - 1 if key == "end" else 0
         else:
