@@ -1,0 +1,181 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""Ratings and play statistics in the library."""
+
+import asyncio
+import sqlite3
+from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from roquette.library import service as services
+from roquette.library.config import read_config
+from roquette.library.ratings import field_value, half_stars
+from roquette.library.service import LibraryService, ReadOnlyError
+from tests.conftest import Library
+from tests.test_library_service import run, writable
+
+
+@pytest.mark.parametrize(
+    ("value", "rating"),
+    [
+        ("0.5", 5),
+        (0.9, 9),
+        ("1.0", 10),
+        # What Amarok writes for a track that isn't rated.
+        ("0.0", 0),
+        (None, 0),
+        ("", 0),
+        ("0.30", 3),
+        ("7", 10),
+        ("-1", 0),
+        ("NULL", 0),
+        ("nan", 0),
+        ("inf", 0),
+    ],
+)
+def test_half_stars(value: Any, rating: int) -> None:
+    assert half_stars(value) == rating
+
+
+def test_field_value() -> None:
+    assert [field_value(n) for n in (0, 1, 10)] == [None, 0.1, 1.0]
+    for wrong in (-1, 11):
+        with pytest.raises(ValueError):
+            field_value(wrong)
+
+
+def fields(library: Library, name: str) -> dict[str, str]:
+    connection = sqlite3.connect(library.path)
+    try:
+        return dict(
+            connection.execute(
+                "SELECT key, value FROM item_attributes WHERE entity_id = ?",
+                (library.items[name],),
+            ).fetchall()
+        )
+    finally:
+        connection.close()
+
+
+def with_service(main: Callable[[LibraryService], Awaitable[None]]) -> None:
+    async def opened(inbox: Any) -> None:
+        service = LibraryService(inbox, read_config())
+        try:
+            await service.open()
+            await main(service)
+        finally:
+            service.close()
+
+    run(opened)
+
+
+async def written(service: LibraryService) -> None:
+    async with asyncio.timeout(5):
+        while service._rating:
+            await asyncio.sleep(0.001)
+
+
+def test_rating(library: Library, beets_dir: Path) -> None:
+    writable(beets_dir)
+    hey, thin = library.items["Hey You"], library.items["The Thin Ice"]
+    told: list[Sequence[int]] = []
+
+    async def main(service: LibraryService) -> None:
+        service.on_rated = told.append
+        assert await service.ratings([hey, thin]) == {hey: 0, thin: 0}
+        service.rate([hey, thin], 7)
+        # Before it's in the database, too.
+        assert told == [[hey, thin]]
+        assert service.ratings_now([hey]) == {hey: 7}
+        await written(service)
+        assert service.ratings_now([hey, thin]) == {hey: 7, thin: 7}
+        assert await service.ratings([thin]) == {thin: 7}
+        assert sorted(await service.query("fmps_rating:0.7")) == sorted([hey, thin])
+        # The latest one counts.
+        service.rate([hey], 3)
+        service.rate([hey], 0)
+        assert await service.ratings([hey]) == {hey: 0}
+        await written(service)
+        assert service.ratings_now([hey]) == {hey: 0}
+        assert list(await service.query("fmps_rating:..1")) == [thin]
+        # Clearing one that isn't there.
+        service.rate([hey], 0)
+        await written(service)
+
+    with_service(main)
+    assert "fmps_rating" not in fields(library, "Hey You")
+    assert fields(library, "The Thin Ice")["fmps_rating"] == "0.7"
+
+
+def test_a_rating_that_cant_be_saved(
+    library: Library,
+    beets_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The views are told again, and show what's in the database."""
+    writable(beets_dir)
+    hey = library.items["Hey You"]
+    shown: list[dict[int, int] | None] = []
+
+    def fail(*_: Any) -> None:
+        raise sqlite3.OperationalError("disk full")
+
+    async def main(service: LibraryService) -> None:
+        service.on_rated = lambda ids: shown.append(service.ratings_now(ids))
+        monkeypatch.setattr(services, "store_fields", fail)
+        service.rate([hey], 5)
+        await written(service)
+
+    with_service(main)
+    assert shown == [{hey: 5}, {hey: 0}]
+    assert "the rating couldn't be saved: disk full" in capsys.readouterr().err
+
+
+def test_counting(library: Library, beets_dir: Path) -> None:
+    writable(beets_dir)
+    hey = library.items["Hey You"]
+
+    async def main(service: LibraryService) -> None:
+        service.count_play(hey, 1_700_000_000.7)
+        service.count_play(hey, 1_800_000_000.2)
+        service.count_skip(hey)
+        # Not waited for: closing does.
+
+    with_service(main)
+    found = fields(library, "Hey You")
+    assert (found["play_count"], found["skip_count"]) == ("2", "1")
+    assert float(found["last_played"]) == 1_800_000_000
+
+
+def test_closing_doesnt_wait_forever(
+    library: Library,
+    beets_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    writable(beets_dir)
+    monkeypatch.setattr(services, "FINISH_WRITES", 0.1)
+    other = sqlite3.connect(library.path, isolation_level=None)
+
+    async def main(service: LibraryService) -> None:
+        other.execute("BEGIN IMMEDIATE")
+        service.count_play(library.items["Hey You"], 0)
+
+    with_service(main)
+    other.close()
+    assert "stayed locked" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("library")
+def test_read_only() -> None:
+    async def main(service: LibraryService) -> None:
+        with pytest.raises(ReadOnlyError):
+            service.rate([1], 5)
+        assert service.ratings_now([1]) == {1: 0}
+
+    with_service(main)

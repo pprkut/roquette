@@ -42,6 +42,12 @@ class Inbox:
 
     async def run[T](self, executor: Executor, function: Callable[[], T]) -> T:
         """`function` on the executor, like `loop.run_in_executor`."""
+        return await self.submit(executor, function)
+
+    def submit[T](
+        self, executor: Executor, function: Callable[[], T]
+    ) -> asyncio.Future[T]:
+        """`run` that has queued `function` when it returns."""
         future: asyncio.Future[T] = self._loop.create_future()
 
         def job() -> None:
@@ -53,7 +59,7 @@ class Inbox:
                 self.post(_set_result, future, result)
 
         executor.submit(job)
-        return await future
+        return future
 
     def close(self) -> None:
         self._loop.remove_reader(self._read)

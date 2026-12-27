@@ -21,9 +21,10 @@ S3's write strategy (docs/decisions/0003-library.md):
   other threads aren't blocked while it waits.
 """
 
+import contextlib
 import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from types import TracebackType
 from typing import Any, Self
 
@@ -150,14 +151,26 @@ def write_retrying(
 
 
 def store_fields(
-    library: WriteLibrary, item_id: int, update: Callable[[Any], Mapping[str, Any]]
+    library: WriteLibrary,
+    item_ids: int | Iterable[int],
+    update: Callable[[Any], Mapping[str, Any]],
 ) -> None:
-    """Set fields of one item in one transaction: `update` gets the item
-    as it is in the database and returns the new values."""
+    """Set fields of an item, or of several, in one transaction: `update`
+    gets each item as it is in the database and returns the new values;
+    None removes a flexible attribute, and no values leave the item as
+    it is. Items not in the library are left out."""
     with library.transaction():
-        item = library.get_item(item_id)
-        if item is None:
-            return
-        values = update(item)
-        item.update(values)
-        item.store(fields=list(values))
+        for item_id in [item_ids] if isinstance(item_ids, int) else item_ids:
+            item = library.get_item(item_id)
+            if item is None:
+                continue
+            values = update(item)
+            for name, value in values.items():
+                if value is not None:
+                    item[name] = value
+                else:
+                    # Not there: nothing to remove.
+                    with contextlib.suppress(KeyError):
+                        del item[name]
+            if values:
+                item.store(fields=list(values))
