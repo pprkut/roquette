@@ -10,6 +10,8 @@ for the Slint component.
 
 import asyncio
 import logging
+import subprocess
+import sys
 from array import array
 from collections.abc import Iterable, Sequence
 from enum import Enum
@@ -43,6 +45,12 @@ def test_compiles(name: str, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING)
     load_ui(name)
     assert [r.getMessage() for r in caplog.records] == []
+
+
+def test_the_window_is_made_without_pillow() -> None:
+    """What loads covers is imported once the window is shown."""
+    code = "import sys, roquette.ui.window; sys.exit('PIL' in sys.modules)"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 class FakeLibrary:
