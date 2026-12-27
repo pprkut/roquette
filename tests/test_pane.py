@@ -28,6 +28,8 @@ class FakeTexts:
         self.titles: dict[int, str] = {}
         self.reads: list[list[int]] = []
         self.played: dict[int, TrackStatistics] = {}
+        # Rated, and not in the database yet.
+        self.rated: dict[int, int] = {}
 
     def text(self, ids: Iterable[int]) -> dict[int, TrackText]:
         return {
@@ -56,6 +58,9 @@ class FakeTexts:
 
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         return self.releases(ids) if self.now else None
+
+    def new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
+        return {i: self.rated[i] for i in ids if i in self.rated}
 
     async def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics]:
         return {i: self.played.get(i, TrackStatistics()) for i in ids}
@@ -725,6 +730,51 @@ def test_layout_of_nothing() -> None:
     assert len(layout) == layout.top(0) == 0
 
 
+def test_ratings_while_the_library_is_locked() -> None:
+    """A rating shows before the statistics can be read, with the plays
+    from before, on a row that hasn't read its own yet too."""
+
+    async def test() -> None:
+        texts = FakeTexts()
+        texts.played = {1: TrackStatistics(7, 3)}
+        pane, _ = make(1, 2, 3, texts=texts)
+        assert [pane.row(r).rating for r in range(3)] == [7, 0, 0]
+        texts.now = False
+        texts.rated = {1: 4}
+        assert pane.statistics_changed([1]) == [0]
+        assert (pane.row(0).rating, pane.row(0).detail) == (4, "A1 · R · 3 plays")
+        # Read at last: what's in the database.
+        texts.played, texts.rated = {1: TrackStatistics(4, 5)}, {}
+        await asyncio.sleep(0.01)
+        assert (pane.row(0).rating, pane.row(0).detail) == (4, "A1 · R · 5 plays")
+
+        pane, _ = make(1, 2, texts=texts)
+        assert pane.row(1).rating == 0
+        texts.rated = {2: 9, 99: 1}
+        assert pane.statistics_changed([2, 99]) == [1]
+        assert pane.row(1).rating == 9
+        # Nothing is kept for a track that isn't shown.
+        assert pane.statistics.kept(99) is None
+
+    run(test)
+
+
+def test_what_a_row_is_as_text() -> None:
+    async def test() -> None:
+        texts = FakeTexts()
+        pane, _ = make(1, 2, texts=texts)
+        texts.gone = {2}
+        texts.now = False
+        assert pane.plain_text(0) == pane.plain_text(1) == ""
+        await asyncio.sleep(0.01)
+        assert pane.plain_text(0) == "A1 – T1"
+        assert pane.plain_text(1) == "02 x.flac"
+        pane.tracks.keep(1, TrackText("T1", "", "", "", 1, 1, 61.0))
+        assert pane.plain_text(0) == "T1"
+
+    run(test)
+
+
 def test_shift_after_a_header_keeps_its_group() -> None:
     async def test() -> None:
         # Rows: 0 single, 1 header, 2-5 tracks, 6 single.
@@ -749,22 +799,6 @@ def test_shift_after_a_header_keeps_its_group() -> None:
         pane.press(1, shift=True)
         pane.navigate("up", shift=True)
         assert selected(pane) == [0, 1, 2]
-
-    run(test)
-
-
-def test_what_a_row_is_as_text() -> None:
-    async def test() -> None:
-        texts = FakeTexts()
-        pane, _ = make(1, 2, texts=texts)
-        texts.gone = {2}
-        texts.now = False
-        assert pane.plain_text(0) == pane.plain_text(1) == ""
-        await asyncio.sleep(0.01)
-        assert pane.plain_text(0) == "A1 – T1"
-        assert pane.plain_text(1) == "02 x.flac"
-        pane.tracks._text[1] = TrackText("T1", "", "", "", 1, 1, 61.0)
-        assert pane.plain_text(0) == "T1"
 
     run(test)
 

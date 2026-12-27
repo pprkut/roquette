@@ -303,12 +303,12 @@ class LibraryService:
                 return read_ratings(library._connection(), wanted)
 
         found = await self._reader.run(read)
-        return found | self._new_ratings(wanted)
+        return found | self.new_ratings(wanted)
 
     def ratings_now(self, ids: Iterable[int]) -> dict[int, int] | None:
         """`ratings` as `track_text_now`."""
         wanted = list(ids)
-        new = self._new_ratings(wanted)
+        new = self.new_ratings(wanted)
         if len(new) == len(set(wanted)):
             return new
         found = self.screen.ratings(wanted)
@@ -333,11 +333,13 @@ class LibraryService:
     def _newly_rated(
         self, found: dict[int, TrackStatistics]
     ) -> dict[int, TrackStatistics]:
-        for item_id, rating in self._new_ratings(found).items():
+        for item_id, rating in self.new_ratings(found).items():
             found[item_id] = found[item_id]._replace(rating=rating)
         return found
 
-    def _new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
+    def new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
+        """Of the tracks `ids`, those rated whose rating isn't in the
+        database yet."""
         return {i: self._rating[i].rating for i in ids if i in self._rating}
 
     # Writing

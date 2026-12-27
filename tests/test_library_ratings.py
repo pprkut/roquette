@@ -16,6 +16,8 @@ from roquette.library.config import read_config
 from roquette.library.ratings import field_value, half_stars
 from roquette.library.service import LibraryService, ReadOnlyError
 from roquette.library.statistics import TrackStatistics
+from roquette.queue.pane import PlaylistPane
+from roquette.queue.playlist import Entry
 from tests.conftest import Library
 from tests.test_library_service import run, writable
 
@@ -187,6 +189,37 @@ def test_statistics(library: Library, beets_dir: Path) -> None:
         service.rate([hey], 7)
         assert service.statistics_now([hey]) == {hey: played._replace(rating=7)}
         assert await service.statistics([hey]) == {hey: played._replace(rating=7)}
+
+    with_service(main)
+
+
+def test_a_rating_shows_while_beet_holds_the_lock(
+    library: Library, beets_dir: Path
+) -> None:
+    """In the playlist's row, whose statistics can't be read then."""
+    writable(beets_dir)
+    hey = library.items["Hey You"]
+
+    async def main(service: LibraryService) -> None:
+        rows: list[int] = []
+        pane = PlaylistPane(service, lambda rows: None)
+        service.on_rated = lambda ids: rows.extend(pane.statistics_changed(ids))
+        pane.update([Entry(i) for i in await service.playlist_items([hey])])
+        assert pane.row(0).rating == 0
+        other = sqlite3.connect(library.path, isolation_level=None)
+        other.execute("BEGIN EXCLUSIVE")
+        try:
+            service.rate([hey], 7)
+            assert service.statistics_now([hey]) is None
+            assert rows == [0] and pane.row(0).rating == 7
+        finally:
+            other.close()
+        await written(service)
+        async with asyncio.timeout(5):
+            while pane.statistics.is_stale(hey):
+                await asyncio.sleep(0.001)
+        assert pane.row(0).rating == 7
+        pane.close()
 
     with_service(main)
 
