@@ -260,8 +260,8 @@ idle after 5 s for 30 s. Each cell is the two rounds:
   controls, the launcher and the task bar. Not tried: media keys, KWin's
   handling of the activation (focus stealing prevention, other virtual
   desktops), Wayland.
-- **No track list** over MPRIS, no rating (`xesam:userRating`, with
-  M9), no `Fullscreen`.
+- **No track list** over MPRIS, no `Fullscreen`. The rating
+  (`xesam:userRating`) came with M9.
 - **The AppStream metadata** has no releases; the screenshots (since
   2026-12-25) are in `docs/screenshots/`, read from `master`.
 - **dbus-fast on the development machine** is a new system package.

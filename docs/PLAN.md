@@ -98,9 +98,8 @@ Initial picks, validated by the spikes in phase 1; pivots are recorded in
   other players (e.g. on a phone) keeps the ratings, and already typed in
   the beets config. `rating` is taken: `mpdstats` uses it for a computed
   score. beets has no convention for ratings yet; if it gets one, roquette
-  follows it. `amarok_rating` (0–10, kept in step by
-  `sync-fmps-rating.sh`) is updated along with `fmps_rating` until it's
-  no longer needed. Listening history comes from ListenBrainz
+  follows it. A track that isn't rated has no `fmps_rating`; 0.0 counts
+  as not rated. Listening history comes from ListenBrainz
   and Last.fm, which have it anyway; beets' `listenbrainz` and `lastimport`
   plugins can import it.
 - **beets config**: roquette's settings (`roquette:`), saved playlists
@@ -115,8 +114,8 @@ Initial picks, validated by the spikes in phase 1; pivots are recorded in
     Wikipedia. Cover thumbnails use the shared freedesktop thumbnail cache
     (`$XDG_CACHE_HOME/thumbnails/`) instead of a private one.
 - **Music files**: never written by roquette. The ratings in their
-  `FMPS_RATING` tags (set by Amarok) are imported into beets once (M9),
-  with the existing `/usr/local/bin/sync-fmps-rating.sh` or its successor.
+  `FMPS_RATING` tags (set by Amarok) are imported into beets once, with
+  `scripts/import-ratings.py` (M9).
   Writing ratings back to the files is `beet write`'s job, through the
   field mapping in the roquette beets plugin, if you ever want it.
 
@@ -617,22 +616,16 @@ ReplayGain, within the budgets, including the 8-hour run.
 
 ### Phase 4 — Minimum lovable player
 
-- **M9 — Ratings and play statistics.** The one-time import of the
+- **M9 — Ratings and play statistics.** *(done: not rated is no field,
+  a play is counted when half of the track was listened to, the tags
+  imported by `scripts/import-ratings.py`, see
+  `docs/decisions/0014-ratings.md`)* The one-time import of the
   `FMPS_RATING` tags into beets, run on the copy first and checked against
-  the tags. Starting point is `/usr/local/bin/sync-fmps-rating.sh`
-  (`metaflac` per FLAC file, `beet modify` per rated track, matched by
-  `mb_releasetrackid`). Run against the copy with `BEETSDIR=dev/beets`
-  and `--nowrite`. Its limits: FLAC only (the 24 AAC/MP3 tracks are
-  skipped), one `beet` process per track (slow at ~11k files), and a
-  rating removed from a file isn't cleared in beets. If those matter, it
-  becomes a `beet` command in the roquette plugin that reads all formats
-  through the `FMPS_RATING` field mapping in one process, with a dry
-  run. Rating from the
-  transport bar and the playlist. `play_count`, `skip_count`,
-  `last_played` updated in beets: a play counts at ≥ 50% or ≥ 4 minutes
-  (the scrobbling rule), a skip is leaving a track before 50% (after a
-  minimum, so skimming isn't a skip). Only with
-  `roquette.library.writable`.
+  the tags. Rating from the transport bar and the playlist's menu.
+  `play_count`, `skip_count`, `last_played` updated in beets: a play
+  counts at ≥ 50% or ≥ 4 minutes (the scrobbling rule), a skip is going
+  on to another track before that (after a minimum, so skimming isn't a
+  skip). Only with `roquette.library.writable`.
 - **M10 — Playlist pane, Amarok-style.** Grouped by release: a header with
   cover, release, album artist and year, then multi-line track rows with
   rating, length and the track artist where it differs; editable ratings;
