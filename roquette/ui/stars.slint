@@ -33,6 +33,8 @@ export component Stars inherits Rectangle {
     // A right click, at this position.
     callback menu(position: Point);
 
+    out property <bool> has-hover: touch.has-hover;
+
     property <int> hovered: max(1, min(10, ceil(touch.mouse-x / (root.star-size / 2))));
     // Until the mouse moves again after a click, the rating it made shows.
     property <bool> clicked;
@@ -56,8 +58,8 @@ export component Stars inherits Rectangle {
         }
     }
 
-    if root.rating > 0 || (root.editable && (root.outlined || touch.has-hover)): Rectangle {
-        if root.outlined || touch.has-hover: FiveStars {
+    if root.rating > 0 || (root.editable && root.outlined): Rectangle {
+        if root.outlined: FiveStars {
             width: 100%;
             height: 100%;
             fill: Palette.foreground.with-alpha(0.2);
