@@ -93,7 +93,7 @@ The pane's view model with the whole fake library queued (11,800 entries,
 `master` (b139803) and M10 (e4e4014) in turns, twice each: startup the
 median of 5 starts in ms from starting `python3`, idle for 10 s after
 5 s. Each cell is the two runs. Of `master` with the software renderer,
-the first run's memory and scroll are from a round before, 40 minutes
+the first run's memory and scroll are from the round before, five minutes
 earlier.
 
 | variant | what | `master` | M10 |
