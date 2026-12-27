@@ -99,6 +99,8 @@ class TransportControls:
         self.ratings: Ratings | None = None
         # The rating of the track shown, in half stars.
         self.rating = 0
+        # The track it's shown for.
+        self._rating_for: int | None = None
         self._cover_for: int | None = None
         # The cover file of the release shown, once it's read.
         self._cover_path: Path | None = None
@@ -335,8 +337,11 @@ class TransportControls:
 
     def _show_rating(self) -> None:
         track, ratings = self._track, self.ratings
-        if track is None or ratings is None:
+        if track is None or track != self._rating_for:
+            # Not the last track's, should the read have to wait.
+            self._rating_for = track
             self._set_rating(0)
+        if track is None or ratings is None:
             self.view.can_rate = False
             return
         self.view.can_rate = ratings.writable
@@ -344,8 +349,8 @@ class TransportControls:
         if found is not None:
             self._set_rating(found.get(track, 0))
             return
-        # Another program holds a lock: the reader waits for it.
-        self._set_rating(0)
+        # Another program holds a lock: the reader waits for it. Until
+        # then, the rating last read for this track stays.
 
         async def read() -> None:
             try:

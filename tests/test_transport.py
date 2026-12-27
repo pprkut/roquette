@@ -5,6 +5,7 @@
 the engine."""
 
 import asyncio
+import sqlite3
 from collections.abc import Callable, Coroutine, Iterable
 from enum import Enum
 from pathlib import Path
@@ -392,7 +393,6 @@ def test_a_cover_that_cant_be_had_isnt_shown(
 ) -> None:
     """A broken image is no cover; a release whose text can't be read
     (a locked database, mostly) is tried again."""
-    import sqlite3
     from concurrent.futures import ThreadPoolExecutor
 
     from roquette import covers as cover_files
@@ -531,10 +531,13 @@ class FakeRatings:
         self.writable = True
         # Another program holds a lock.
         self.locked = False
+        self.fail = False
         self.on_rated: Callable[[list[int]], None] | None = None
 
     async def ratings(self, ids: Iterable[int]) -> dict[int, int]:
         await asyncio.sleep(0)
+        if self.fail:
+            raise sqlite3.OperationalError("database is locked")
         return {i: self.stored.get(i, 0) for i in ids}
 
     def ratings_now(self, ids: Iterable[int]) -> dict[int, int] | None:
@@ -599,5 +602,20 @@ def test_rating_while_the_library_is_locked() -> None:
         assert controls.view.rating == 0
         await asyncio.sleep(0.01)
         assert controls.view.rating == 3
+        # Read again for the same track, its rating stays until then.
+        ratings.stored[2] = 8
+        controls.library_changed()
+        assert (controls.rating, controls.view.rating) == (3, 3)
+        await asyncio.sleep(0.01)
+        assert (controls.rating, controls.view.rating) == (8, 8)
+        # And if it can't be read.
+        ratings.fail = True
+        controls.library_changed()
+        await asyncio.sleep(0.01)
+        assert (controls.rating, controls.view.rating) == (8, 8)
+        # Another track doesn't get it.
+        controls.started(source(1), GAIN)
+        await asyncio.sleep(0.01)
+        assert (controls.rating, controls.view.rating) == (0, 0)
 
     run(scenario)
