@@ -21,13 +21,13 @@ from typing import Any
 
 import slint
 
-from roquette.covers import CoverLoader, ImageCache, Pixels
 from roquette.library.query import QueryError
 from roquette.library.search import Search
 from roquette.library.service import Collection
 from roquette.modules.host import Context, Module, Services
 from roquette.modules.tree import Key, Kind, Tree, ViewRows, positions_of
 from roquette.threads import Inbox
+from roquette.ui.covers import ReleaseCovers
 from roquette.ui.models import LazyModel, RowData
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
 
@@ -44,9 +44,7 @@ COVER_CACHE_BYTES = 4 << 20
 
 class TreeModel(LazyModel):
     """The view's rows of the tree's (`ViewRows`: a release's row is two);
-    a release's cover is loaded when its row is shown, on a worker made
-    once the first one is, and kept in a cache bounded by its size in
-    bytes."""
+    a release's cover is loaded when its row is shown."""
 
     def __init__(
         self,
@@ -58,15 +56,9 @@ class TreeModel(LazyModel):
         super().__init__()
         self.tree: Tree | None = None
         self.rows = ViewRows()
-        self._size = size
-        self._thumbnails = thumbnails
-        self._inbox = inbox
-        self._loader: CoverLoader[int] | None = None
-        self._cache: ImageCache[int, slint.Image] = ImageCache(cache_bytes)
-        # Releases whose cover can't be read.
-        self._missing: set[int] = set()
-        self._empty = slint.Image()
-        self.loaded = 0
+        self.covers = ReleaseCovers(
+            size, thumbnails, inbox, cache_bytes, self._cover_loaded
+        )
 
     def set_tree(self, tree: Tree) -> None:
         self.tree = tree
@@ -108,11 +100,6 @@ class TreeModel(LazyModel):
     def view_row(self, row: int) -> int:
         return self.rows.view_row(row)
 
-    @property
-    def cached(self) -> tuple[int, int]:
-        """How many covers are cached, and their size in bytes."""
-        return len(self._cache), self._cache.bytes
-
     def row_data(self, view_row: int) -> RowData | None:
         tree = self.tree
         row, part = self.rows.tree_row(view_row)
@@ -121,56 +108,18 @@ class TreeModel(LazyModel):
         data: RowData = tree.row(row)._asdict()
         data["part"] = part
         data["stripe"] = row % 2 == 1
-        cover, has_cover = self._empty, False
+        cover = self.covers.none
         found = tree.cover(row)
         if found is not None:
             album_id, path = found
-            image = self._cache.get(album_id)
-            if image is not None:
-                cover, has_cover = image, True
-            elif path is not None and album_id not in self._missing:
-                # The placeholder's frame until it's loaded.
-                has_cover = True
+            cover = self.covers.get(album_id, path)
+            if cover.loading:
                 tree.wait_for_cover(row, album_id)
-                self._request(album_id, path)
-        data["cover"] = cover
-        data["has-cover"] = has_cover
+        data["cover"] = cover.image
+        data["has-cover"] = cover.has_cover
         return data
 
-    def drop_covers(self) -> None:
-        self._cache.clear()
-        self._missing.clear()
-        if self._loader is not None:
-            self._loader.cancel_all()
-
-    def close(self) -> None:
-        if self._loader is not None:
-            self._loader.close()
-            self._loader = None
-        self._cache.clear()
-
-    def _request(self, album_id: int, path: Path) -> None:
-        if self._inbox is None:
-            return
-        if self._loader is None:
-            inbox = self._inbox
-
-            def deliver(album_id: int, pixels: Pixels | None) -> None:
-                inbox.post(self._loaded, album_id, pixels)
-
-            self._loader = CoverLoader(self._size, self._thumbnails, deliver)
-        self._loader.request(album_id, path)
-
-    def _loaded(self, album_id: int, pixels: Pixels | None) -> None:
-        if pixels is None:
-            self._missing.add(album_id)
-        else:
-            shape = (pixels.height, pixels.width, 3)
-            image = slint.Image.load_from_array(
-                memoryview(pixels.data).cast("B", shape)
-            )
-            self._cache.put(album_id, image, len(pixels.data))
-            self.loaded += 1
+    def _cover_loaded(self, album_id: int) -> None:
         if self.tree is not None:
             self.tree.covers_loaded([album_id])
 
@@ -245,11 +194,11 @@ class TreeModule(Module):
     def drop_caches(self) -> None:
         if self.tree is not None:
             self.tree.drop_text()
-        self.model.drop_covers()
+        self.model.covers.drop()
 
     def close(self) -> None:
         self.search.cancel()
-        self.model.close()
+        self.model.covers.close()
         if self.tree is not None:
             self.tree.close()
 
@@ -266,11 +215,12 @@ class TreeModule(Module):
         texts = (tree.releases, tree.media, tree.tracks)
         now = sum(t.reads_now for t in texts)
         reads = sum(t.reads for t in texts)
-        count, size = self.model.cached
+        covers = self.model.covers
+        count, size = covers.cached
         return (
             f"tree rows read: {tree.reads} ({tree.empty} empty) of {len(tree)},"
             f" text reads: {now} right away, {reads} through the reader,"
-            f" covers loaded: {self.model.loaded}, cached: {count}"
+            f" covers loaded: {covers.loaded}, cached: {count}"
             f" ({size / 2**20:.1f} MiB)"
         )
 

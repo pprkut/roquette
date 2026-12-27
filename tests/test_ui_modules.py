@@ -584,7 +584,9 @@ def test_the_tree_s_release_covers(library: Library) -> None:
         module._toggle(beatles)
         # The Wall's, and two that can't be read (Ambient Floyd's and one of
         # the two Wish You Were Here, by title).
-        await until(lambda: model.loaded == 1 and len(model._missing) == 2)
+        await until(
+            lambda: model.covers.loaded == 1 and len(model.covers._missing) == 2
+        )
         moved = rows["The Wall"] - 1
         assert tree.row(moved).title == "The Wall"
         # Both its halves.
@@ -604,7 +606,7 @@ def test_the_tree_s_release_covers(library: Library) -> None:
         module.view.select(model.view_row(moved) + 1)
         assert (tree.current, module.view.current) == (moved, model.view_row(moved))
         module.drop_caches()
-        assert model.cached == (0, 0)
+        assert model.covers.cached == (0, 0)
         module.close()
 
     run(main)
@@ -618,8 +620,8 @@ def test_the_tree_s_cover_cache_grows_with_the_scale(library: Library) -> None:
         for scale, cache in ((1.0, COVER_CACHE_BYTES), (2.0, 4 * COVER_CACHE_BYTES)):
             setup.window.scale_factor = scale
             module = TreeModule(setup.services, setup.ui)
-            assert module.model._size == round(40 * scale)
-            assert module.model._cache.max_bytes == cache
+            assert module.model.covers.size == round(40 * scale)
+            assert module.model.covers.max_bytes == cache
             module.close()
 
     run(main)
