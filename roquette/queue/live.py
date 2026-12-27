@@ -111,6 +111,10 @@ class LivePlaylist:
         self.player: Player | None = None
         # A source of the playlist became audible.
         self.on_started: Callable[[QueuedSource, AppliedGain], None] | None = None
+        # The user left the source playing (or paused): for another entry
+        # (True), or by going back, playing it again or Stop (False).
+        # Called before the engine is told.
+        self.on_left: Callable[[QueuedSource, bool], None] | None = None
         # The entries, their order, the current entry or the modes changed.
         self.on_changed: Callable[[], None] | None = None
 
@@ -303,9 +307,10 @@ class LivePlaylist:
         *,
         paused: bool = False,
         position: float = 0.0,
+        back: bool = False,
     ) -> None:
         """Play `entry` (the current one, or the first), once its file is
-        looked up; a later call wins."""
+        looked up; a later call wins. `back` when it's gone back to."""
         if entry is None:
             entry = self.current
             if entry is not None and self.playlist.detached:
@@ -319,7 +324,7 @@ class LivePlaylist:
         self._pending = None
         item = self.playlist.version(entry)
         if item.id in self._playables:
-            self._start(entry, paused, position)
+            self._start(entry, paused, position, back)
             return
         self._pending = (entry, paused)
 
@@ -334,11 +339,11 @@ class LivePlaylist:
                     self._pending = None
             # After a failure nothing plays; Play asks again.
             if found and request == self._requests:
-                self._start(entry, starts_paused, position)
+                self._start(entry, starts_paused, position, back)
 
         self._spawn(look_up())
 
-    def _start(self, entry: Entry, paused: bool, position: float) -> None:
+    def _start(self, entry: Entry, paused: bool, position: float, back: bool) -> None:
         if self.player is None:
             return
         if entry not in self.playlist and entry is not self.current:
@@ -351,17 +356,25 @@ class LivePlaylist:
                 return
             entry = following
             if self.playlist.version(entry).id not in self._playables:
-                self.play(entry, paused=paused)
+                self.play(entry, paused=paused, back=back)
                 return
         if entry is not self.current:
             self.playlist.current = entry
         source = self._source_for(entry, None, set())
         assert source is not None
+        playing = self._source
+        self._leave(
+            skipped=playing is not None and playing.entry is not entry and not back
+        )
         self._source = source
         # The plan first: the engine may ask for the next source soon.
         self._update()
         self.player.play(source, paused=paused, position=position)
         self._notify()
+
+    def _leave(self, *, skipped: bool) -> None:
+        if self._source is not None and self.on_left is not None:
+            self.on_left(self._source, skipped)
 
     def play_pause(self) -> None:
         player = self.player
@@ -407,6 +420,7 @@ class LivePlaylist:
         """Stop; the current entry stays, Play plays it from its start."""
         self._requests += 1
         self._pending = None
+        self._leave(skipped=False)
         if self.player is not None:
             self.player.stop()
         self._source = None
@@ -439,7 +453,7 @@ class LivePlaylist:
             if active and player is not None:
                 player.seek(0.0)
             return
-        self._go(entry)
+        self._go(entry, back=True)
 
     def _aimed(self) -> Entry | None:
         """The entry Next and Previous go from: the one Play's look-up is
@@ -449,18 +463,18 @@ class LivePlaylist:
             return self._pending[0]
         return self.current
 
-    def _go(self, entry: Entry) -> None:
+    def _go(self, entry: Entry, *, back: bool = False) -> None:
         """Make `entry` current: playing it if something plays, or is
         about to."""
         player = self.player
         if self._pending is not None:
-            self.play(entry, paused=self._pending[1])
+            self.play(entry, paused=self._pending[1], back=back)
             return
         if self._source is None or player is None or player.target is State.STOPPED:
             self.playlist.current = entry
             self._changed()
             return
-        self.play(entry, paused=player.target is State.PAUSED)
+        self.play(entry, paused=player.target is State.PAUSED, back=back)
 
     # The engine's callbacks
 
