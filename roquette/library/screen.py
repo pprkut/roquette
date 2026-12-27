@@ -38,6 +38,7 @@ from roquette.library.index import (
     read_track_text,
 )
 from roquette.library.ratings import read_ratings
+from roquette.library.statistics import TrackStatistics, read_statistics
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +74,10 @@ class ScreenReader:
     def ratings(self, ids: Iterable[int]) -> dict[int, int] | None:
         wanted = list(ids)
         return self._read(lambda connection: read_ratings(connection, wanted))
+
+    def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics] | None:
+        wanted = list(ids)
+        return self._read(lambda connection: read_statistics(connection, wanted))
 
     def close(self) -> None:
         """Close the connection; the next read opens another (the

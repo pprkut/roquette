@@ -49,6 +49,7 @@ from roquette.library.index import (
 from roquette.library.query import Query, Stopped, parse, query_ids
 from roquette.library.ratings import FIELD, field_value, read_ratings
 from roquette.library.screen import ScreenReader
+from roquette.library.statistics import TrackStatistics, read_statistics
 from roquette.library.watch import DatabaseWatch
 from roquette.library.workers import Worker
 from roquette.library.writes import WriteLibrary, store_fields
@@ -149,6 +150,8 @@ class LibraryService:
         # Called with the tracks whose rating roquette changed: its own
         # writes aren't outside changes, which `watch` tells of.
         self.on_rated: Callable[[Sequence[int]], None] | None = None
+        # The same for the plays counted, once they're in the database.
+        self.on_played: Callable[[Sequence[int]], None] | None = None
         # The ratings on their way to the database.
         self._rating: dict[int, _NewRating] = {}
 
@@ -311,6 +314,29 @@ class LibraryService:
         found = self.screen.ratings(wanted)
         return None if found is None else found | new
 
+    async def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics]:
+        """The ratings, as `ratings` has them, and the plays of the
+        tracks `ids`."""
+        wanted = list(ids)
+
+        def read(library: beets.library.Library) -> dict[int, TrackStatistics]:
+            with library.transaction():
+                return read_statistics(library._connection(), wanted)
+
+        return self._newly_rated(await self._reader.run(read))
+
+    def statistics_now(self, ids: Iterable[int]) -> dict[int, TrackStatistics] | None:
+        """`statistics` as `track_text_now`."""
+        found = self.screen.statistics(ids)
+        return None if found is None else self._newly_rated(found)
+
+    def _newly_rated(
+        self, found: dict[int, TrackStatistics]
+    ) -> dict[int, TrackStatistics]:
+        for item_id, rating in self._new_ratings(found).items():
+            found[item_id] = found[item_id]._replace(rating=rating)
+        return found
+
     def _new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
         return {i: self._rating[i].rating for i in ids if i in self._rating}
 
@@ -366,9 +392,11 @@ class LibraryService:
         def played(item: Any) -> dict[str, int]:
             return {"play_count": _count(item, "play_count"), "last_played": int(at)}
 
-        self.store(item_id, played).add_done_callback(
-            lambda future: _failed(future, "the play count")
-        )
+        def done(future: asyncio.Future[None]) -> None:
+            if not _failed(future, "the play count") and self.on_played is not None:
+                self.on_played([item_id])
+
+        self.store(item_id, played).add_done_callback(done)
 
     def count_skip(self, item_id: int) -> None:
         """One more time a track was skipped."""
