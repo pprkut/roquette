@@ -4,6 +4,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
+import { Stars } from "stars.slint";
 import { SeekBar } from "seek_bar.slint";
 import { VolumeSlider } from "volume_control.slint";
 
@@ -14,7 +15,10 @@ export global Transport {
     // Now playing.
     in property <string> title;
     in property <string> artist;
-    in property <string> rating;
+    // In half stars, 0 if it isn't rated; whether it can be rated (a track
+    // is shown, and the library may be written to).
+    in property <int> rating;
+    in property <bool> can-rate;
     in property <image> cover;
     in property <bool> has-cover;
     in property <PlayState> state;
@@ -50,6 +54,7 @@ export global Transport {
     callback set-repeat(mode: string);
     callback set-shuffle(mode: string);
     callback volume-changed(volume: float);
+    callback rate(rating: int);
 
     // m:ss, or h:mm:ss, for a seek bar drag.
     public pure function time-text(seconds: float) -> string {
@@ -181,10 +186,17 @@ export component TransportBar inherits Rectangle {
                 opacity: Theme.dim;
             }
 
-            Text {
-                text: Transport.rating;
-                font-size: 0.85rem;
-                color: Theme.rating;
+            // As high without a rating: the lines above don't move.
+            HorizontalLayout {
+                alignment: start;
+
+                Stars {
+                    rating: Transport.rating;
+                    editable: Transport.can-rate;
+                    rated(rating) => {
+                        Transport.rate(rating);
+                    }
+                }
             }
         }
 

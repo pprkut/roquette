@@ -14,6 +14,8 @@ playlist.
   Alt+Down move it a row; dragging rows moves them where they're
   dropped, with Ctrl copies them there. Tracks dragged from a module are
   added where they're dropped.
+- The menu's Rating rates the selection, and shows the rating it has; the
+  rows don't show it yet (M10).
 - The entry playing is marked when the transport bar shows it, so a
   track that follows gapless is marked once it's heard; while nothing
   plays, the entry Play would play.
@@ -24,6 +26,7 @@ from typing import Any, NamedTuple
 
 import slint
 
+from roquette.library.ratings import Ratings
 from roquette.playback.source import State
 from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist
@@ -31,6 +34,10 @@ from roquette.queue.pane import Marker, PlaylistPane, Texts
 from roquette.queue.playlist import Entry
 from roquette.ui.models import PlaylistModel
 from roquette.ui.modules import DraggedLater, DraggedTracks
+
+# The menu's rating when the entries selected have different ones, or it
+# can't be read now.
+MIXED = -1
 
 _MARKERS = {State.PLAYING: Marker.PLAYING, State.PAUSED: Marker.PAUSED}
 
@@ -51,6 +58,8 @@ class PlaylistView:
         self.actions = actions
         self.live: LivePlaylist | None = None
         self.pane: PlaylistPane | None = None
+        # Reads and sets the ratings (the library).
+        self.ratings: Ratings | None = None
         self.model = PlaylistModel()
         # Given to Slint empty, then filled (see LazyModel).
         self.view.rows = self.model
@@ -63,6 +72,7 @@ class PlaylistView:
         v.press = self._press
         v.release = self._release
         v.menu_opened = self._menu_opened
+        v.rate = self._rate
         v.activate = self._activate
         v.navigate = self._navigate
         v.edit = self._edit
@@ -168,6 +178,34 @@ class PlaylistView:
         pane = self.pane
         if pane is not None:
             self._changed_rows(pane, pane.select_for_menu(row))
+            self._show_menu_rating()
+
+    def _selected_tracks(self) -> list[int]:
+        """The tracks of the entries selected, each once."""
+        live, pane = self.live, self.pane
+        if live is None or pane is None:
+            return []
+        entries = [pane.entries[row] for row in pane.selected_rows()]
+        return list(dict.fromkeys(live.playlist.version(e).id for e in entries))
+
+    def _show_menu_rating(self) -> None:
+        """The rating the selection has, for the menu."""
+        ratings = self.ratings
+        self.view.can_rate = ratings is not None and ratings.writable
+        self.view.menu_rating = MIXED
+        tracks = self._selected_tracks()
+        if ratings is None or not tracks:
+            return
+        found = ratings.ratings_now(tracks)
+        different = set(found.values()) if found is not None else set()
+        if len(different) == 1:
+            self.view.menu_rating = different.pop()
+
+    def _rate(self, rating: int) -> None:
+        ratings = self.ratings
+        tracks = self._selected_tracks()
+        if ratings is not None and ratings.writable and tracks:
+            ratings.rate(tracks, rating)
 
     def _navigate(self, key: str, page: int, shift: bool) -> None:
         pane = self.pane

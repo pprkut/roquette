@@ -5,7 +5,7 @@
 the engine."""
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterable
 from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
@@ -519,5 +519,85 @@ def test_what_mpris_is_told() -> None:
         assert engine.calls[-4:] == ["pause", "resume", "pause", "stop"]
         controls.state_changed(State.STOPPED)
         assert states[-1].status == "Stopped" and states[-1].track is None
+
+    run(scenario)
+
+
+class FakeRatings:
+    """The library's ratings, as the views use them."""
+
+    def __init__(self, **ratings: int) -> None:
+        self.stored = {int(k[1:]): v for k, v in ratings.items()}
+        self.writable = True
+        # Another program holds a lock.
+        self.locked = False
+        self.on_rated: Callable[[list[int]], None] | None = None
+
+    async def ratings(self, ids: Iterable[int]) -> dict[int, int]:
+        await asyncio.sleep(0)
+        return {i: self.stored.get(i, 0) for i in ids}
+
+    def ratings_now(self, ids: Iterable[int]) -> dict[int, int] | None:
+        return None if self.locked else {i: self.stored.get(i, 0) for i in ids}
+
+    def rate(self, ids: Iterable[int], rating: int) -> None:
+        rated = list(ids)
+        self.stored |= dict.fromkeys(rated, rating)
+        if self.on_rated is not None:
+            self.on_rated(rated)
+
+
+def test_rating() -> None:
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        view = controls.view
+        ratings = FakeRatings(t1=7)
+        ratings.on_rated = controls.rated
+        controls.set_ratings(ratings)
+        changed: list[int] = []
+        controls.on_changed = lambda: changed.append(controls.rating)
+        # Nothing plays: nothing to rate.
+        assert (view.rating, view.can_rate) == (0, False)
+        view.rate(5)
+        assert ratings.stored == {1: 7}
+        controls.started(source(1), GAIN)
+        assert (view.rating, view.can_rate) == (7, True)
+        changed.clear()
+        view.rate(0)
+        assert (ratings.stored, view.rating, changed) == ({1: 0}, 0, [0])
+        # Another track's.
+        ratings.rate([2], 9)
+        assert (view.rating, changed) == (0, [0])
+        controls.started(source(2), GAIN)
+        assert view.rating == 9
+        # Changed by another program.
+        ratings.stored[2] = 4
+        controls.library_changed()
+        assert view.rating == 4
+        ratings.writable = False
+        controls.started(source(1), GAIN)
+        assert view.can_rate is False
+        view.rate(5)
+        assert ratings.stored[1] == 0
+        controls.state_changed(State.STOPPED)
+        assert (view.rating, view.can_rate) == (0, False)
+
+    run(scenario)
+
+
+def test_rating_while_the_library_is_locked() -> None:
+    async def scenario(
+        controls: TransportControls, engine: FakeEngine, live: LivePlaylist
+    ) -> None:
+        ratings = FakeRatings(t1=7, t2=3)
+        ratings.locked = True
+        controls.set_ratings(ratings)
+        controls.started(source(1), GAIN)
+        # The first one's arrives too late.
+        controls.started(source(2), GAIN)
+        assert controls.view.rating == 0
+        await asyncio.sleep(0.01)
+        assert controls.view.rating == 3
 
     run(scenario)

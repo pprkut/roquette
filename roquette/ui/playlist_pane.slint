@@ -3,6 +3,7 @@
 
 import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Ratings } from "stars.slint";
 import { Icon, Icons } from "icons.slint";
 import { AutoscrollTimer } from "autoscroll.slint";
 
@@ -37,6 +38,12 @@ export global Playlist {
     callback release(row: int, ctrl: bool, shift: bool);
     // A row's context menu opens.
     callback menu-opened(row: int);
+    // The rating of the entries selected when the menu opens, in half
+    // stars: 0 not rated, -1 different ones; and whether it can be set.
+    in property <int> menu-rating: -1;
+    in property <bool> can-rate;
+    // Rate the entries selected; 0 clears the rating.
+    callback rate(rating: int);
     // Play the row's entry: a double-click, Return, the menu's Play.
     callback activate(row: int);
     // "up", "down", "page-up", "page-down", "home", "end" (Shift: select
@@ -151,6 +158,19 @@ component PlaylistEntry inherits Rectangle {
                 title: "Remove from Playlist";
                 activated => {
                     root.menu("remove");
+                }
+            }
+            Menu {
+                title: "Rating";
+                enabled: Playlist.can-rate;
+
+                for rating in [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]: MenuItem {
+                    title: Ratings.text(rating);
+                    checkable: true;
+                    checked: Playlist.menu-rating == rating;
+                    activated => {
+                        Playlist.rate(rating);
+                    }
                 }
             }
             MenuSeparator { }
