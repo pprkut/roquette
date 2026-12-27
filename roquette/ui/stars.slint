@@ -3,7 +3,6 @@
 
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Icon, Icons } from "icons.slint";
 
 export global Ratings {
     property <[string]> texts: ["Not rated", "½", "★", "★½", "★★", "★★½", "★★★", "★★★½", "★★★★", "★★★★½", "★★★★★"];
@@ -14,14 +13,25 @@ export global Ratings {
     }
 }
 
+// Five stars side by side, as one shape: a list has many of them.
+component FiveStars inherits Path {
+    viewbox-width: 120;
+    viewbox-height: 24;
+    commands: "M 12 2.5 L 14.8 8.8 L 21.6 9.5 L 16.5 14.1 L 17.9 20.8 L 12 17.4 L 6.1 20.8 L 7.5 14.1 L 2.4 9.5 L 9.2 8.8 Z M 36 2.5 L 38.8 8.8 L 45.6 9.5 L 40.5 14.1 L 41.9 20.8 L 36 17.4 L 30.1 20.8 L 31.5 14.1 L 26.4 9.5 L 33.2 8.8 Z M 60 2.5 L 62.8 8.8 L 69.6 9.5 L 64.5 14.1 L 65.9 20.8 L 60 17.4 L 54.1 20.8 L 55.5 14.1 L 50.4 9.5 L 57.2 8.8 Z M 84 2.5 L 86.8 8.8 L 93.6 9.5 L 88.5 14.1 L 89.9 20.8 L 84 17.4 L 78.1 20.8 L 79.5 14.1 L 74.4 9.5 L 81.2 8.8 Z M 108 2.5 L 110.8 8.8 L 117.6 9.5 L 112.5 14.1 L 113.9 20.8 L 108 17.4 L 102.1 20.8 L 103.5 14.1 L 98.4 9.5 L 105.2 8.8 Z";
+}
+
 // A rating of five stars, in half stars; 0 is "not rated". Editable, a
 // click sets the rating under the mouse, or clears it if it's that
-// already; without a rating it then shows empty stars, else nothing.
+// already, and there are empty stars behind the rating (`outlined`:
+// always, or only with the mouse on them).
 export component Stars inherits Rectangle {
     in property <int> rating;
     in property <bool> editable;
+    in property <bool> outlined: true;
     in property <length> star-size: 15px;
     callback rated(rating: int);
+    // A right click, at this position.
+    callback menu(position: Point);
 
     property <int> hovered: max(1, min(10, ceil(touch.mouse-x / (root.star-size / 2))));
     // Until the mouse moves again after a click, the rating it made shows.
@@ -44,12 +54,11 @@ export component Stars inherits Rectangle {
         }
     }
 
-    if root.editable || root.rating > 0: Rectangle {
-        for n in 5: Icon {
-            x: n * root.star-size;
-            size: root.star-size;
-            shape: Icons.star;
-            color: Palette.foreground.with-alpha(0.2);
+    if root.rating > 0 || (root.editable && (root.outlined || touch.has-hover)): Rectangle {
+        if root.outlined || touch.has-hover: FiveStars {
+            width: 100%;
+            height: 100%;
+            fill: Palette.foreground.with-alpha(0.2);
         }
 
         Rectangle {
@@ -58,11 +67,11 @@ export component Stars inherits Rectangle {
             height: parent.height;
             clip: true;
 
-            for n in 5: Icon {
-                x: n * root.star-size;
-                size: root.star-size;
-                shape: Icons.star;
-                color: Theme.rating;
+            FiveStars {
+                x: 0;
+                width: root.width;
+                height: root.height;
+                fill: Theme.rating;
             }
         }
     }
@@ -82,6 +91,11 @@ export component Stars inherits Rectangle {
         clicked => {
             root.clicked = true;
             root.rated(root.hovered == root.rating ? 0 : root.hovered);
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.menu({ x: self.mouse-x, y: self.mouse-y });
+            }
         }
     }
 }
