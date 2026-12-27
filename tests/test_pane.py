@@ -2,27 +2,36 @@
 # SPDX-License-Identifier: MIT
 
 import asyncio
+import random
 from collections.abc import Callable, Coroutine, Iterable
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from roquette.library.index import PlaylistItem, TrackText
-from roquette.queue.pane import Change, Marker, PlaylistPane
-from roquette.queue.playlist import Entry, Playlist
+import pytest
+
+from roquette.library.index import PlaylistItem, ReleaseText, TrackText
+from roquette.library.statistics import TrackStatistics
+from roquette.queue.layout import Kind, Layout
+from roquette.queue.pane import Change, Marker, PlaylistPane, Row, format_plays
+from roquette.queue.playlist import Entry, Playlist, runs
 
 
 class FakeTexts:
-    """The library's text reads; `now` decides whether the read on the
-    event loop's thread works, `gone` are tracks not in the library."""
+    """The library's text reads; `now` decides whether the reads on the
+    event loop's thread work, `gone` are tracks (or releases) not in the
+    library."""
 
     def __init__(self) -> None:
         self.now = True
         self.gone: set[int] = set()
         self.titles: dict[int, str] = {}
         self.reads: list[list[int]] = []
+        self.played: dict[int, TrackStatistics] = {}
 
     def text(self, ids: Iterable[int]) -> dict[int, TrackText]:
         return {
-            i: TrackText(self.titles.get(i, f"T{i}"), f"A{i}", "R", "A", 1, i, 61.0)
+            i: TrackText(self.titles.get(i, f"T{i}"), f"A{i}", "R", "A1", 1, i, 61.0)
             for i in ids
             if i not in self.gone
         }
@@ -35,9 +44,40 @@ class FakeTexts:
     def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
         return self.text(ids) if self.now else None
 
+    def releases(self, ids: Iterable[int]) -> dict[int, ReleaseText]:
+        return {
+            i: ReleaseText(f"R{i}", "A1", 2001, Path(f"/c/{i}.jpg"), 1970 + i)
+            for i in ids
+            if i not in self.gone
+        }
+
+    async def release_text(self, ids: Iterable[int]) -> dict[int, ReleaseText]:
+        return self.releases(ids)
+
+    def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
+        return self.releases(ids) if self.now else None
+
+    async def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics]:
+        return {i: self.played.get(i, TrackStatistics()) for i in ids}
+
+    def statistics_now(self, ids: Iterable[int]) -> dict[int, TrackStatistics] | None:
+        if not self.now:
+            return None
+        return {i: self.played.get(i, TrackStatistics()) for i in ids}
+
+
+def entry(item: int, album: int) -> Entry:
+    return Entry(PlaylistItem(item, album, 1, item, f"/m/{item:02} x.flac".encode()))
+
 
 def entries(*ids: int) -> list[Entry]:
-    return [Entry(PlaylistItem(i, 1, 1, i, f"/m/{i:02} x.flac".encode())) for i in ids]
+    """Singletons: a row each."""
+    return [entry(i, 0) for i in ids]
+
+
+def on_releases(*albums: int) -> list[Entry]:
+    """Tracks 1, 2, … of these releases."""
+    return [entry(n, album) for n, album in enumerate(albums, 1)]
 
 
 def run(test: Callable[[], Coroutine[Any, Any, None]]) -> None:
@@ -53,6 +93,13 @@ def make(
     return pane, loaded
 
 
+def grouped(*albums: int) -> tuple[PlaylistPane, list[list[int]]]:
+    """The pane with tracks 1, 2, … of these releases."""
+    pane, loaded = make()
+    pane.update(on_releases(*albums))
+    return pane, loaded
+
+
 def titles(pane: PlaylistPane) -> list[str]:
     return [pane.row(r).title for r in range(len(pane))]
 
@@ -62,7 +109,7 @@ def test_a_line_for_each_entry() -> None:
         pane, _ = make(1, 2, 3)
         assert titles(pane) == ["T1", "T2", "T3"]
         row = pane.row(0)
-        assert (row.artist, row.length, row.marker) == ("A1", "1:01", Marker.NONE)
+        assert (row.kind, row.length, row.marker) == (Kind.SINGLE, "1:01", Marker.NONE)
         assert not row.selected and not row.missing
         assert pane.row(0).key == pane.row(0).key != pane.row(1).key
 
@@ -81,9 +128,9 @@ def test_the_text_is_read_for_the_rows_shown() -> None:
         assert pane.row(0).title == ""
         await asyncio.sleep(0.01)
         assert texts.reads == [list(range(1, 65))]
-        assert loaded == [[0]]
+        assert loaded == [[0], [0]]
         assert pane.row(0).title == "T1"
-        assert len(pane.text) == 64
+        assert len(pane.tracks) == 64
 
     run(test)
 
@@ -94,7 +141,8 @@ def test_a_track_not_in_the_library_shows_its_file() -> None:
         texts.gone = {2}
         pane, _ = make(1, 2, texts=texts)
         row = pane.row(1)
-        assert row.missing and row.title == "02 x.flac" and row.artist == ""
+        assert row.missing and row.title == "02 x.flac"
+        assert row.detail == "not in the library"
 
     run(test)
 
@@ -131,7 +179,8 @@ def test_a_track_deleted_while_the_library_is_locked() -> None:
         pane.library_changed()
         assert pane.row(1).title == "T2"
         await asyncio.sleep(0.01)
-        assert loaded == [[1]]
+        # Of the text and of the statistics.
+        assert loaded == [[1], [1]]
         row = pane.row(1)
         assert row.missing and row.title == "02 x.flac"
         assert not pane._waiting
@@ -147,7 +196,7 @@ def test_a_row_first_read_while_the_library_is_locked() -> None:
         pane, loaded = make(1, 2, texts=texts)
         assert pane.row(1).title == ""
         await asyncio.sleep(0.01)
-        assert loaded == [[1]]
+        assert loaded == [[1], [1]]
         assert pane.row(1).missing
 
     run(test)
@@ -192,7 +241,7 @@ def test_marker() -> None:
 
 
 def selected(pane: PlaylistPane) -> list[int]:
-    return pane.selected_rows()
+    return pane.selected_indices()
 
 
 def test_selecting_with_the_mouse() -> None:
@@ -408,7 +457,7 @@ def test_a_row_pressed_and_removed_before_its_released() -> None:
         a, _b, c = pane.entries
         pane.update([a, c])
         assert pane.release(1) == []
-        assert pane.selected_rows() == [0]
+        assert pane.selected_indices() == [0]
 
     run(test)
 
@@ -420,7 +469,7 @@ def test_shift_without_an_anchor_selects_the_row() -> None:
         pane, _ = make(1, 2, 3)
         assert pane.press(1, shift=True) == [1]
         assert pane.press(2, shift=True) == [2]
-        assert pane.selected_rows() == [1, 2]
+        assert pane.selected_indices() == [1, 2]
 
     run(test)
 
@@ -436,8 +485,365 @@ def test_text_for_an_entry_removed_meanwhile() -> None:
         pane.row(1)
         pane.update(pane.entries[1:])
         # Not kept while it's read: the read may never arrive.
-        assert list(pane._waiting) == [2]
+        assert {text_id for _, text_id in pane._waiting} == {2}
         await asyncio.sleep(0.01)
-        assert loaded == [[0]]
+        assert loaded == [[0], [0]]
 
     run(test)
+
+
+# Grouped by release
+
+
+def kinds(pane: PlaylistPane) -> list[tuple[Kind, str]]:
+    return [(Kind(row.kind), row.title) for row in map(pane.row, range(len(pane)))]
+
+
+def test_entries_are_grouped_by_release() -> None:
+    """A header for two or more after one another; one on its own shows
+    its release itself."""
+
+    async def test() -> None:
+        pane, _ = grouped(5, 5, 6, 5, 0, 0, 7, 7)
+        header, track, single = Kind.HEADER, Kind.TRACK, Kind.SINGLE
+        assert kinds(pane) == [
+            (header, "R5"),
+            (track, "T1"),
+            (track, "T2"),
+            (single, "T3"),
+            (single, "T4"),
+            (single, "T5"),
+            (single, "T6"),
+            (header, "R7"),
+            (track, "T7"),
+            (track, "T8"),
+        ]
+        # The year of the original release.
+        assert pane.row(0).detail == "A1 · 1975"
+        # The artist only where it isn't the album artist.
+        assert [pane.row(r).detail for r in (1, 2, 3)] == ["", "A2", "A3 · R"]
+        assert [pane.row(r).number for r in (1, 2, 3)] == ["1", "2", ""]
+        # Each row is another one to the view.
+        assert len({pane.row(r).key for r in range(len(pane))}) == len(pane)
+        # A cover where the release shows; a singleton has none.
+        covers = [pane.cover(r) for r in range(len(pane))]
+        assert [c[0] if c else 0 for c in covers] == [5, 0, 0, 6, 5, 0, 0, 7, 0, 0]
+        assert covers[0] == (5, Path("/c/5.jpg"))
+        assert pane.plain_text(0) == "A1 – R5"
+        assert pane.plain_text(2) == "A2 – T2"
+
+    run(test)
+
+
+@pytest.mark.parametrize(
+    ("statistics", "text"),
+    [
+        ((0, 0), ""),
+        ((1, 0), "1 play"),
+        ((1234, 0), "1,234 plays"),
+        ((12, datetime(2026, 3, 4, 12).timestamp()), "12 plays, last 4 Mar 2026"),
+        ((0, datetime(2026, 12, 31, 12).timestamp()), "played 31 Dec 2026"),
+        ((2, 1e30), "2 plays"),
+    ],
+)
+def test_format_plays(statistics: tuple[int, float], text: str) -> None:
+    assert format_plays(*statistics) == text
+
+
+def test_ratings_and_plays() -> None:
+    """Read again for the tracks rated or played; their rows (one track
+    can be in several) are told of."""
+
+    async def test() -> None:
+        texts = FakeTexts()
+        texts.played = {1: TrackStatistics(7, 3)}
+        pane, _ = make(texts=texts)
+        pane.update([entry(1, 5), entry(2, 5), entry(1, 0)])
+        assert [pane.row(r).rating for r in range(4)] == [0, 7, 0, 7]
+        assert pane.row(1).detail == "3 plays"
+        assert pane.row(3).detail == "A1 · R · 3 plays"
+        texts.played = {1: TrackStatistics(0, 4), 2: TrackStatistics(2)}
+        assert pane.statistics_changed([1, 99]) == [1, 3]
+        assert pane.row(1).rating == 0 and pane.row(1).detail == "4 plays"
+        # Not told of: not read again.
+        assert pane.row(2).rating == 0
+        texts.now = False
+        assert pane.statistics_changed([2]) == [2]
+        assert pane.row(2).rating == 0
+        await asyncio.sleep(0.01)
+        assert pane.row(2).rating == 2
+
+    run(test)
+
+
+def test_a_release_that_is_gone() -> None:
+    async def test() -> None:
+        texts = FakeTexts()
+        texts.gone = {5}
+        pane, _ = make(texts=texts)
+        pane.update(on_releases(5, 5))
+        row = pane.row(0)
+        assert row.missing and row.title == "Not in the library"
+        assert pane.cover(0) is None and pane.plain_text(0) == ""
+
+    run(test)
+
+
+def test_headers_read_through_the_reader() -> None:
+    async def test() -> None:
+        texts = FakeTexts()
+        texts.now = False
+        pane, loaded = make(texts=texts)
+        pane.update(on_releases(5, 5, 6))
+        assert pane.row(0).title == "" and pane.cover(0) is None
+        # An entry before it, meanwhile: told of where it is then.
+        pane.update([*entries(9), *pane.entries])
+        await asyncio.sleep(0.01)
+        assert loaded == [[1]]
+        assert pane.row(1).title == "R5"
+        # The header waits; its group loses its first track, which was
+        # its entry: the new header is a row of its own.
+        pane.library_changed()
+        pane.row(1)
+        pane.update([*pane.entries[:1], *pane.entries[2:]])
+        loaded.clear()
+        await asyncio.sleep(0.01)
+        assert loaded == []
+
+    run(test)
+
+
+def test_covers_loaded_later() -> None:
+    """The rows waiting are told of where they are by then, headers only
+    while they are."""
+
+    async def test() -> None:
+        pane, loaded = grouped(5, 5, 6, 5)
+        for row in (0, 4):
+            pane.wait_for_cover(row, 5)
+        first, *rest = pane.entries
+        added = entries(9)
+        pane.update([*added, first, *rest])
+        pane.cover_loaded(5)
+        assert loaded == [[1, 5]]
+        pane.cover_loaded(5)
+        assert loaded == [[1, 5]]
+        # No longer a group: that row is a new one, not the header.
+        pane.wait_for_cover(1, 5)
+        pane.update([*added, first, *rest[1:]])
+        pane.cover_loaded(5)
+        assert loaded == [[1, 5]]
+
+    run(test)
+
+
+def test_changes_of_groups() -> None:
+    """Rows of the entries next to the ones changed, where they're in
+    another group now; the rest stays."""
+
+    async def test() -> None:
+        pane, _ = make()
+        a, b, c, d = on_releases(5, 5, 5, 5)
+        other = entry(9, 6)
+        assert pane.update([a]) == Change(0, 0, 1)
+        # On its own before: a header and two tracks.
+        assert pane.update([a, b]) == Change(0, 1, 3)
+        # Its group goes on: only the row added.
+        assert pane.update([a, b, c]) == Change(3, 0, 1)
+        assert pane.update([a, b, c, d]) == Change(4, 0, 1)
+        # Split in two: the first stays as it is.
+        assert pane.update([a, b, other, c, d]) == Change(3, 0, 2)
+        assert pane.update([a, b, c, d]) == Change(3, 2, 0)
+        # The header is of another entry's group.
+        assert pane.update([b, c, d]) == Change(0, 2, 1)
+        assert pane.update([d]) == Change(0, 4, 1)
+        assert pane.update([]) == Change(0, 1, 0)
+
+    run(test)
+
+
+def described(entries: list[Entry]) -> list[tuple[Kind, int]]:
+    """The rows, worked out from the live playlist's runs."""
+    rows = []
+    for block in runs(entries):
+        if len(block) == 1:
+            rows.append((Kind.SINGLE, id(block[0])))
+        else:
+            rows.append((Kind.HEADER, id(block[0])))
+            rows += [(Kind.TRACK, id(e)) for e in block]
+    return rows
+
+
+def test_any_change_gives_the_rows() -> None:
+    """Whatever changes, the rows the view keeps, with the ones removed
+    and inserted, are the rows of the entries; and rows and entries map to
+    each other."""
+
+    async def test() -> None:
+        rng = random.Random(10)
+        pane, _ = make()
+        now: list[Entry] = []
+        rows: list[tuple[Kind, int]] = []
+        for step in range(3000):
+            now = list(now)
+            at = rng.randint(0, len(now))
+            action = rng.choice(["insert", "remove", "move", "release"])
+            some = rng.randint(1, 4)
+            if action == "insert" and len(now) < 25:
+                now[at:at] = [entry(step, rng.randint(0, 3)) for _ in range(some)]
+            elif action == "remove":
+                del now[at : at + some]
+            elif action == "move":
+                moved = now[at : at + some]
+                del now[at : at + some]
+                to = rng.randint(0, len(now))
+                now[to:to] = moved
+            elif now:
+                # The library has it on another release now.
+                changed = rng.choice(now)
+                changed.item = changed.item._replace(album_id=rng.randint(0, 3))
+            change = pane.update(now)
+            if change is not None:
+                start, removed, inserted = change
+                new = described(now)[start : start + inserted]
+                rows[start : start + removed] = new
+            assert rows == described(now)
+            assert len(pane) == len(rows)
+            for row, (kind, entry_id) in enumerate(rows):
+                found = pane.entry(row)
+                assert found is not None and id(found) == entry_id
+                assert pane._layout.place(row).kind is kind
+                if kind is not Kind.HEADER:
+                    assert pane.row_of(found) == row
+
+    run(test)
+
+
+def test_layout_of_nothing() -> None:
+    layout = Layout()
+    assert len(layout) == layout.top(0) == 0
+
+
+def test_a_header_stands_for_its_group() -> None:
+    async def test() -> None:
+        # Rows: 0 single, 1 header, 2-4 tracks, 5 single.
+        pane, _ = grouped(4, 5, 5, 5, 6)
+        assert pane.press(1) == [2, 3, 4]
+        assert selected(pane) == [1, 2, 3] and pane.focus_row == 2
+        assert pane.focus_top == 1
+        # Released: nothing else was selected.
+        assert pane.release(1) == []
+        # With Ctrl it's taken out once it's released, or added.
+        assert pane.press(1, ctrl=True) == []
+        assert pane.release(1, ctrl=True) == [2, 3, 4]
+        pane.press(0)
+        assert pane.press(1, ctrl=True) == [2, 3, 4]
+        assert selected(pane) == [0, 1, 2, 3]
+        # Pressed on the selection, it's selected alone once released.
+        assert pane.press(1) == []
+        assert pane.release(1) == [0]
+        # Shift, to its far end, from above and below.
+        pane.press(0)
+        pane.press(1, shift=True)
+        assert selected(pane) == [0, 1, 2, 3]
+        pane.press(5)
+        pane.press(1, shift=True)
+        assert selected(pane) == [1, 2, 3, 4]
+        # The menu acts on the group.
+        pane.press(0)
+        pane.select_for_menu(1)
+        assert selected(pane) == [1, 2, 3]
+        assert pane.press(99) == []
+
+    run(test)
+
+
+def test_dragging_a_header() -> None:
+    async def test() -> None:
+        pane, _ = grouped(4, 5, 5, 5, 6)
+        first = pane.entries[1]
+        assert pane.dragged(first, header=True) == [1, 2, 3]
+        pane.press(0)
+        pane.press(1, ctrl=True)
+        assert pane.dragged(first, header=True) == [0, 1, 2, 3]
+        # Some of it selected: the header's drag is the group's.
+        pane.press(2)
+        pane.release(2)
+        assert pane.dragged(first, header=True) == [1, 2, 3]
+
+    run(test)
+
+
+def test_moving_the_focus_past_headers() -> None:
+    async def test() -> None:
+        # Rows: 0 header, 1-3; 4 header, 5-7; 8 header, 9-11.
+        pane, _ = grouped(*[4] * 3, *[5] * 3, *[6] * 3)
+        for row in (1, 2, 3, 5):
+            pane.navigate("down")
+            assert pane.focus_row == row
+        assert pane.focus_top == 4
+        pane.navigate("up")
+        assert pane.focus_row == pane.focus_top == 3
+        # A page of rows, headers among them; onto a header: its first.
+        pane.navigate("page-down", 5)
+        assert pane.focus_row == 9
+        pane.navigate("page-up", 1)
+        assert pane.focus_row == 7
+        pane.navigate("page-up", 100)
+        assert pane.focus_row == 1
+        pane.navigate("page-down", 100)
+        assert pane.focus_row == 11
+        assert pane.focus_top == 11
+
+    run(test)
+
+
+def test_where_a_drop_goes() -> None:
+    async def test() -> None:
+        # Rows: 0 single, 1 header, 2-3 tracks, 4 single.
+        pane, _ = grouped(4, 5, 5, 6)
+        assert pane.drop_at(0.2) == (0, 0)
+        # Between the single and the group: before its header.
+        for position in (0.8, 1.1, 1.9, 2.3):
+            assert pane.drop_at(position) == (1, 1)
+        assert pane.drop_at(2.6) == pane.drop_at(3.4) == (2, 3)
+        assert pane.drop_at(3.9) == (3, 4)
+        assert pane.drop_at(4.9) == pane.drop_at(50) == (4, 5)
+        assert pane.drop_at(-1) == (0, 0)
+        empty, _ = make()
+        assert empty.drop_at(3) == (0, 0)
+        assert empty.focus_top == -1
+
+    run(test)
+
+
+def test_the_library_has_a_track_on_another_release() -> None:
+    """The same entries, whose items were read again."""
+
+    async def test() -> None:
+        pane, _ = grouped(5, 5, 6)
+        last = pane.entries[2]
+        last.item = last.item._replace(album_id=5)
+        assert pane.update(pane.entries) == Change(3, 1, 1)
+        assert kinds(pane)[3] == (Kind.TRACK, "T3")
+        # The whole group: another header.
+        for e in pane.entries:
+            e.item = e.item._replace(album_id=7)
+        assert pane.update(pane.entries) == Change(0, 4, 4)
+        assert kinds(pane)[0] == (Kind.HEADER, "R7")
+        assert pane.update(pane.entries) is None
+
+    run(test)
+
+
+def test_rows_are_the_view_s() -> None:
+    """The fields of the row's struct in playlist_pane.slint, which has
+    the cover too."""
+    source = Path(__file__).parent.parent / "roquette" / "ui" / "playlist_pane.slint"
+    struct = source.read_text().split("export struct PlaylistRow {")[1].split("\n}")[0]
+    fields = [
+        line.split(":")[0].strip()
+        for line in struct.splitlines()
+        if ":" in line and not line.strip().startswith("//")
+    ]
+    assert fields == [*Row._fields, "cover", "has-cover"]
