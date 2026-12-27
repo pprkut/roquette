@@ -724,6 +724,34 @@ def test_layout_of_nothing() -> None:
     assert len(layout) == layout.top(0) == 0
 
 
+def test_shift_after_a_header_keeps_its_group() -> None:
+    async def test() -> None:
+        # Rows: 0 single, 1 header, 2-5 tracks, 6 single.
+        pane, _ = grouped(4, 5, 5, 5, 5, 6)
+        pane.press(1)
+        pane.release(1)
+        pane.navigate("down", shift=True)
+        assert selected(pane) == [1, 2, 3, 4]
+        pane.press(6, shift=True)
+        assert selected(pane) == [1, 2, 3, 4, 5]
+        pane.press(0, shift=True)
+        assert selected(pane) == [0, 1, 2, 3, 4]
+        pane.press(3, shift=True)
+        assert selected(pane) == [1, 2, 3, 4]
+        # Some of the group removed: what's left of it.
+        kept = [e for n, e in enumerate(pane.entries) if n not in (1, 4)]
+        pane.update(kept)
+        pane.press(4, shift=True)
+        assert selected(pane) == [1, 2, 3]
+        # Without an anchor, the group clicked is one.
+        pane, _ = grouped(4, 5, 5, 6)
+        pane.press(1, shift=True)
+        pane.navigate("up", shift=True)
+        assert selected(pane) == [0, 1, 2]
+
+    run(test)
+
+
 def test_a_header_stands_for_its_group() -> None:
     async def test() -> None:
         # Rows: 0 single, 1 header, 2-4 tracks, 5 single.

@@ -201,7 +201,7 @@ class PlaylistView:
         pane = self.pane
         if pane is None or entry is None or pane.index(entry) < 0:
             return
-        pane.focus = pane.anchor = entry
+        pane.focus, pane.anchor = entry, [entry]
         self._show_focus(pane)
         self.view.centre += 1
 
