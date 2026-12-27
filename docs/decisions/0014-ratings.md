@@ -43,8 +43,9 @@ score tag.
   each time the track is started. `last_played` is when it was started.
   M14's listens can come from the same place.
 - **A skip** is going on to another track (Next, another entry played)
-  before that, after 5 s of listening. Previous, playing the same entry
-  again, Stop, quitting, errors and seeking to the end aren't.
+  before that, after 5 s of listening. Previous, playing the same track
+  again (also from a new playlist), Stop, quitting, errors and seeking
+  to the end aren't.
 - **One timer** runs while a track plays that isn't counted yet, set to
   when it will be; nothing is polled. Measured runs count nothing.
 - **Roquette's own ratings are told to the views** by the library

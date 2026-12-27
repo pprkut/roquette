@@ -362,15 +362,22 @@ class LivePlaylist:
             self.playlist.current = entry
         source = self._source_for(entry, None, set())
         assert source is not None
-        playing = self._source
-        self._leave(
-            skipped=playing is not None and playing.entry is not entry and not back
-        )
+        self._leave(skipped=not back and self._is_another(source))
         self._source = source
         # The plan first: the engine may ask for the next source soon.
         self._update()
         self.player.play(source, paused=paused, position=position)
         self._notify()
+
+    def _is_another(self, source: QueuedSource) -> bool:
+        """Whether `source` is of another track than the one that plays:
+        in a new playlist, the same track has another entry."""
+        playing = self._source
+        if playing is None or playing.entry is source.entry:
+            return False
+        if playing.playable is None or source.playable is None:
+            return True
+        return playing.playable.id != source.playable.id
 
     def _leave(self, *, skipped: bool) -> None:
         if self._source is not None and self.on_left is not None:
