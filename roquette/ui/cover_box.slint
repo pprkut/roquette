@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// A release's cover in a row, square; the placeholder's frame while it's
+// loaded, with a note if there's none.
+export component CoverBox inherits Rectangle {
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <length> size;
+
+    width: root.size;
+    height: root.size;
+    background: root.has-cover && root.cover.width > 0 ? transparent : Theme.cover-placeholder;
+
+    if root.has-cover: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.cover;
+        image-fit: contain;
+    }
+
+    if !root.has-cover: Text {
+        text: "♪";
+        font-size: 18px;
+        color: Palette.foreground;
+        opacity: 0.3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
