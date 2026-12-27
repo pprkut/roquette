@@ -15,6 +15,7 @@ from roquette.library import service as services
 from roquette.library.config import read_config
 from roquette.library.ratings import field_value, half_stars
 from roquette.library.service import LibraryService, ReadOnlyError
+from roquette.library.statistics import TrackStatistics
 from tests.conftest import Library
 from tests.test_library_service import run, writable
 
@@ -150,6 +151,44 @@ def test_counting(library: Library, beets_dir: Path) -> None:
     found = fields(library, "Hey You")
     assert (found["play_count"], found["skip_count"]) == ("2", "1")
     assert float(found["last_played"]) == 1_800_000_000
+
+
+def test_statistics(library: Library, beets_dir: Path) -> None:
+    """The rating and the plays of a track, read together; the views are
+    told of a play once it's in the database."""
+    writable(beets_dir)
+    hey, thin = library.items["Hey You"], library.items["The Thin Ice"]
+    connection = sqlite3.connect(library.path)
+    with connection:
+        connection.executemany(
+            "INSERT INTO item_attributes (entity_id, key, value) VALUES (?, ?, ?)",
+            [
+                (thin, "play_count", "often"),
+                (thin, "last_played", "nan"),
+                (thin, "fmps_rating", "0.4"),
+            ],
+        )
+    connection.close()
+    told: list[dict[int, TrackStatistics] | None] = []
+
+    async def main(service: LibraryService) -> None:
+        service.on_played = lambda ids: told.append(service.statistics_now(ids))
+        service.count_play(hey, 1_700_000_000.7)
+        async with asyncio.timeout(5):
+            while not told:
+                await asyncio.sleep(0.001)
+        played = TrackStatistics(0, 1, 1_700_000_000)
+        assert told == [{hey: played}]
+        # Values that aren't numbers are none.
+        found = {hey: played, thin: TrackStatistics(4)}
+        assert service.statistics_now([hey, thin]) == found
+        assert await service.statistics([hey, thin]) == found
+        # A rating counts before it's in the database.
+        service.rate([hey], 7)
+        assert service.statistics_now([hey]) == {hey: played._replace(rating=7)}
+        assert await service.statistics([hey]) == {hey: played._replace(rating=7)}
+
+    with_service(main)
 
 
 def test_a_count_that_isnt_a_number_starts_over(
