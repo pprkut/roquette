@@ -92,6 +92,7 @@ class MprisBridge:
                 length=source.length or playable.length,
                 path=playable.path,
                 cover=transport.cover,
+                rating=transport.rating,
             )
         return PlayerState(
             status=STATUS[transport.state],

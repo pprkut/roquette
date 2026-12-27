@@ -50,6 +50,8 @@ def test_metadata() -> None:
         "xesam:discNumber": ("i", 2),
         "xesam:trackNumber": ("i", 1),
     }
+    rated = dataclasses.replace(TRACK, rating=7).metadata()
+    assert rated["xesam:userRating"] == ("d", 0.7)
     # A singleton without a cover: what beets doesn't have is left out.
     bare = Track(7, "Single", "Artist", "", "", 0, 0, 0.0, Path("/m/s.flac"))
     assert set(bare.metadata()) == {

@@ -51,6 +51,8 @@ class Track:
     length: float
     path: Path
     cover: Path | None = None
+    # Half stars, 1 to 10; 0 if it isn't rated.
+    rating: int = 0
 
     @property
     def object_path(self) -> str:
@@ -83,6 +85,8 @@ class Track:
         ):
             if number > 0:
                 values[key] = ("i", number)
+        if self.rating > 0:
+            values["xesam:userRating"] = ("d", self.rating / 10)
         return values
 
 
