@@ -269,6 +269,7 @@ class MainWindow:
         live.playlist.repeat = Repeat(self._repeat)
         live.playlist.shuffle = Shuffle(self._shuffle)
         live.on_started = self._started
+        live.on_left = self._left
         live.on_changed = self._playlist_changed
         if self.engine is not None:
             live.attach(self.engine)
@@ -280,7 +281,6 @@ class MainWindow:
                 library.count_play,
                 library.count_skip,
             )
-            live.on_left = self._left
         library.on_rated = self.transport.rated
         self.transport.set_ratings(library)
         self.playlist.ratings = library
