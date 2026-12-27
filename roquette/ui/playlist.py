@@ -37,7 +37,6 @@ from roquette.queue.live import LivePlaylist
 from roquette.queue.pane import Change, Marker, PlaylistPane, Texts
 from roquette.queue.playlist import Entry
 from roquette.threads import Inbox
-from roquette.ui.covers import ReleaseCovers
 from roquette.ui.models import PlaylistModel
 from roquette.ui.modules import DraggedLater, DraggedTracks
 
@@ -111,7 +110,10 @@ class PlaylistView:
         """The live playlist, and the library's reads of its text."""
         self.live = live
         self.pane = pane = PlaylistPane(texts, self.model.rows_loaded)
-        # Now the window is shown, and has its scale.
+        # Pillow is imported here, once the window is shown (and has its
+        # scale).
+        from roquette.ui.covers import ReleaseCovers
+
         scale = self.window.scale_factor
         self.model.covers = ReleaseCovers(
             round(self.window.Theme.playlist_cover_size * scale),

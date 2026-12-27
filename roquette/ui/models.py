@@ -3,12 +3,14 @@
 
 """Slint models over the view models; rows are built when a view asks."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import slint
 
 from roquette.queue.pane import PlaylistPane
-from roquette.ui.covers import ReleaseCovers
+
+if TYPE_CHECKING:
+    from roquette.ui.covers import ReleaseCovers
 
 type RowData = dict[str, Any]
 
