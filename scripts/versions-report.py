@@ -23,12 +23,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from roquette.library import config, database, recordings
 from roquette.library.config import LibraryError
 from roquette.library.recordings import Version, VersionText
+
+REPO = Path(__file__).resolve().parent.parent
 
 # What `recordings.rank` compares, in its order, and nothing left.
 CRITERIA = ("lossless", "bit depth", "sample rate", "bitrate", "length")
