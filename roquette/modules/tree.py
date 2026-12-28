@@ -14,9 +14,11 @@ first, before any separator.
 Releases are beets albums, so an album and a single of the same name
 stay apart; an artist's singletons are a node of their own, after the
 artist's releases; a release shows its media only if it has more than
-one. The tree shows the whole collection, or the tracks a beets
+one. A track the library has other versions of (`Collection.versions`)
+is under every release it's on, and has all its versions within, the
+best first. The tree shows the whole collection, or the tracks a beets
 query found (`Outline`): the artists, releases and media that have any
-of them, and only those tracks.
+of them, and only those tracks; their versions are all there.
 
 Only what's expanded is laid out as rows, kept as columns (`array`s)
 of a few bytes a row, so that even the whole tree expanded costs
@@ -42,6 +44,7 @@ from pathlib import Path
 from typing import NamedTuple, Protocol
 
 from roquette.library.index import MediumText, ReleaseText, TrackText
+from roquette.library.recordings import VersionText
 from roquette.library.service import Collection
 from roquette.modules.host import Context
 from roquette.modules.rows import BLOCK, RowText, format_length
@@ -59,13 +62,16 @@ class Kind(IntEnum):
     TRACK = 3
     # The letter the artists after it are under; not a row to select.
     SEPARATOR = 4
+    # A version of the track before it.
+    VERSION = 5
 
 
 # What a row is, whatever its place: ("letter", letter, copy) for a
 # separator, ("artist", id, copy),
 # ("release", artist id, album id, copy), ("singletons", artist id,
 # copy), ("medium", artist id, album id, disc, copy), ("track", artist
-# id, item id, copy). The artist id is the MusicBrainz id of the artist
+# id, item id, copy), ("version", artist id, item id, id of the version,
+# copy). The artist id is the MusicBrainz id of the artist
 # the row is under ("" for the unknown artist): a release of two
 # artists is two rows, each expanded on its own.
 type Key = tuple[str | int, ...]
@@ -83,7 +89,8 @@ class Outline:
     offset where each group's start (and the end). `groups` is the
     collection's group of each (of its first track for singletons).
     `copies` repeats it all (the views' `scale`): offsets, groups and
-    artists count on through the copies.
+    artists count on through the copies. The versions of a track are
+    numbered from `offset * stride` on.
     """
 
     collection: Collection
@@ -95,6 +102,8 @@ class Outline:
     artist_starts: array[int]
     # Each shown artist's letter (`ArtistGroups.letters`).
     letters: list[str | None]
+    # The most versions a track has.
+    stride: int
     searching: bool = False
     copies: int = 1
 
@@ -120,6 +129,21 @@ class Outline:
 
     def item_id(self, offset: int) -> int:
         return self.collection.index.tracks.ids[self.position(offset)]
+
+    def versions(self, offset: int) -> tuple[int, ...]:
+        """The ids of a shown track's versions, itself among them, the
+        best first; none if it's the only one."""
+        return self.collection.versions.get(self.item_id(offset), ())
+
+    def version_refs(self, offset: int) -> range:
+        """The numbers of a shown track's versions."""
+        start = offset * self.stride
+        return range(start, start + len(self.versions(offset)))
+
+    def version_id(self, ref: int) -> int:
+        """The version numbered `ref`."""
+        offset, number = divmod(ref, self.stride)
+        return self.versions(offset)[number]
 
     def group_tracks(self, group: int) -> range:
         """The offsets of a shown group's tracks."""
@@ -252,6 +276,7 @@ def outline(
         artists,
         artist_starts,
         letters,
+        max(map(len, collection.versions.values()), default=1),
         found is not None,
         max(1, copies),
     )
@@ -272,11 +297,12 @@ class TreeRowText(NamedTuple):
     depth: int
     expandable: bool
     expanded: bool
-    # A release's year, a track's number.
+    # A release's year, a track's number, "best" for the best version.
     number: str
+    # A version's is the release it's on.
     title: str
     # A release's types and disambiguation, a medium's media, a track's
-    # artist where it isn't the album artist's.
+    # artist where it isn't the album artist's, a version's quality.
     detail: str
     length: str
 
@@ -290,11 +316,15 @@ class Texts(Protocol):
 
     def medium_text(self, ids: Iterable[int]) -> Awaitable[dict[int, MediumText]]: ...
 
+    def version_text(self, ids: Iterable[int]) -> Awaitable[dict[int, VersionText]]: ...
+
     def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None: ...
 
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None: ...
 
     def medium_text_now(self, ids: Iterable[int]) -> dict[int, MediumText] | None: ...
+
+    def version_text_now(self, ids: Iterable[int]) -> dict[int, VersionText] | None: ...
 
 
 def release_detail(release: ReleaseText) -> str:
@@ -311,14 +341,15 @@ _KINDS = {
     "medium": Kind.MEDIUM,
     "track": Kind.TRACK,
     "letter": Kind.SEPARATOR,
+    "version": Kind.VERSION,
 }
 
-# The rows with nothing within.
-_LEAVES = (Kind.TRACK, Kind.SEPARATOR)
+# The kinds of rows the view shows as two of its own (`ViewRows`).
+_TALL = frozenset({Kind.RELEASE, Kind.VERSION})
 
-# Which text a row's text is: the releases', the media's, the tracks'.
-# And the covers of releases, by album id.
-_RELEASE, _MEDIUM, _TRACK, _COVER = 0, 1, 2, 3
+# Which text a row's text is: the releases', the media's, the tracks',
+# the versions'. And the covers of releases, by album id.
+_RELEASE, _MEDIUM, _TRACK, _COVER, _VERSION = 0, 1, 2, 3, 4
 
 
 class Tree:
@@ -336,9 +367,9 @@ class Tree:
         copies: int = 1,
     ) -> None:
         self.copies = copies
-        # The height of a release's row, in rows (the view shows it as
-        # two, `ViewRows`), for the page keys.
-        self.release_height = 1.0
+        # The height of a release's or a version's row, in rows (the view
+        # shows it as two, `ViewRows`), for the page keys.
+        self.tall_height = 1.0
         self.outline = outline(collection, copies=copies)
         self._rows_loaded = rows_loaded
         self.releases: RowText[ReleaseText] = RowText(
@@ -356,9 +387,15 @@ class Tree:
             lambda ids: self._loaded(_TRACK, ids),
             read_now=texts.track_text_now,
         )
+        self.versions: RowText[VersionText] = RowText(
+            texts.version_text,
+            lambda ids: self._loaded(_VERSION, ids),
+            read_now=texts.version_text_now,
+        )
         # The rows: what each is, and its depth. A row's `ref` is an
         # artist's number for artists, a group's for releases, the
-        # offset of its (first) track for media and tracks.
+        # offset of its (first) track for media and tracks, a version's
+        # number for versions.
         self._kinds = array("B")
         self._refs = array("I")
         self._depths = array("B")
@@ -419,6 +456,14 @@ class Tree:
         """`rows_loaded` is called with the rows waiting for them."""
         self._loaded(_COVER, album_ids)
 
+    def is_expandable(self, row: int) -> bool:
+        """Whether the row has rows within: a track only if it has other
+        versions."""
+        kind = self._kinds[row]
+        if kind == Kind.TRACK:
+            return bool(self.outline.versions(self._refs[row]))
+        return kind not in (Kind.SEPARATOR, Kind.VERSION)
+
     def is_expanded(self, row: int) -> bool:
         return row + 1 < len(self) and self._depths[row + 1] > self._depths[row]
 
@@ -454,7 +499,7 @@ class Tree:
 
     def expand(self, row: int) -> int:
         """Expand a row; returns how many rows were inserted after it."""
-        if self.is_expanded(row) or self.kind(row) in _LEAVES:
+        if self.is_expanded(row) or not self.is_expandable(row):
             return 0
         self._expanded.add(self.key(row))
         kinds, refs, depths = array("B"), array("I"), array("B")
@@ -488,7 +533,7 @@ class Tree:
         return row + 1, self.expand(row)
 
     def expand_all(self) -> None:
-        """Expand the whole tree."""
+        """Expand the whole tree, down to the tracks."""
         out = self.outline
         for artist in range(out.artist_count):
             self._expanded.add(self._key(Kind.ARTIST, artist))
@@ -497,11 +542,13 @@ class Tree:
         self._relayout()
 
     def expand_within(self, row: int) -> list[tuple[int, int]]:
-        """Expand a row and everything within it. Only the rows after it
-        change: returns the changes, in order, each as `toggle` does."""
-        kind = self.kind(row)
-        if kind in _LEAVES:
+        """Expand a row and everything within it, down to the tracks (a
+        track's own versions, not those of the tracks within). Only the
+        rows after it change: returns the changes, in order, each as
+        `toggle` does."""
+        if not self.is_expandable(row):
             return []
+        kind = self.kind(row)
         selected = self._selected()
         removed = self.collapse(row)
         ref = self._refs[row]
@@ -576,9 +623,25 @@ class Tree:
                 title = f"{title}: {medium.disctitle}"
             media = medium.media if medium is not None else ""
             return TreeRowText(kind, depth, True, expanded, "", title, media, "")
+        if kind == Kind.VERSION:
+            version_id = out.version_id(ref)
+            version = self._text(self.versions, _VERSION, version_id, row)
+            if version is None:
+                return TreeRowText(kind, depth, False, False, "", "", "", "")
+            return TreeRowText(
+                kind,
+                depth,
+                False,
+                False,
+                "" if ref % out.stride else "best",
+                version.release,
+                version.quality,
+                format_length(version.length),
+            )
         track = self._text(self.tracks, _TRACK, out.item_id(ref), row)
+        expandable = self.is_expandable(row)
         if track is None:
-            return TreeRowText(kind, depth, False, False, "", "", "", "")
+            return TreeRowText(kind, depth, expandable, expanded, "", "", "", "")
         group = out.group_of(ref)
         on_release = bool(out.album_id(group))
         shown = out.artist_name(out.artist_of(group))
@@ -586,8 +649,8 @@ class Tree:
         return TreeRowText(
             kind,
             depth,
-            False,
-            False,
+            expandable,
+            expanded,
             str(track.track) if on_release and track.track else "",
             track.title,
             artist,
@@ -619,12 +682,14 @@ class Tree:
     def tracks_of(self, row: int) -> tuple[list[int], bool | tuple[bool, ...]]:
         """The ids of the tracks of a row (those shown), and whether they're
         pinned to these versions: a release's, a medium's, an artist's
-        releases', but not a track on its own or the singletons. An
-        artist with both has a flag for each track."""
+        releases', a version, but not a track on its own or the
+        singletons. An artist with both has a flag for each track."""
         out = self.outline
         kind, ref = self.kind(row), self._refs[row]
         if kind is Kind.SEPARATOR:
             return [], False
+        if kind is Kind.VERSION:
+            return [out.version_id(ref)], True
         if kind is Kind.ARTIST:
             ids: list[int] = []
             flags: list[bool] = []
@@ -654,6 +719,13 @@ class Tree:
             return Context()
         if kind is Kind.ARTIST:
             return Context(artist=self._artist(ref))
+        if kind is Kind.VERSION:
+            # On its own release, not the one it's shown under.
+            offset = ref // out.stride
+            artist = self._artist(out.artist_of(out.group_of(offset)))
+            version = out.version_id(ref)
+            release = out.collection.release_of(version)
+            return Context(track=version, release=release, artist=artist)
         group = ref if kind is Kind.RELEASE else out.group_of(ref)
         artist = self._artist(out.artist_of(group))
         release = out.album_id(group) or None
@@ -673,7 +745,7 @@ class Tree:
             self.current = self._selectable(0, 1)
             return self.current, None
         if key == "right":
-            if self.kind(current) is not Kind.TRACK:
+            if self.is_expandable(current):
                 if not self.is_expanded(current):
                     return current, self.toggle(current)
                 self.current = current + 1
@@ -701,12 +773,12 @@ class Tree:
 
     def _paged(self, row: int, page: int, step: int) -> int:
         """The row a page (of `page` rows' height) away, in the direction
-        of `step`: fewer rows where releases' rows are taller."""
+        of `step`: fewer rows where some are taller."""
         kinds = self._kinds
         start, height = row, 0.0
         while 0 <= row + step < len(kinds):
             kind = kinds[row + step]
-            height += self.release_height if kind == Kind.RELEASE else 1.0
+            height += self.tall_height if kind in _TALL else 1.0
             # At least a row.
             if height > page and row != start:
                 break
@@ -740,8 +812,13 @@ class Tree:
     @property
     def _texts(
         self,
-    ) -> tuple[RowText[ReleaseText], RowText[MediumText], RowText[TrackText]]:
-        return (self.releases, self.media, self.tracks)
+    ) -> tuple[
+        RowText[ReleaseText],
+        RowText[MediumText],
+        RowText[TrackText],
+        RowText[VersionText],
+    ]:
+        return (self.releases, self.media, self.tracks, self.versions)
 
     def _artist(self, artist: int) -> str | None:
         """An artist's name for the context; None for the unknown one."""
@@ -754,7 +831,8 @@ class Tree:
             return ("letter", out.artist_letter(ref) or "", ref // len(out.artists))
         if kind is Kind.ARTIST:
             return ("artist", out.artist_id(ref), ref // len(out.artists))
-        group = ref if kind is Kind.RELEASE else out.group_of(ref)
+        offset = ref // out.stride if kind is Kind.VERSION else ref
+        group = ref if kind is Kind.RELEASE else out.group_of(offset)
         artist = out.artist_id(out.artist_of(group))
         if kind is Kind.RELEASE:
             copy = out.copy_of_group(ref)
@@ -762,7 +840,9 @@ class Tree:
             if album_id:
                 return ("release", artist, album_id, copy)
             return ("singletons", artist, copy)
-        copy = ref // out.size
+        copy = offset // out.size
+        if kind is Kind.VERSION:
+            return ("version", artist, out.item_id(offset), out.version_id(ref), copy)
         if kind is Kind.MEDIUM:
             return ("medium", artist, out.album_id(group), out.disc(ref), copy)
         return ("track", artist, out.item_id(ref), copy)
@@ -843,6 +923,8 @@ class Tree:
             self._release_children(ref, kinds, refs, depths)
         elif kind is Kind.MEDIUM:
             self._medium_children(ref, kinds, refs, depths)
+        elif kind is Kind.TRACK:
+            self._version_rows(ref, self._depths[row] + 1, kinds, refs, depths)
 
     def _artist_children(
         self, artist: int, kinds: array[int], refs: array[int], depths: array[int]
@@ -860,10 +942,7 @@ class Tree:
     ) -> None:
         out = self.outline
         if not out.has_media(group):
-            span = out.group_tracks(group)
-            kinds.extend([Kind.TRACK] * len(span))
-            refs.extend(span)
-            depths.extend([2] * len(span))
+            self._track_rows(out.group_tracks(group), 2, kinds, refs, depths)
             return
         expanded = self._expanded
         for medium in out.media(group):
@@ -877,9 +956,38 @@ class Tree:
         self, offset: int, kinds: array[int], refs: array[int], depths: array[int]
     ) -> None:
         span = self.outline.medium_tracks(offset)
-        kinds.extend([Kind.TRACK] * len(span))
-        refs.extend(span)
-        depths.extend([3] * len(span))
+        self._track_rows(span, 3, kinds, refs, depths)
+
+    def _track_rows(
+        self,
+        span: range,
+        depth: int,
+        kinds: array[int],
+        refs: array[int],
+        depths: array[int],
+    ) -> None:
+        """The rows of the tracks at the offsets `span`, with the versions
+        of those expanded."""
+        out, expanded = self.outline, self._expanded
+        for offset in span:
+            kinds.append(Kind.TRACK)
+            refs.append(offset)
+            depths.append(depth)
+            if out.versions(offset) and self._key(Kind.TRACK, offset) in expanded:
+                self._version_rows(offset, depth + 1, kinds, refs, depths)
+
+    def _version_rows(
+        self,
+        offset: int,
+        depth: int,
+        kinds: array[int],
+        refs: array[int],
+        depths: array[int],
+    ) -> None:
+        versions = self.outline.version_refs(offset)
+        kinds.extend([Kind.VERSION] * len(versions))
+        refs.extend(versions)
+        depths.extend([depth] * len(versions))
 
     def _subtree_end(self, row: int) -> int:
         depth = self._depths[row]
@@ -945,6 +1053,7 @@ class Tree:
         releases: list[int] = []
         media: list[int] = []
         tracks: list[int] = []
+        versions: list[int] = []
         for r in range(start, stop):
             kind, ref = self._kinds[r], self._refs[r]
             if kind == Kind.TRACK:
@@ -955,9 +1064,12 @@ class Tree:
                     releases.append(album_id)
             elif kind == Kind.MEDIUM:
                 media.append(out.item_id(ref))
+            elif kind == Kind.VERSION:
+                versions.append(out.version_id(ref))
         self.releases.want(releases)
         self.media.want(media)
         self.tracks.want(tracks)
+        self.versions.want(versions)
 
     def _loaded(self, kind: int, ids: Iterable[int]) -> None:
         rows: list[int] = []
@@ -967,13 +1079,13 @@ class Tree:
             self._rows_loaded(sorted(rows))
 
 
-# A release's row is two of the view's.
-_VIEW_HEIGHTS = bytes(2 if kind == Kind.RELEASE else 1 for kind in range(256))
+# A release's row is two of the view's, a version's too.
+_VIEW_HEIGHTS = bytes(2 if kind in _TALL else 1 for kind in range(256))
 
 
 class ViewRows:
     """The view's rows of the tree's: a release's row is two, its top and
-    bottom halves, so that all the view's rows are of one height.
+    bottom halves, and a version's, so that all the view's rows are of one height.
 
     Slint's ListView places the rows it hasn't made by the average height
     of those it has: with rows of two heights, expanding an artist far
