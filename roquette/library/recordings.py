@@ -103,12 +103,18 @@ class VersionText(NamedTuple):
     samplerate: int
     bitrate: int
     length: float
+    albumtype: str = ""
 
     @property
     def release(self) -> str:
-        """The release it's on: "Wish You Were Here (1975)"."""
-        name = self.album if self.album_id else "Singleton"
-        return f"{name} ({self.year})" if self.year else name
+        """The release it's on: "Wish You Were Here (1975)", with its type
+        if it isn't an album: "Wish You Were Here (1975, single)"."""
+        name, kind = "Singleton", ""
+        if self.album_id:
+            name = self.album
+            kind = "" if self.albumtype.lower() == "album" else self.albumtype
+        known = ", ".join(part for part in (str(self.year or ""), kind) if part)
+        return f"{name} ({known})" if known else name
 
     @property
     def quality(self) -> str:
@@ -127,7 +133,7 @@ def read_version_text(
     out."""
     sql = (
         "SELECT id, album_id, album, year,"
-        " format, bitdepth, samplerate, bitrate, length"
+        " format, bitdepth, samplerate, bitrate, length, albumtype"
         " FROM items WHERE id IN ({})"
     )
     return {
@@ -140,6 +146,7 @@ def read_version_text(
             row[6] or 0,
             row[7] or 0,
             row[8] or 0.0,
+            row[9] or "",
         )
         for row in rows_by_id(connection, sql, list(ids))
     }

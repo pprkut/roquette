@@ -391,7 +391,7 @@ def test_rows_on_screen_read_right_away(
     single, xtal = library.items["Wish You Were Here (single)"], ids[1]
     versions = reader.version_text([single, xtal, 9999])
     assert versions is not None and list(versions) == [single, xtal]
-    assert versions[single].release == "Wish You Were Here (1975)"
+    assert versions[single].release == "Wish You Were Here (1975, single)"
     assert versions[single].quality == "FLAC · 24 bit / 96 kHz · 2,800 kbit/s"
     assert versions[xtal].release == "Singleton"
     locker = sqlite3.connect(library.path)
