@@ -203,17 +203,18 @@ recording).
   whole release (or medium) are pinned to that release, so gapless
   playback and album gain aren't broken by a track swapped in from a
   compilation. The best-version rule applies to tracks added on their own.
-- **Collection browser.** The same grouping, so a recording appears once
-  with its versions available, instead of once per release.
-- **Open, for the experiment:** whether the default selection picks the
-  right version in practice (quality first, "longest" as tie-breaker, or
-  something else, e.g. preferring the original release); tracks without a
-  recording ID are their own group.
+- **Collection browser.** A track is under every release it's on, with all
+  the versions of its recording within it. (Showing a recording only
+  once was dropped: releases would have holes.)
+- Tracks without a recording ID are their own group.
+- **Open:** whether the default selection picks the right version in
+  practice: for lossless files the bitrate says more about the mastering
+  than about the quality; and whether versions share a rating.
 
-The UI is unproven, so it starts as an experiment (M11) once the basic
-playlist exists. The data model supports it from the start: a playlist
-entry is a recording plus an optional pinned item (M3), and the library
-layer indexes recordings (M1). The live playlist keeps pins as an
+The UI was an experiment (M11); what stays, what changed and what was
+dropped is in `docs/decisions/0016-recording-versions.md`. The data model
+supports it from the start: a playlist entry is a recording plus an
+optional pinned item (M3), and the library layer indexes recordings (M1). The live playlist keeps pins as an
 extended-M3U comment line other players ignore.
 
 ### Modules
@@ -633,15 +634,16 @@ ReplayGain, within the budgets, including the 8-hour run.
   cover, release, album artist and year, then multi-line track rows with
   rating, length and the track artist where it differs; editable ratings;
   play-count/last-played hints.
-- **M11 — Recording versions (experiment).** The dropdown of versions in
-  the playlist, the "best version" rule, pinning, and the edge cases from
-  "Recording versions". Then the same grouping in the tree. Ends with a
-  decision record: what stays, what changes, what's dropped.
+- **M11 — Recording versions (experiment).** *(in progress, see
+  `docs/decisions/0016-recording-versions.md`)* The dropdown of versions in the playlist, the "best version" rule, pinning,
+  and the edge cases from "Recording versions". Then the same grouping in
+  the tree. Ends with a decision record: what stays, what changes, what's
+  dropped.
 - **M12 — Browse module.** The emby-like browser: album artist and release
   grids with covers (freedesktop thumbnails, bounded cache; the "after
   browsing" budget is the done-criterion), `albumtype` sections, sorting
   and filtering, a release page with tracklist, disc titles and details,
-  recordings grouped as decided in M11.
+  a track's versions within it as in the tree (M11).
 - **M13 — Playlists module.** M3U playlists in beets' `playlist_dir`
   (paths relative to the library, as the `playlist` plugin expects, so
   `beet ls playlist:name` works and beets keeps them current when files
