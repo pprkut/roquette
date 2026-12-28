@@ -612,6 +612,48 @@ def test_plays_and_skips_are_stored(
     )
 
 
+def test_a_rating_shows_everywhere(library: Any, beets_dir: Path) -> None:
+    """Given in the transport bar or the playlist, it's in both at once."""
+    from roquette.library.config import read_config
+    from roquette.library.service import LibraryService
+    from tests import test_live
+    from tests.test_library_service import writable
+    from tests.test_transport import FakeEngine
+
+    writable(beets_dir)
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        service = LibraryService(inbox, read_config())
+        window = ui.MainWindow(COMPILED, WindowOptions(), Stopwatch(False), inbox)
+        engine: Any = FakeEngine()
+        engine.attach = lambda loop: None
+        engine.close = lambda: None
+        engine.sink_name = lambda: "none"
+        try:
+            await service.open()
+            window.set_engine(engine)
+            window.set_library(service, await service.collection())
+            window.play([library.items["Hey You"]])
+            await settle(window)
+            engine.start(test_live.playing(engine))
+            engine.on_state_changed(State.PLAYING)
+            transport, playlist = window.window.Transport, window.window.Playlist
+            pane = window.playlist.pane
+            assert pane is not None
+            assert (transport.rating, pane.row(0).rating) == (0, 0)
+            transport.rate(8)
+            assert (transport.rating, pane.row(0).rating) == (8, 8)
+            playlist.rate_row(0, 3)
+            assert (transport.rating, pane.row(0).rating) == (3, 3)
+        finally:
+            window.close()
+            service.close()
+            inbox.close()
+
+    asyncio.run(main())
+
+
 def test_the_window_with_the_library_and_the_engine(
     library: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

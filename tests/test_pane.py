@@ -475,6 +475,10 @@ def test_shift_without_an_anchor_selects_the_row() -> None:
         assert pane.press(1, shift=True) == [1]
         assert pane.press(2, shift=True) == [2]
         assert pane.selected_indices() == [1, 2]
+        # With the keys, at the first.
+        pane, _ = make(1, 2, 3)
+        assert pane.navigate("down", shift=True) == [0]
+        assert pane.navigate("down", shift=True) == [1]
 
     run(test)
 
