@@ -34,7 +34,10 @@ with its cover, and shows the tracks' ratings and how often they were played: a
 double click (or Return) plays a track, Delete removes the tracks selected (click,
 Ctrl+click, Shift+click, Shift and the arrow keys, Ctrl+A), dragging moves them
 (with Ctrl, copies them), as Alt+Up and Alt+Down do; a release's header stands
-for its tracks. Playback is gapless and with ReplayGain; the playlist is kept from one start to the next. The
+for its tracks. A track added on its own plays in the best version the library has
+of its recording; the triangle of a track with several versions, in the playlist and
+in the Tree, shows them, and a click on one in the playlist picks it. Playback is
+gapless and with ReplayGain; the playlist is kept from one start to the next. The
 transport bar has Stop (its menu stops after the current track), repeat and
 shuffle (a click goes to the next mode, the menu to any), a seek bar, and the volume up to 150 %, with the
 playing track's ReplayGain: the level, where it starts to clip, and the
