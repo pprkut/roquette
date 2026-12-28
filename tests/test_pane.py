@@ -3,7 +3,7 @@
 
 import asyncio
 import random
-from collections.abc import Callable, Coroutine, Iterable
+from collections.abc import Callable, Collection, Coroutine, Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from roquette.library.index import PlaylistItem, ReleaseText, TrackText
+from roquette.library.recordings import VersionText
 from roquette.library.statistics import TrackStatistics
 from roquette.queue.layout import Kind, Layout
 from roquette.queue.pane import Change, Marker, PlaylistPane, Row, format_plays
@@ -58,6 +59,19 @@ class FakeTexts:
 
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         return self.releases(ids) if self.now else None
+
+    def versions(self, ids: Iterable[int]) -> dict[int, VersionText]:
+        return {
+            i: VersionText(i, f"R{i}", 1970 + i, "FLAC", 16, 44100, 900_000, 60.0 + i)
+            for i in ids
+            if i not in self.gone
+        }
+
+    async def version_text(self, ids: Iterable[int]) -> dict[int, VersionText]:
+        return self.versions(ids)
+
+    def version_text_now(self, ids: Iterable[int]) -> dict[int, VersionText] | None:
+        return self.versions(ids) if self.now else None
 
     def new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
         return {i: self.rated[i] for i in ids if i in self.rated}
@@ -672,15 +686,21 @@ def test_changes_of_groups() -> None:
     run(test)
 
 
-def described(entries: list[Entry]) -> list[tuple[Kind, int]]:
-    """The rows, worked out from the live playlist's runs."""
+def described(
+    entries: list[Entry],
+    expanded: Collection[Entry] = (),
+    versions: Mapping[int, tuple[int, ...]] | None = None,
+) -> list[tuple[Kind, int]]:
+    """The rows, worked out from the live playlist's runs, with the
+    versions of the entries expanded."""
     rows = []
     for block in runs(entries):
-        if len(block) == 1:
-            rows.append((Kind.SINGLE, id(block[0])))
-        else:
+        if len(block) > 1:
             rows.append((Kind.HEADER, id(block[0])))
-            rows += [(Kind.TRACK, id(e)) for e in block]
+        for e in block:
+            rows.append((Kind.TRACK if len(block) > 1 else Kind.SINGLE, id(e)))
+            if versions is not None and e in expanded:
+                rows += [(Kind.VERSION, id(e))] * len(versions.get(e.item.id, ()))
     return rows
 
 
@@ -694,10 +714,13 @@ def test_any_change_gives_the_rows() -> None:
         pane, _ = make()
         now: list[Entry] = []
         rows: list[tuple[Kind, int]] = []
+        # Every third track has versions, two or three.
+        versions = {n: tuple(range(2 + n // 3 % 2)) for n in range(0, 3000, 3)}
+        expanded: set[Entry] = set()
         for step in range(3000):
             now = list(now)
             at = rng.randint(0, len(now))
-            action = rng.choice(["insert", "remove", "move", "release"])
+            action = rng.choice(["insert", "remove", "move", "release", "toggle"])
             some = rng.randint(1, 4)
             if action == "insert" and len(now) < 25:
                 now[at:at] = [entry(step, rng.randint(0, 3)) for _ in range(some)]
@@ -708,22 +731,35 @@ def test_any_change_gives_the_rows() -> None:
                 del now[at : at + some]
                 to = rng.randint(0, len(now))
                 now[to:to] = moved
+            elif action == "toggle" and now:
+                toggled = rng.choice(now)
+                change = pane.toggle(toggled)
+                assert (change is None) == (toggled.item.id not in versions)
+                if change is not None:
+                    expanded ^= {toggled}
+                    start, removed, inserted = change
+                    new = described(now, expanded, versions)
+                    rows[start : start + removed] = new[start : start + inserted]
+                assert rows == described(now, expanded, versions)
             elif now:
-                # The library has it on another release now.
+                # The library has it on another release now, or it's
+                # another version.
                 changed = rng.choice(now)
-                changed.item = changed.item._replace(album_id=rng.randint(0, 3))
-            change = pane.update(now)
+                changed.item = changed.item._replace(
+                    id=rng.randint(0, step), album_id=rng.randint(0, 3)
+                )
+            change = pane.update(now, versions)
             if change is not None:
                 start, removed, inserted = change
-                new = described(now)[start : start + inserted]
+                new = described(now, expanded, versions)[start : start + inserted]
                 rows[start : start + removed] = new
-            assert rows == described(now)
+            assert rows == described(now, expanded, versions)
             assert len(pane) == len(rows)
             for row, (kind, entry_id) in enumerate(rows):
                 found = pane.entry(row)
                 assert found is not None and id(found) == entry_id
                 assert pane._layout.place(row).kind is kind
-                if kind is not Kind.HEADER:
+                if kind in (Kind.TRACK, Kind.SINGLE):
                     assert pane.row_of(found) == row
 
     run(test)
@@ -974,3 +1010,128 @@ def test_rows_are_the_view_s() -> None:
         if ":" in line and not line.strip().startswith("//")
     ]
     assert fields == [*Row._fields, "cover", "has-cover"]
+
+
+# Tracks 1, 2 and 3 are a recording, 2 the best.
+VERSIONS = dict.fromkeys((1, 2, 3), (2, 1, 3))
+
+
+def with_versions(*albums: int) -> tuple[PlaylistPane, list[Entry]]:
+    pane, _ = make()
+    added = on_releases(*albums)
+    pane.update(added, VERSIONS)
+    return pane, added
+
+
+def test_the_versions_of_an_entry() -> None:
+    async def test() -> None:
+        pane, added = with_versions(5, 5, 6, 0)
+        assert [pane.row(r).versions for r in range(5)] == [0, 3, 3, 3, 0]
+        assert pane.toggle(added[0]) == Change(2, 0, 3)
+        assert [int(kind) for kind, _ in kinds(pane)] == [1, 0, 3, 3, 3, 0, 2, 2]
+        assert pane.row(1).expanded and not pane.row(5).expanded
+        rows = [pane.row(r) for r in (2, 3, 4)]
+        assert [(r.title, r.length) for r in rows] == [
+            ("R2 (1972)", "1:02"),
+            ("R1 (1971)", "1:01"),
+            ("R3 (1973)", "1:03"),
+        ]
+        assert rows[0].detail == "FLAC · 16 bit / 44.1 kHz · 900 kbit/s"
+        assert [(r.chosen, r.note) for r in rows] == [
+            (False, "best"),
+            (True, ""),
+            (False, ""),
+        ]
+        assert len({pane.row(r).key for r in range(len(pane))}) == len(pane)
+        assert pane.version(4) == (added[0], 3)
+        assert pane.version(1) is pane.version(99) is None
+        assert pane.cover(3) is None
+        # Pinned, to another one.
+        added[0].item, added[0].pinned = added[0].item._replace(id=2), True
+        assert pane.update(added) == Change(1, 4, 4)
+        assert (pane.row(2).chosen, pane.row(2).note) == (True, "best, pinned")
+        assert pane.toggle(added[0]) == Change(2, 3, 0)
+        # A track without versions, or one that isn't there.
+        assert pane.toggle(added[3]) is pane.toggle(entry(1, 0)) is None
+
+    run(test)
+
+
+def test_versions_come_and_go() -> None:
+    async def test() -> None:
+        pane, added = with_versions(5, 6, 7)
+        pane.toggle(added[1])
+        assert len(pane) == 6
+        assert pane.update(added, {2: (2, 1), 1: (2, 1)}) == Change(4, 1, 0)
+        assert pane.update(added, {}) == Change(2, 2, 0)
+        assert pane.row(1).versions == 0 and not pane.is_expanded(added[1])
+        # Expanded again, should there be others again; not if it's removed.
+        assert pane.update(added, VERSIONS) == Change(2, 0, 3)
+        assert pane.update([added[0], added[2]]) == Change(1, 4, 0)
+        assert pane.update(added) == Change(1, 0, 1)
+
+    run(test)
+
+
+def test_the_playing_entry_s_versions_are_locked() -> None:
+    async def test() -> None:
+        pane, added = with_versions(5, 6)
+        pane.toggle(added[0])
+        assert not pane.row(1).locked
+        assert pane.set_marker(added[0], Marker.PLAYING) == [0, 1, 2, 3]
+        assert pane.row(1).locked
+        assert pane.set_marker(added[0], Marker.STOPPED) == [0, 1, 2, 3]
+        assert not pane.row(1).locked
+        assert pane.set_marker(added[1], Marker.PAUSED) == [0, 1, 2, 3, 4]
+        assert not pane.row(1).locked
+
+    run(test)
+
+
+def test_the_keys_and_drops_pass_over_the_versions() -> None:
+    async def test() -> None:
+        # Rows: 0 an entry, 1-3 its versions, 4 the next one.
+        pane, added = with_versions(5, 6)
+        pane.toggle(added[0])
+        pane.navigate("down")
+        assert (pane.focus_row, pane.focus_last) == (0, 3)
+        pane.navigate("down")
+        assert (pane.focus_row, pane.focus_last) == (4, 4)
+        pane.navigate("up")
+        assert pane.focus_row == 0
+        assert pane.drop_at(0.3) == (0, 0)
+        for position in (0.7, 1.1, 3.8, 4.2):
+            assert pane.drop_at(position) == (1, 4)
+        assert pane.drop_at(4.9) == (2, 5)
+        assert pane.row_entries(2) == [added[0]]
+        # Rated: the entry's row only.
+        assert pane.statistics_changed([1]) == [0]
+        pane.focus = None
+        assert pane.focus_last == -1
+
+    run(test)
+
+
+def test_the_versions_text_through_the_reader() -> None:
+    """While `beet` holds a lock; a version's row that's gone by then
+    isn't told of."""
+
+    async def test() -> None:
+        texts = FakeTexts()
+        texts.now = False
+        pane, loaded = make(texts=texts)
+        added = entries(1, 2)
+        pane.update(added, VERSIONS)
+        pane.toggle(added[0])
+        assert pane.row(3).title == ""
+        await asyncio.sleep(0.01)
+        assert [3] in loaded
+        assert pane.row(3).title == "R3 (1973)"
+        loaded.clear()
+        pane.library_changed()
+        assert pane.row(3).title == "R3 (1973)"
+        pane.toggle(added[0])
+        await asyncio.sleep(0.01)
+        assert not loaded
+
+    run(test)

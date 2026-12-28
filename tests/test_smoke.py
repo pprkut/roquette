@@ -408,6 +408,75 @@ def test_rating_and_counting(tmp_path: Path) -> None:
     assert problems(output.read_text()) == []
 
 
+def test_picking_a_version(tmp_path: Path) -> None:
+    """The versions of a track shown below it, and one picked, which is
+    saved; not while it plays."""
+    if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
+        pytest.skip("needs xdotool and X11")
+    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
+    if active.returncode == 0:
+        pytest.skip("a window manager runs: not a display of its own")
+    beets_dir = playable_library(tmp_path / "playable")
+    # Only a play that's counted says that it started.
+    with (beets_dir / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("roquette:\n  library:\n    writable: yes\n")
+    connection = sqlite3.connect(beets_dir / "library.db")
+    items = dict(connection.execute("SELECT title, id FROM items").fetchall())
+    connection.close()
+    saved = tmp_path / "state" / "roquette" / "playlist.m3u8"
+    saved.parent.mkdir(parents=True)
+    # Saved with the MP3 by a Roquette without versions.
+    names = ("single", "album", "hits")
+    single, album, hits = (items[f"Wish You Were Here ({name})"] for name in names)
+    saved.write_text(f"#EXTM3U\n#ROQUETTE:item={hits}\n/gone.mp3\n")
+    output = tmp_path / "output"
+    environ = environment(beets_dir, tmp_path, "software")
+    environ.pop("WAYLAND_DISPLAY", None)
+    with output.open("w") as file:
+        process = subprocess.Popen(
+            [sys.executable, "-c", SAY_STARTED, "--audio-sink", "fakesink sync=true"],
+            cwd=REPOSITORY,
+            env=environ,
+            stdout=file,
+            stderr=subprocess.STDOUT,
+        )
+
+    def wait_until(text: str, path: Path) -> None:
+        deadline = time.monotonic() + 30
+        while text not in path.read_text():
+            assert process.poll() is None, output.read_text()
+            assert time.monotonic() < deadline, path.read_text()
+            time.sleep(0.05)
+
+    def click(x: int, y: int, clicks: int = 1) -> None:
+        xdotool("mousemove", str(x), str(y))
+        time.sleep(0.2)
+        xdotool("click", "--repeat", str(clicks), "--delay", "80", "1")
+        time.sleep(0.2)
+
+    try:
+        xdotool("search", "--sync", "--onlyvisible", "--name", "^Roquette$")
+        time.sleep(2)
+        # The triangle before the length; the versions are the rows below:
+        # the single, the album, the hits.
+        click(282, 26 + 14)
+        click(170, 26 + 42 + 21)
+        wait_until(f"item={single} pinned", saved)
+        click(170, 26 + 2 * 42 + 21)
+        wait_until(f"item={album} pinned", saved)
+        # Played, it keeps its version.
+        click(170, 26 + 14, clicks=2)
+        wait_until(f"started {album}", output)
+        time.sleep(0.6)
+        click(170, 26 + 3 * 42 + 21)
+        time.sleep(1)
+    finally:
+        process.terminate()
+        process.wait(timeout=20)
+    assert f"item={album} pinned" in saved.read_text()
+    assert problems(output.read_text()) == []
+
+
 # Starts roquette, and quits it with the button of the error it shows,
 # once a moment has passed with the event loop running.
 QUIT_THE_ERROR = """

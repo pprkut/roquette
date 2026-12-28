@@ -22,6 +22,7 @@ from typing import Any, cast
 import pytest
 
 from roquette.library.index import Playable, PlaylistItem, ReleaseText, TrackText
+from roquette.library.recordings import VersionText
 from roquette.library.statistics import TrackStatistics
 from roquette.measure import Stopwatch
 from roquette.playback.gain import ReplayGain
@@ -94,6 +95,15 @@ class FakeLibrary:
 
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         return {i: ReleaseText("Album", "Artist", 1973, self.cover) for i in ids}
+
+    async def version_text(self, ids: Iterable[int]) -> dict[int, VersionText]:
+        return self.version_text_now(ids)
+
+    def version_text_now(self, ids: Iterable[int]) -> dict[int, VersionText]:
+        return {
+            i: VersionText(3, "Album", 1973, "FLAC", 16, 44100, 900_000, 60.0)
+            for i in ids
+        }
 
     def new_ratings(self, ids: Iterable[int]) -> dict[int, int]:
         return {}

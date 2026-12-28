@@ -99,6 +99,11 @@ def test_the_rows_follow_the_live_playlist() -> None:
             "missing": False,
             "key": id(live.playlist[1]) & 0x7FFFFFFF,
             "has-cover": False,
+            "versions": 0,
+            "expanded": False,
+            "chosen": False,
+            "note": "",
+            "locked": False,
         }
         header = view.model.row_data(0)
         assert header is not None
@@ -300,6 +305,9 @@ def test_before_the_live_playlist_is_there() -> None:
         assert v.drop_row(3.0) == 0
         v.show_playing()
         v.rate_row(0, 5)
+        v.toggle(0)
+        v.pick(0)
+        v.unpin()
         view.statistics_changed([1])
         view.changed()
         view.library_changed()
@@ -498,3 +506,42 @@ def test_the_header_s_cover(tmp_path: Path) -> None:
         live.close()
 
     asyncio.run(main())
+
+
+def test_the_versions_of_a_recording() -> None:
+    async def test(view: PlaylistView, live: LivePlaylist, _: FakePlayer) -> None:
+        live.versions = {4: (4, 5), 5: (4, 5)}
+        await added(view, 5, 6)
+        # Rows: 0 the header, 1 track 4, the best version, 2 track 6.
+        assert ids(live) == [4, 6]
+        v = view.view
+        v.toggle(1)
+        assert view.model.row_count() == 5
+        assert (v.current, v.current_last, v.reveal) == (1, 3, 1)
+        assert pane_of(view).selected == {live.playlist[0]}
+        v.menu_opened(1)
+        assert not v.can_unpin
+        v.pick(3)
+        await settled(view)
+        assert ids(live) == [5, 6] and live.playlist[0].pinned
+        assert cast(dict[str, Any], view.model.row_data(3))["chosen"]
+        v.menu_opened(1)
+        assert v.can_unpin
+        v.unpin()
+        await settled(view)
+        assert ids(live) == [4, 6] and not live.playlist[0].pinned
+        # The keys; again does nothing.
+        for key, rows in [("right", 5), ("left", 3), ("left", 3), ("right", 5)]:
+            v.navigate(key, 10, False)
+            assert view.model.row_count() == rows
+        # No version, and a track that has no others.
+        v.pick(1)
+        v.toggle(4)
+        v.toggle(99)
+        assert view.model.row_count() == 5 and not live._tasks
+        # The library has only one left.
+        live.versions = {}
+        view.library_changed()
+        assert view.model.row_count() == 3
+
+    run(test)

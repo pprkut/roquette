@@ -18,6 +18,10 @@ playlist.
   dropped, with Ctrl copies them there. Tracks dragged from a module are
   added where they're dropped.
 - The stars of a row rate its track, the menu's Rating the selection.
+- An entry whose recording has several versions in the library has a
+  triangle, which shows them below it (as Right and Left do); a click on
+  one pins the entry to it, the menu's Use Best Version undoes that. The
+  playing entry keeps its version.
 - The entry playing is marked when the transport bar shows it, so a
   track that follows gapless is marked once it's heard; while nothing
   plays, the entry Play would play. The menu's Show Current Track
@@ -95,6 +99,9 @@ class PlaylistView:
         v.activate = self._activate
         v.navigate = self._navigate
         v.edit = self._edit
+        v.toggle = self._toggle
+        v.pick = self._pick
+        v.unpin = self._unpin
         v.drag_data = self._drag_data
         v.drop_row = self._drop_row
         v.dropped = self._dropped
@@ -134,9 +141,8 @@ class PlaylistView:
         pane, covers = self.pane, self.model.covers
         if pane is None or covers is None:
             return ""
-        texts = (pane.tracks, pane.releases, pane.statistics)
-        now = sum(t.reads_now for t in texts)
-        reads = sum(t.reads for t in texts)
+        now = sum(t.reads_now for t in pane.texts)
+        reads = sum(t.reads for t in pane.texts)
         count, size = covers.cached
         return (
             f"playlist rows read: {pane.reads} ({pane.empty} empty) of {len(pane)},"
@@ -153,7 +159,7 @@ class PlaylistView:
         live, pane = self.live, self.pane
         if live is None or pane is None:
             return
-        change = pane.update(live.playlist.entries)
+        change = pane.update(live.playlist.entries, live.versions)
         if change is not None:
             self._rows_changed(change)
         count = len(pane.entries)
@@ -167,12 +173,15 @@ class PlaylistView:
 
     def _show_focus(self, pane: PlaylistPane) -> None:
         self.view.current_top = pane.focus_top
+        self.view.current_last = pane.focus_last
         self.view.current = pane.focus_row
 
     def library_changed(self) -> None:
         """The rows show their text from before until it's read again."""
         if self.model.covers is not None:
             self.model.covers.retry()
+        # The recordings' versions first: the rows shown have them.
+        self.changed()
         if self.pane is not None:
             for row in self.pane.library_changed():
                 self.model.notify_row_changed(row)
@@ -243,6 +252,7 @@ class PlaylistView:
         if pane is not None:
             self._changed_rows(pane, pane.select_for_menu(row))
             self._show_menu_rating()
+            self.view.can_unpin = bool(self._pinned())
 
     def _selected_tracks(self) -> list[int]:
         """The tracks of the entries selected, each once."""
@@ -282,8 +292,49 @@ class PlaylistView:
         ):
             ratings.rate([live.playlist.version(entry).id], rating)
 
+    # The versions
+
+    def _toggle(self, row: int) -> None:
+        """Show or hide the versions of the row's track, which is selected,
+        and scroll to them."""
+        pane = self.pane
+        entry = pane.entry(row) if pane is not None else None
+        if pane is None or entry is None:
+            return
+        change = pane.toggle(entry)
+        if change is None:
+            return
+        self._rows_changed(change)
+        self.model.notify_row_changed(row)
+        self._changed_rows(pane, pane.select_for_menu(row))
+        self.view.reveal += 1
+
+    def _pick(self, row: int) -> None:
+        """Have the entry play the version in the row."""
+        live, pane = self.live, self.pane
+        version = pane.version(row) if pane is not None else None
+        if live is not None and version is not None:
+            live.pick(*version)
+
+    def _pinned(self) -> list[Entry]:
+        """The entries selected that could play another version, and are
+        pinned to theirs."""
+        live, pane = self.live, self.pane
+        if live is None or pane is None:
+            return []
+        entries = [pane.entries[n] for n in pane.selected_indices()]
+        return [e for e in entries if live.can_unpin(e)]
+
+    def _unpin(self) -> None:
+        if self.live is not None:
+            self.live.unpin(self._pinned())
+
     def _navigate(self, key: str, page: int, shift: bool) -> None:
         pane = self.pane
+        if pane is not None and key in ("left", "right"):
+            if pane.is_expanded(pane.focus) == (key == "left"):
+                self._toggle(pane.focus_row)
+            return
         if pane is not None:
             self._changed_rows(pane, pane.navigate(key, page, shift=shift))
             if key != "select-all":
