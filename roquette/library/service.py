@@ -83,6 +83,13 @@ class Collection:
         except ValueError:
             return None
 
+    def release_of(self, item_id: int) -> int | None:
+        """The release a track is on, None for a singleton."""
+        position = self.position(item_id)
+        if position is None:
+            return None
+        return self.index.tracks.album_ids[position] or None
+
     def album_tracks(self, album_id: int) -> list[int]:
         """The ids of a release's tracks, in its order."""
         group = self.groups.of_album(album_id)

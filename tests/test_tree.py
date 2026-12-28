@@ -150,9 +150,10 @@ def test_the_artists_releases_media_and_tracks(library: Library) -> None:
             "Pink Floyd",
             "Aphex Twin",
         ]
-        # Expanding what's expanded, or a track, does nothing.
+        # Expanding what's expanded, or a track without versions, does
+        # nothing.
         assert tree.expand(various) == 0
-        assert tree.expand(various + 2) == 0
+        assert tree.expand(various + 3) == 0
         assert tree.collapse(various + 2) == 0
         tree.close()
 
@@ -334,6 +335,106 @@ def test_navigating(library: Library) -> None:
         tree.show(setup.collection, positions_of(setup.collection, []))
         assert len(tree) == 0
         assert tree.navigate("down", 10) == (-1, None)
+        tree.close()
+
+    run(main)
+
+
+def test_the_versions_of_a_track(library: Library) -> None:
+    async def main(setup: Setup) -> None:
+        tree = setup.tree(copies=2)
+        items, albums = library.items, library.albums
+        single = items["Wish You Were Here (single)"]
+        album = items["Wish You Were Here (album)"]
+        hits = items["Wish You Were Here (hits)"]
+        floyd = find(tree, "Pink Floyd")
+        tree.expand(floyd)
+        release = floyd + 3
+        tree.expand(release)
+        # The album's tracks: one the library has versions of, one not.
+        cigar, wish = release + 1, release + 2
+        assert tree.key(wish)[2] == album
+        assert tree.row(wish).expandable and not tree.row(wish).expanded
+        assert not tree.row(cigar).expandable
+        assert tree.toggle(cigar) == (cigar + 1, 0)
+        # All of them, the best first, whatever release it's shown under.
+        assert tree.toggle(wish) == (wish + 1, 3)
+        assert tree.row(wish).expanded
+        rows = range(wish + 1, wish + 4)
+        assert [tree.kind(r) for r in rows] == [Kind.VERSION] * 3
+        assert {tree.depth(r) for r in rows} == {tree.depth(wish) + 1}
+        texts = [tree.row(r) for r in rows]
+        assert [t.title for t in texts] == [
+            "Wish You Were Here (1975)",
+            "Wish You Were Here (1975)",
+            "Hits (2001)",
+        ]
+        assert [t.number for t in texts] == ["best", "", ""]
+        assert texts[0].detail.startswith("FLAC · 24 bit / 96 kHz")
+        assert texts[2].detail.startswith("MP3")
+        assert all(t.length and not t.expandable for t in texts)
+        # The track is of its recording, a version is itself, on its own
+        # release.
+        assert tree.tracks_of(wish) == ([album], False)
+        assert [tree.tracks_of(r) for r in rows] == [
+            ([single], True),
+            ([album], True),
+            ([hits], True),
+        ]
+        assert tree.context(rows[2]) == Context(
+            track=hits, release=albums[("Hits", "compilation")], artist="Pink Floyd"
+        )
+        assert [tree.row_of(tree.key(r)) for r in rows] == list(rows)
+        assert tree.expand(rows[0]) == 0
+        assert tree.parent(rows[2]) == wish
+        # The keys go in and out as elsewhere.
+        tree.current = wish
+        assert tree.navigate("right", 10) == (wish + 1, None)
+        assert tree.navigate("right", 10) == (wish + 1, None)
+        assert tree.navigate("left", 10) == (wish, None)
+        # Expanded with its release, and when the library changes.
+        tree.current = rows[1]
+        tree.toggle(release)
+        tree.toggle(release)
+        assert tree.kind(wish + 3) is Kind.VERSION
+        tree.current = rows[1]
+        tree.collection_changed(await setup.service.collection())
+        assert tree.current == rows[1]
+        # The second copy's is another row.
+        second = next(
+            r for r in range(wish + 4, len(tree)) if tree.row(r).title == "Pink Floyd"
+        )
+        assert not tree.is_expanded(second)
+        tree.close()
+
+    run(main)
+
+
+def test_expanding_all_stops_at_the_tracks(library: Library) -> None:
+    async def main(setup: Setup) -> None:
+        tree = setup.tree()
+        tree.expand_all()
+        assert Kind.VERSION not in tree.kinds
+        wish = next(
+            r
+            for r in range(len(tree))
+            if tree.row(r).expandable and tree.kind(r) is Kind.TRACK
+        )
+        # A track's versions, asked for.
+        assert tree.expand_within(wish) == [(wish + 1, 0), (wish + 1, 3)]
+        # Those a search didn't find too.
+        hits = library.items["Wish You Were Here (hits)"]
+        tree.show(setup.collection, positions_of(setup.collection, [hits]))
+        row = next(r for r in range(len(tree)) if tree.kind(r) is Kind.TRACK)
+        assert not tree.is_expanded(row)
+        assert tree.expand(row) == 3
+        assert (
+            library.items["Wish You Were Here (single)"] in tree.tracks_of(row + 1)[0]
+        )
+        # The page keys count a version as the view shows it.
+        tree.tall_height = 2.0
+        tree.current = row
+        assert tree.navigate("page-down", 4) == (row + 2, None)
         tree.close()
 
     run(main)
@@ -686,7 +787,7 @@ def test_releases_rows_and_their_covers(library: Library) -> None:
 def test_a_page_is_fewer_rows_where_releases_are_taller(library: Library) -> None:
     async def main(setup: Setup) -> None:
         tree = setup.tree()
-        tree.release_height = 2.0
+        tree.tall_height = 2.0
         floyd = find(tree, "Pink Floyd")
         tree.expand(floyd)
         tree.current = floyd
@@ -696,7 +797,7 @@ def test_a_page_is_fewer_rows_where_releases_are_taller(library: Library) -> Non
         assert tree.navigate("page-up", 3) == (floyd, None)
         # A page smaller than a row still moves.
         assert tree.navigate("page-down", 1) == (floyd + 1, None)
-        tree.release_height = 1.0
+        tree.tall_height = 1.0
         assert tree.navigate("page-up", 3) == (floyd - 2, None)
         tree.close()
 

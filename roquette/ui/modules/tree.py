@@ -10,7 +10,9 @@ A double-click (or Return) adds what the row is to the live playlist
 and plays it if nothing plays; the context menu appends, plays next or
 replaces; a row dragged to the playlist is appended. A release, a
 medium or an artist's releases are pinned to their versions, a track on
-its own or the singletons aren't (docs/PLAN.md, "Recording versions").
+its own or the singletons aren't: the best version plays. A track's
+versions, within it, are pinned too (docs/PLAN.md, "Recording
+versions").
 """
 
 import sqlite3
@@ -43,8 +45,8 @@ COVER_CACHE_BYTES = 4 << 20
 
 
 class TreeModel(LazyModel):
-    """The view's rows of the tree's (`ViewRows`: a release's row is two);
-    a release's cover is loaded when its row is shown."""
+    """The view's rows of the tree's (`ViewRows`: a release's row is two,
+    a version's too); a release's cover is loaded when its row is shown."""
 
     def __init__(
         self,
@@ -176,7 +178,7 @@ class TreeModule(Module):
                 collection, self.services.library, self.model.rows_loaded, self.ui.scale
             )
             # As the view shows it.
-            self.tree.release_height = 2.0
+            self.tree.tall_height = 2.0
             self.model.set_tree(self.tree)
             # The text of the view made before, if any.
             if self.view.query:
@@ -212,7 +214,7 @@ class TreeModule(Module):
         tree = self.tree
         if tree is None:
             return ""
-        texts = (tree.releases, tree.media, tree.tracks)
+        texts = (tree.releases, tree.media, tree.tracks, tree.versions)
         now = sum(t.reads_now for t in texts)
         reads = sum(t.reads for t in texts)
         covers = self.model.covers
@@ -417,5 +419,10 @@ def _plain_text(tree: Tree, row: int, title: str, detail: str) -> str:
     kind = tree.kind(row)
     if kind is Kind.ARTIST:
         return title
+    if kind is Kind.VERSION:
+        # The track it's a version of, and its release.
+        track = tree.parent(row)
+        text = tree.row(track)
+        return f"{_plain_text(tree, track, text.title, text.detail)} – {title}"
     artist = detail if kind is Kind.TRACK and detail else tree.context(row).artist
     return f"{artist or ''} – {title}"

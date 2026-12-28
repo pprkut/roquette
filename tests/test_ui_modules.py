@@ -438,6 +438,28 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
             "Pink Floyd – Wish You Were Here (hits)"
         )
         assert dragged(tree_drag(module, various + 1))[1] == "Various Artists – Hits"
+        # A track's versions are two of the view's rows each, and pinned.
+        count = model.row_count()
+        module._toggle(various + 2)
+        assert model.row_count() == count + 3 * 2
+        best = (items["Wish You Were Here (single)"],)
+        assert dragged(tree_drag(module, various + 3)) == (
+            DraggedTracks(best, True),
+            "Pink Floyd – Wish You Were Here (hits) – Wish You Were Here (1975)",
+        )
+        module._activate(various + 2)
+        module._activate(various + 3)
+        assert setup.actions.calls[-2:] == [
+            (
+                "append-if-stopped",
+                [items["Wish You Were Here (hits)"]],
+                False,
+                0,
+            ),
+            ("append-if-stopped", list(best), True, 0),
+        ]
+        module._toggle(various + 2)
+        assert model.row_count() == count
         module._select(99)
         module.tree.current = -1
         module._navigate("expand-all", 10)
