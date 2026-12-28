@@ -155,6 +155,37 @@ def test_counting(library: Library, beets_dir: Path) -> None:
     assert float(found["last_played"]) == 1_800_000_000
 
 
+def test_a_play_that_cant_be_counted(
+    library: Library,
+    beets_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The views aren't told of it: they show what's in the database."""
+    writable(beets_dir)
+    told: list[Sequence[int]] = []
+
+    def fail(*_: Any) -> None:
+        raise sqlite3.OperationalError("disk full")
+
+    async def main(service: LibraryService) -> None:
+        service.on_played = told.append
+        with monkeypatch.context() as patched:
+            patched.setattr(services, "store_fields", fail)
+            service.count_play(library.items["The Thin Ice"], 0)
+            # Writes are made one after another: this one's failed, too.
+            with pytest.raises(sqlite3.OperationalError):
+                await service.store(library.items["The Thin Ice"], lambda item: {})
+        service.count_play(library.items["Hey You"], 0)
+        async with asyncio.timeout(5):
+            while not told:
+                await asyncio.sleep(0.001)
+
+    with_service(main)
+    assert told == [[library.items["Hey You"]]]
+    assert "the play count couldn't be saved: disk full" in capsys.readouterr().err
+
+
 def test_statistics(library: Library, beets_dir: Path) -> None:
     """The rating and the plays of a track, read together; the views are
     told of a play once it's in the database."""
