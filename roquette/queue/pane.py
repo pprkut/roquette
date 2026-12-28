@@ -231,8 +231,6 @@ class PlaylistPane:
         """The row of the header `entry` is the first below; -1 if it
         isn't (any more)."""
         index = self.index(entry)
-        if index < 0:
-            return -1
         top = self._layout.top(index)
         return top if top != self._layout.row(index) else -1
 
@@ -454,7 +452,7 @@ class PlaylistPane:
         start: int,
         old_end: int,
         new_end: int,
-    ) -> Change | None:
+    ) -> Change:
         """The entries from `start` to `old_end` became those from
         `start` to `new_end`; the rows that differ. The entries next to
         them may be in other groups now: with a header more or less, or
@@ -488,8 +486,6 @@ class PlaylistPane:
         while min(old_rows, new_rows) > top and same(old_rows - 1, new_rows - 1):
             old_rows -= 1
             new_rows -= 1
-        if top == old_rows == new_rows:
-            return None
         return Change(top, old_rows - top, new_rows - top)
 
     def set_marker(self, entry: Entry | None, marker: Marker) -> list[int]:

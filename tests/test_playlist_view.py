@@ -41,7 +41,7 @@ def run(test: Test) -> None:
         player = FakePlayer()
         live.attach(player)
         actions = PlaylistActions(lambda: library, lambda: live)
-        view = PlaylistView(stub_window(), actions)
+        view = PlaylistView(stub_window(), actions, Inbox(asyncio.get_running_loop()))
         live.on_changed = view.changed
         view.set_live(live, library)
         try:
@@ -286,7 +286,7 @@ def test_before_the_live_playlist_is_there() -> None:
     async def test() -> None:
         library = FakeLibrary()
         actions = PlaylistActions(lambda: library, lambda: None)
-        view = PlaylistView(stub_window(), actions)
+        view = PlaylistView(stub_window(), actions, Inbox(asyncio.get_running_loop()))
         v = view.view
         v.press(0, False, False)
         v.release(0, False, False)
@@ -326,7 +326,7 @@ def test_text_read_through_the_reader() -> None:
         library.slow.set()
         live = LivePlaylist(library)
         actions = PlaylistActions(lambda: library, lambda: live)
-        view = PlaylistView(stub_window(), actions)
+        view = PlaylistView(stub_window(), actions, Inbox(asyncio.get_running_loop()))
         live.on_changed = view.changed
         view.set_live(live, library)
         await added(view, 1, 2)
@@ -348,12 +348,18 @@ def test_text_read_through_the_reader() -> None:
 
 def test_rating_before_the_live_playlist() -> None:
     """The library is still being opened: nothing to rate."""
-    view = PlaylistView(stub_window(), PlaylistActions(lambda: None, lambda: None))
-    ratings = FakeRatings(t1=6)
-    view.set_ratings(ratings)
-    view.view.rate(8)
-    assert ratings.stored == {1: 6}
-    view.close()
+
+    async def test() -> None:
+        actions = PlaylistActions(lambda: None, lambda: None)
+        inbox = Inbox(asyncio.get_running_loop())
+        view = PlaylistView(stub_window(), actions, inbox)
+        ratings = FakeRatings(t1=6)
+        view.set_ratings(ratings)
+        view.view.rate(8)
+        assert ratings.stored == {1: 6}
+        view.close()
+
+    asyncio.run(test())
 
 
 def test_rating_the_selection() -> None:

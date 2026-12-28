@@ -66,11 +66,10 @@ class PlaylistView:
         self,
         window: Any,
         actions: PlaylistActions,
-        inbox: Inbox | None = None,
+        inbox: Inbox,
         thumbnails: Path | None = None,
     ) -> None:
-        """`inbox` brings the covers from their worker; without one,
-        there are none."""
+        """`inbox` brings the covers from their worker."""
         self.window = window
         self.view: Any = window.Playlist
         self.inbox = inbox
