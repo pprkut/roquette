@@ -5,11 +5,10 @@
 entry, without the engine or the library.
 
 An entry is a recording (docs/PLAN.md, "Recording versions"): the item
-that was added, and whether it's pinned to that version. Tracks queued
+of the version that plays, and whether it's pinned to it. Tracks queued
 as part of a whole release are pinned, so gapless playback and album
 gain aren't broken by a version from another release; tracks added on
-their own aren't. Which version plays is `Playlist.version`: until the
-experiment of M11, the item that was added.
+their own aren't, and play the best version (`roquette.queue.versions`).
 
 The play order is the playlist's, or a shuffled one: of the tracks, or
 of the releases (runs of entries of the same release, whose order
@@ -47,8 +46,9 @@ class Entry:
     """A recording in the playlist; compared by identity, so the same
     track added twice is two entries."""
 
+    # The version that plays.
     item: PlaylistItem
-    # Pinned to `item`: no other version is swapped in (M11).
+    # Pinned to it: else a better version in the library takes its place.
     pinned: bool = False
 
 
@@ -134,8 +134,7 @@ class Playlist:
         return self._ghost is not None
 
     def version(self, entry: Entry) -> PlaylistItem:
-        """The version of the entry's recording that plays: the item that
-        was added. M11 adds the best version for entries not pinned."""
+        """The version of the entry's recording that plays."""
         return entry.item
 
     # The play order

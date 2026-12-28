@@ -709,6 +709,22 @@ def test_the_window_with_the_library_and_the_engine(
             window.playlist._dropped(slint.DataTransfer(), 0, True)
             await settle(window)
             assert [e.item.id for e in live.playlist] == [xtal, xtal]
+            # What a query found: a whole release keeps its versions, a
+            # track on its own is the best one's.
+            items = library.items
+            best = items["Wish You Were Here (single)"]
+            album = [items["Have a Cigar"], items["Wish You Were Here (album)"]]
+            window.play(album)
+            await settle(window)
+            assert [(e.item.id, e.pinned) for e in live.playlist] == [
+                (n, True) for n in album
+            ]
+            window.play([xtal, items["Wish You Were Here (hits)"]])
+            await settle(window)
+            assert [(e.item.id, e.pinned) for e in live.playlist] == [
+                (xtal, False),
+                (best, False),
+            ]
             finished: list[bool] = []
             window.on_autoscroll_finished = lambda: finished.append(True)
             window.start_autoscroll("covers", 4000.0)

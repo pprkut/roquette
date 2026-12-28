@@ -266,6 +266,7 @@ class MainWindow:
             replaygain=options.replaygain,
             gain_source=options.replaygain_source,
         )
+        live.versions = collection.versions
         live.playlist.repeat = Repeat(self._repeat)
         live.playlist.shuffle = Shuffle(self._shuffle)
         live.on_started = self._started
@@ -299,9 +300,11 @@ class MainWindow:
         self._show_counts(collection)
         self.host.set_collection(collection)
         self.transport.library_changed()
-        if self.live is not None:
+        live = self.live
+        if live is not None:
+            before, live.versions = live.versions, collection.versions
             self.playlist.library_changed()
-            self._spawn(self.live.reload())
+            self._spawn(live.reload(before))
 
     def _show_counts(self, collection: Collection) -> None:
         scale = self.options.scale
@@ -412,7 +415,7 @@ class MainWindow:
             self._restored = True
             return
         try:
-            entries, current = await file.load(library)
+            entries, current = await file.load(library, live.versions)
         except (OSError, LibraryError, sqlite3.Error) as error:
             # Not saved over either, until the next start.
             print(
@@ -440,8 +443,10 @@ class MainWindow:
 
     def play(self, ids: Sequence[int], start: int = 0) -> None:
         """Replace the live playlist with the tracks `ids` and play them
-        from `start` on, once they're looked up."""
-        self.actions.replace(ids, play=start)
+        from `start` on, once they're looked up. Whole releases and media
+        among them keep their versions."""
+        whole = self.collection.whole(ids) if self.collection is not None else False
+        self.actions.replace(ids, pinned=whole, play=start)
 
     def _started(self, source: QueuedSource, gain: AppliedGain) -> None:
         if self.tracker is not None and source.playable is not None:
