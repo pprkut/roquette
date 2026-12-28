@@ -365,9 +365,9 @@ def test_the_versions_of_a_track(library: Library) -> None:
         assert {tree.depth(r) for r in rows} == {tree.depth(wish) + 1}
         texts = [tree.row(r) for r in rows]
         assert [t.title for t in texts] == [
+            "Wish You Were Here (1975, single)",
             "Wish You Were Here (1975)",
-            "Wish You Were Here (1975)",
-            "Hits (2001)",
+            "Hits (2001, compilation)",
         ]
         assert [t.number for t in texts] == ["best", "", ""]
         assert texts[0].detail.startswith("FLAC · 24 bit / 96 kHz")

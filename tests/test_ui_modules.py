@@ -445,7 +445,8 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         best = (items["Wish You Were Here (single)"],)
         assert dragged(tree_drag(module, various + 3)) == (
             DraggedTracks(best, True),
-            "Pink Floyd – Wish You Were Here (hits) – Wish You Were Here (1975)",
+            "Pink Floyd – Wish You Were Here (hits)"
+            " – Wish You Were Here (1975, single)",
         )
         module._activate(various + 2)
         module._activate(various + 3)
