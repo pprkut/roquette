@@ -369,6 +369,13 @@ def test_recording_versions(library: Library, reader: ReadLibrary) -> None:
     assert len({id(v) for v in index.values()}) == 1
 
 
+def test_a_version_s_quality() -> None:
+    """What's known of it."""
+    text = recordings.VersionText(3, "Hits", 0, "MP3", 0, 44100, 320_000, 200.0)
+    assert (text.release, text.quality) == ("Hits", "MP3 · 44.1 kHz · 320 kbit/s")
+    assert recordings.VersionText(0, "Tag", 0, "", 0, 0, 0, 0.0).quality == ""
+
+
 def test_versions_by_quality_then_length() -> None:
     index = recordings.index_versions(
         [

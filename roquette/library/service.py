@@ -48,6 +48,7 @@ from roquette.library.index import (
 )
 from roquette.library.query import Query, Stopped, parse, query_ids
 from roquette.library.ratings import FIELD, field_value, read_ratings
+from roquette.library.recordings import VersionText, read_version_text
 from roquette.library.screen import ScreenReader
 from roquette.library.statistics import TrackStatistics, read_statistics
 from roquette.library.watch import DatabaseWatch
@@ -281,6 +282,16 @@ class LibraryService:
         wanted = list(ids)
         return await self._reader.run(lambda library: medium_text(library, wanted))
 
+    async def version_text(self, ids: Iterable[int]) -> dict[int, VersionText]:
+        """What tells the versions `ids` of a recording apart."""
+        wanted = list(ids)
+
+        def read(library: beets.library.Library) -> dict[int, VersionText]:
+            with library.transaction():
+                return read_version_text(library._connection(), wanted)
+
+        return await self._reader.run(read)
+
     def track_text_now(self, ids: Iterable[int]) -> dict[int, TrackText] | None:
         """`track_text` on the event loop's thread, without waiting: None
         while another program holds a lock (`roquette.library.screen`)."""
@@ -291,6 +302,9 @@ class LibraryService:
 
     def medium_text_now(self, ids: Iterable[int]) -> dict[int, MediumText] | None:
         return self.screen.medium_text(ids)
+
+    def version_text_now(self, ids: Iterable[int]) -> dict[int, VersionText] | None:
+        return self.screen.version_text(ids)
 
     async def playables(self, ids: Sequence[int]) -> list[Playable]:
         wanted = list(ids)

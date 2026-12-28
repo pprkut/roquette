@@ -343,14 +343,16 @@ class LivePlaylist:
 
         self._spawn(pick())
 
+    def can_unpin(self, entry: Entry) -> bool:
+        """Whether it's pinned to one of several versions, and can be
+        given another."""
+        several = entry.item.id in self.versions
+        return entry.pinned and several and self.changeable(entry)
+
     def unpin(self, entries: Iterable[Entry]) -> None:
-        """Have the entries play the best version again: those with
-        several, the others stay as they are."""
-        unpinned = [
-            e
-            for e in entries
-            if e.pinned and e.item.id in self.versions and self.changeable(e)
-        ]
+        """Have the entries that can play the best version again; the
+        others stay as they are."""
+        unpinned = [e for e in entries if self.can_unpin(e)]
         for entry in unpinned:
             entry.pinned = False
 

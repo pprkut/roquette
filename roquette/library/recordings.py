@@ -11,10 +11,13 @@ tracks to the ids of all versions, best first: 33 ms and 0.1 MiB for the
 dev library (docs/decisions/0003-library.md).
 """
 
+import sqlite3
 from collections.abc import Iterable
 from typing import NamedTuple
 
 import beets.library
+
+from roquette.library.index import rows_by_id
 
 # Formats as beets (mediafile) names them.
 LOSSLESS = frozenset({"FLAC", "ALAC", "WAVE", "AIFF", "APE", "WavPack", "TTA", "DSF"})
@@ -86,3 +89,57 @@ def index_versions(versions: Iterable[Version]) -> dict[int, tuple[int, ...]]:
         for track_id in ids:
             index[track_id] = ids
     return index
+
+
+class VersionText(NamedTuple):
+    """What the views show of a version."""
+
+    # The release it's on (0 for a singleton), and its year.
+    album_id: int
+    album: str
+    year: int
+    format: str
+    bitdepth: int
+    samplerate: int
+    bitrate: int
+    length: float
+
+    @property
+    def release(self) -> str:
+        """The release it's on: "Wish You Were Here (1975)"."""
+        name = self.album if self.album_id else "Singleton"
+        return f"{name} ({self.year})" if self.year else name
+
+    @property
+    def quality(self) -> str:
+        """What it's ranked by: "FLAC · 24 bit / 96 kHz · 2,810 kbit/s"."""
+        depth = f"{self.bitdepth} bit" if self.bitdepth else ""
+        rate = f"{self.samplerate / 1000:g} kHz" if self.samplerate else ""
+        sampling = " / ".join(part for part in (depth, rate) if part)
+        bitrate = f"{round(self.bitrate / 1000):,} kbit/s" if self.bitrate else ""
+        return " · ".join(part for part in (self.format, sampling, bitrate) if part)
+
+
+def read_version_text(
+    connection: sqlite3.Connection, ids: Iterable[int]
+) -> dict[int, VersionText]:
+    """The text of the versions `ids`; ids not in the library are left
+    out."""
+    sql = (
+        "SELECT id, album_id, album, year,"
+        " format, bitdepth, samplerate, bitrate, length"
+        " FROM items WHERE id IN ({})"
+    )
+    return {
+        row[0]: VersionText(
+            row[1] or 0,
+            row[2] or "",
+            row[3] or 0,
+            row[4] or "",
+            row[5] or 0,
+            row[6] or 0,
+            row[7] or 0,
+            row[8] or 0.0,
+        )
+        for row in rows_by_id(connection, sql, list(ids))
+    }

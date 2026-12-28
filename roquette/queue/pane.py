@@ -20,7 +20,10 @@ move; a header stands for its group's entries. One entry has the focus
 (the keyboard's), and one is the anchor of a range selected with Shift.
 The entry playing, or that Play would play, is marked (`Marker`).
 
-M11 shows the versions of a recording.
+An entry whose recording has several versions in the library can be
+expanded: a row for each version, best first, is below it, to pick the
+one that plays. They aren't entries: the keys and the selection pass
+over them.
 """
 
 import os
@@ -28,13 +31,15 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from enum import IntEnum
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from roquette.library.index import ReleaseText, TrackText
+from roquette.library.recordings import VersionText
 from roquette.library.statistics import TrackStatistics
 from roquette.modules.rows import BLOCK, RowText, format_length
 from roquette.queue.layout import Kind, Layout, Place
 from roquette.queue.playlist import Entry
+from roquette.queue.versions import Versions
 
 # The rows around the one shown last that Slint may have made: whose
 # text is read again after the library changed, and which are told of
@@ -77,6 +82,16 @@ class Row(NamedTuple):
     # Tells the rows apart, for the view's bindings (what a drag
     # carries): changes when another entry is in the row.
     key: int
+    # How many versions the track's recording has, 0 if it's the only
+    # one; whether they're shown below.
+    versions: int = 0
+    expanded: bool = False
+    # A version's row: whether it's the one that plays, what else there
+    # is to say of it, and whether another one can't be picked, as the
+    # entry is playing.
+    chosen: bool = False
+    note: str = ""
+    locked: bool = False
 
 
 class Change(NamedTuple):
@@ -99,6 +114,10 @@ class Texts(Protocol):
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None: ...
 
     async def statistics(self, ids: Iterable[int]) -> dict[int, TrackStatistics]: ...
+
+    async def version_text(self, ids: Iterable[int]) -> dict[int, VersionText]: ...
+
+    def version_text_now(self, ids: Iterable[int]) -> dict[int, VersionText] | None: ...
 
     def new_ratings(self, ids: Iterable[int]) -> dict[int, int]: ...
 
@@ -135,8 +154,29 @@ def _file_name(entry: Entry) -> str:
 
 
 # What a row waits for: the text of a track or a release, a track's
-# statistics, a release's cover.
-_TRACK, _RELEASE, _STATISTICS, _COVER = range(4)
+# statistics, a release's cover, the text of a version.
+_TRACK, _RELEASE, _STATISTICS, _COVER, _VERSION = range(5)
+
+# Which row of an entry's waits: its own, or the header of its group; or
+# one of its versions', from 1 on.
+_OWN, _ABOVE = 0, -1
+
+# The rows that are an entry's own.
+_ENTRIES = (Kind.TRACK, Kind.SINGLE)
+
+
+def _changed(old: Layout, new: Layout) -> range:
+    """The entries from the first to the last that differ in two layouts
+    of the same entries."""
+    differ = [
+        n
+        for n, (a, b, c, d) in enumerate(
+            zip(old.albums, new.albums, old.versions, new.versions, strict=True)
+        )
+        if a != b or c != d
+    ]
+    differ += [n for n, _ in old.expanded.items() ^ new.expanded.items()]
+    return range(min(differ), max(differ) + 1) if differ else range(0)
 
 
 class PlaylistPane:
@@ -147,6 +187,9 @@ class PlaylistPane:
         self._texts = texts
         self._entries: list[Entry] = []
         self._layout = Layout()
+        # The recordings with several versions, and the entries expanded.
+        self._versions: Versions = {}
+        self._expanded: set[Entry] = set()
         # Each entry's place, made when it's needed after a change.
         self._positions: dict[Entry, int] | None = None
         self.tracks: RowText[TrackText] = RowText(
@@ -164,13 +207,18 @@ class PlaylistPane:
             lambda ids: self._loaded(_STATISTICS, ids),
             read_now=texts.statistics_now,
         )
+        self.version_text: RowText[VersionText] = RowText(
+            texts.version_text,
+            lambda ids: self._loaded(_VERSION, ids),
+            read_now=texts.version_text_now,
+        )
         # The block of rows read ahead last.
         self._block = -1
         self._rows_loaded = rows_loaded
         # Rows shown without something (or with what it was before the
         # library changed), by what it is and its id: a row's entry, and
-        # whether it's the header of its group.
-        self._waiting: dict[tuple[int, int], set[tuple[Entry, bool]]] = {}
+        # which of its rows (`_OWN`, …).
+        self._waiting: dict[tuple[int, int], set[tuple[Entry, int]]] = {}
         self._shown = 0
         self.selected: set[Entry] = set()
         self.focus: Entry | None = None
@@ -200,7 +248,8 @@ class PlaylistPane:
         return self._layout.place(row) if 0 <= row < len(self._layout) else None
 
     def entry(self, row: int) -> Entry | None:
-        """The row's entry; a header's is the first of its group."""
+        """The row's entry; a header's is the first of its group, a
+        version's the one it's below."""
         place = self._place(row)
         return self._entries[place.entry] if place is not None else None
 
@@ -227,12 +276,18 @@ class PlaylistPane:
         index = self.index(entry)
         return self._layout.row(index) if index >= 0 else -1
 
-    def _header_of(self, entry: Entry) -> int:
-        """The row of the header `entry` is the first below; -1 if it
-        isn't (any more)."""
+    def _waiting_row(self, entry: Entry, which: int) -> int:
+        """The entry's own row, one of its versions', or the row of the
+        header `entry` is the first below; -1 if it isn't (any more)."""
+        row = self.row_of(entry)
+        if which == _OWN or row < 0:
+            return row
         index = self.index(entry)
-        top = self._layout.top(index)
-        return top if top != self._layout.row(index) else -1
+        if which == _ABOVE:
+            top = self._layout.top(index)
+            return top if top != row else -1
+        rows = self._layout.version_rows(index)
+        return rows[which - 1] if which <= len(rows) else -1
 
     @property
     def focus_row(self) -> int:
@@ -245,18 +300,31 @@ class PlaylistPane:
         index = self.index(self.focus)
         return self._layout.top(index) if index >= 0 else -1
 
+    @property
+    def focus_last(self) -> int:
+        """The last row to show with the focus': its last version's."""
+        index = self.index(self.focus)
+        if index < 0:
+            return -1
+        return self._layout.row(index) + len(self._layout.version_rows(index))
+
     def selected_indices(self) -> list[int]:
         """The places of the entries selected."""
         return sorted(n for n in map(self.index, self.selected) if n >= 0)
 
     def close(self) -> None:
-        for text in (self.tracks, self.releases, self.statistics):
+        for text in self.texts:
             text.close()
+
+    @property
+    def texts(self) -> tuple[RowText[Any], ...]:
+        """All that's read for the rows."""
+        return self.tracks, self.releases, self.statistics, self.version_text
 
     # The rows
 
     def row(self, row: int) -> Row:
-        kind, index = self._layout.place(row)
+        kind, index, version = self._layout.place(row)
         entry = self._entries[index]
         self.reads += 1
         self._shown = row
@@ -265,6 +333,8 @@ class PlaylistPane:
         key = id(entry) & 0x7FFFFFFF
         if kind is Kind.HEADER:
             return self._header(entry, key + 1)
+        if kind is Kind.VERSION:
+            return self._version(entry, version, key + 2 + version)
         item_id = entry.item.id
         text = self._text(_TRACK, self.tracks, item_id, entry)
         statistics = self._text(_STATISTICS, self.statistics, item_id, entry)
@@ -294,11 +364,41 @@ class PlaylistPane:
             selected=entry in self.selected,
             missing=missing,
             key=key,
+            versions=len(self._versions.get(item_id, ())),
+            expanded=index in self._layout.expanded,
+        )
+
+    def _version(self, entry: Entry, number: int, key: int) -> Row:
+        version = self._versions[entry.item.id][number]
+        text = self._text(_VERSION, self.version_text, version, entry, number + 1)
+        chosen = version == entry.item.id
+        title = detail = length = ""
+        if text is not None:
+            title, detail = text.release, text.quality
+            length = format_length(text.length)
+        else:
+            self.empty += 1
+        notes = ("best" if number == 0 else "", "pinned" * (chosen and entry.pinned))
+        return Row(
+            Kind.VERSION,
+            title,
+            detail,
+            "",
+            length,
+            0,
+            Marker.NONE,
+            False,
+            False,
+            key,
+            chosen=chosen,
+            note=", ".join(note for note in notes if note),
+            locked=entry is self.marked
+            and self.marker in (Marker.PLAYING, Marker.PAUSED),
         )
 
     def _header(self, entry: Entry, key: int) -> Row:
         album_id = entry.item.album_id
-        text = self._text(_RELEASE, self.releases, album_id, entry, header=True)
+        text = self._text(_RELEASE, self.releases, album_id, entry, _ABOVE)
         missing = text is None and self.releases.is_missing(album_id)
         title = detail = ""
         if text is not None:
@@ -318,7 +418,7 @@ class PlaylistPane:
         """What the row is as text, once it's read: "artist – title", or
         the title without an artist. Of what isn't in the library, the
         files' names."""
-        kind, index = self._layout.place(row)
+        kind, index, _ = self._layout.place(row)
         entry = self._entries[index]
         if kind is Kind.HEADER:
             album_id = entry.item.album_id
@@ -336,21 +436,21 @@ class PlaylistPane:
         """The album id and cover file (None if it has none) of the
         release a header or a single shows; None for other rows, a
         singleton, and a release whose text isn't read yet."""
-        kind, index = self._layout.place(row)
+        kind, index, _ = self._layout.place(row)
         entry = self._entries[index]
         album_id = entry.item.album_id
-        if kind is Kind.TRACK or not album_id:
+        if kind not in (Kind.HEADER, Kind.SINGLE) or not album_id:
             return None
-        header = kind is Kind.HEADER
-        text = self._text(_RELEASE, self.releases, album_id, entry, header=header)
+        which = _ABOVE if kind is Kind.HEADER else _OWN
+        text = self._text(_RELEASE, self.releases, album_id, entry, which)
         return (album_id, text.cover) if text is not None else None
 
     def wait_for_cover(self, row: int, album_id: int) -> None:
         """The row shows the release's cover once it's loaded
         (`cover_loaded`), wherever the row is by then."""
-        kind, index = self._layout.place(row)
+        kind, index, _ = self._layout.place(row)
         waiting = self._waiting.setdefault((_COVER, album_id), set())
-        waiting.add((self._entries[index], kind is Kind.HEADER))
+        waiting.add((self._entries[index], _ABOVE if kind is Kind.HEADER else _OWN))
 
     def cover_loaded(self, album_id: int) -> None:
         """`rows_loaded` is called with the rows waiting for it."""
@@ -362,13 +462,13 @@ class PlaylistPane:
         texts: RowText[T],
         text_id: int,
         entry: Entry,
-        header: bool = False,
+        which: int = _OWN,
     ) -> T | None:
-        """What the row of `entry`, or its group's header, shows; the row
+        """What one of the rows of `entry` (`_OWN`, …) shows; the row
         waits for what isn't there yet."""
         text = texts.get(text_id)
         if texts.is_stale(text_id) or (text is None and not texts.is_missing(text_id)):
-            self._waiting.setdefault((what, text_id), set()).add((entry, header))
+            self._waiting.setdefault((what, text_id), set()).add((entry, which))
         return text
 
     def _ahead(self, row: int) -> None:
@@ -380,23 +480,45 @@ class PlaylistPane:
         self._block = block
         tracks: list[int] = []
         releases: dict[int, None] = {}
+        versions: list[int] = []
         start = max(0, (block - 1) * BLOCK)
         for n in range(start, min(len(self._layout), (block + 2) * BLOCK)):
-            kind, index = self._layout.place(n)
+            kind, index, version = self._layout.place(n)
             item = self._entries[index].item
-            if kind is not Kind.HEADER:
+            if kind in _ENTRIES:
                 tracks.append(item.id)
-            if kind is not Kind.TRACK and item.album_id:
+            if kind in (Kind.HEADER, Kind.SINGLE) and item.album_id:
                 releases[item.album_id] = None
+            if kind is Kind.VERSION:
+                versions.append(self._versions[item.id][version])
         self.tracks.want(tracks)
         self.statistics.want(tracks)
         self.releases.want(releases)
+        self.version_text.want(versions)
 
-    def update(self, entries: Sequence[Entry]) -> Change | None:
-        """The live playlist's entries now; what changed in the rows,
-        None if nothing did."""
+    def _lay_out(self, entries: Sequence[Entry]) -> Layout:
+        expanded, versions = self._expanded, self._versions
+        if not expanded:
+            return Layout(entries)
+        return Layout(
+            entries,
+            {
+                n: len(versions[e.item.id])
+                for n, e in enumerate(entries)
+                if e in expanded and e.item.id in versions
+            },
+        )
+
+    def update(
+        self, entries: Sequence[Entry], versions: Versions | None = None
+    ) -> Change | None:
+        """The live playlist's entries now, and the recordings with
+        several versions if they changed; what changed in the rows, None
+        if nothing did."""
+        if versions is not None:
+            self._versions = versions
         old, new = self._entries, list(entries)
-        old_layout, layout = self._layout, Layout(new)
+        old_layout, layout = self._layout, self._lay_out(new)
         reselect, self._reselect = self._reselect, False
         common = min(len(old), len(new))
         start = 0
@@ -406,13 +528,15 @@ class PlaylistPane:
         while end < common - start and old[-1 - end] is new[-1 - end]:
             end += 1
         if start == len(old) == len(new):
-            if layout.albums == old_layout.albums:
+            # The library has the same entries on other releases, or
+            # they have other versions (or more, or fewer).
+            changed = _changed(old_layout, layout)
+            if not changed:
                 return None
-            # The library has the same entries on other releases: all the
-            # rows are compared.
             self._entries, self._layout = new, layout
             self._block = -1
-            return self._rows_changed(old, old_layout, 0, len(old), len(new))
+            end = changed.stop
+            return self._rows_changed(old, old_layout, changed.start, end, end)
         self._entries, self._layout = new, layout
         self._positions = None
         self._block = -1
@@ -420,6 +544,7 @@ class PlaylistPane:
         if removed:
             gone = set(removed).difference(new[start : len(new) - end])
             self.selected -= gone
+            self._expanded -= gone
             if self._waiting:
                 # The rows shown at most, unlike `gone` (a Clear's all).
                 self._waiting = {
@@ -478,7 +603,12 @@ class PlaylistPane:
             return (
                 before.kind is after.kind
                 and old[before.entry] is new[after.entry]
+                and before.version == after.version
                 and old_layout.albums[before.entry] == layout.albums[after.entry]
+                and (
+                    before.kind is Kind.HEADER
+                    or old_layout.versions[before.entry] == layout.versions[after.entry]
+                )
             )
 
         while top < min(old_rows, new_rows) and same(top, top):
@@ -494,15 +624,46 @@ class PlaylistPane:
             marker = Marker.NONE
         if entry is self.marked and marker is self.marker:
             return []
-        rows = {self.row_of(self.marked), self.row_of(entry)}
+        rows: set[int] = set()
+        for index in (self.index(self.marked), self.index(entry)):
+            if index >= 0:
+                # Its versions can be picked, or not.
+                rows.add(self._layout.row(index))
+                rows.update(self._layout.version_rows(index))
         self.marked, self.marker = entry, marker
-        return sorted(r for r in rows if r >= 0)
+        return sorted(rows)
+
+    # The versions
+
+    def is_expanded(self, entry: Entry | None) -> bool:
+        return self.index(entry) in self._layout.expanded
+
+    def toggle(self, entry: Entry) -> Change | None:
+        """Show the versions of the entry's recording, or hide them; the
+        rows inserted or removed, None if it's the only one."""
+        index = self.index(entry)
+        if index < 0 or entry.item.id not in self._versions:
+            return None
+        before = self._layout.version_rows(index)
+        self._expanded ^= {entry}
+        self._layout = self._lay_out(self._entries)
+        self._block = -1
+        after = self._layout.version_rows(index)
+        return Change(before.start, len(before), len(after))
+
+    def version(self, row: int) -> tuple[Entry, int] | None:
+        """The entry and the version (its track's id) of a version's row."""
+        place = self._place(row)
+        if place is None or place.kind is not Kind.VERSION:
+            return None
+        entry = self._entries[place.entry]
+        return entry, self._versions[entry.item.id][place.version]
 
     def library_changed(self) -> range:
         """The library changed: all is read again. Returns the rows
         around the ones shown, which show what it was before until
         then."""
-        for text in (self.tracks, self.releases, self.statistics):
+        for text in self.texts:
             text.refresh()
         self._waiting.clear()
         self._block = -1
@@ -521,7 +682,7 @@ class PlaylistPane:
         for row in self._around_shown():
             place = self._layout.place(row)
             item_id = self._entries[place.entry].item.id
-            if place.kind is not Kind.HEADER and item_id in changed:
+            if place.kind in _ENTRIES and item_id in changed:
                 rows.append(row)
                 shown.add(item_id)
         for item_id, rating in self._texts.new_ratings(changed).items():
@@ -540,9 +701,9 @@ class PlaylistPane:
 
     def _loaded(self, what: int, ids: Iterable[int]) -> None:
         rows = {
-            self._header_of(entry) if header else self.row_of(entry)
+            self._waiting_row(entry, which)
             for text_id in ids
-            for entry, header in self._waiting.pop((what, text_id), ())
+            for entry, which in self._waiting.pop((what, text_id), ())
         }
         rows.discard(-1)
         if rows:
@@ -560,7 +721,7 @@ class PlaylistPane:
             return [
                 row
                 for row in self._around_shown()
-                if (place := self._layout.place(row)).kind is not Kind.HEADER
+                if (place := self._layout.place(row)).kind in _ENTRIES
                 and self._entries[place.entry] in changed
             ]
         return sorted(r for r in map(self.row_of, changed) if r >= 0)
@@ -671,13 +832,15 @@ class PlaylistPane:
     def drop_at(self, position: float) -> tuple[int, int]:
         """Where something dropped at `position` (in rows from the top)
         goes: before which entry (their number: the end), and the row it
-        would be before. A header's is before its group, a row's nearer
-        half decides."""
+        would be before. A header's is before its group, a version's after
+        its entry; for an entry's row, the nearer half decides."""
         row = max(0, int(position))
         place = self._place(row)
         if place is None:
             index = len(self._entries)
-        elif place.kind is Kind.HEADER or position - row < 0.5:
+        elif place.kind is Kind.HEADER or (
+            place.kind is not Kind.VERSION and position - row < 0.5
+        ):
             index = place.entry
         else:
             index = place.entry + 1
