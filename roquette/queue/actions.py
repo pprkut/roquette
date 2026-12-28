@@ -4,8 +4,9 @@
 """What the modules do to the live playlist (`roquette.modules.host.Actions`),
 and the playlist's pane with what's dropped on it.
 
-Tracks are added by id: their items are looked up on the library's
-reader first, then added. An "append" with `if_stopped` plays what it
+Tracks are added by id: the versions to add are chosen
+(`roquette.queue.versions`), their items looked up on the library's
+reader, then added. An "append" with `if_stopped` plays what it
 adds only if nothing plays (or is paused) by then. A later "replace"
 wins over one whose look-up was slower, wherever it was held up.
 """
@@ -17,6 +18,7 @@ from typing import Any, Protocol
 from roquette.library.index import PlaylistItem
 from roquette.queue.live import LivePlaylist
 from roquette.queue.playlist import Entry
+from roquette.queue.versions import choose
 
 
 class Library(Protocol):
@@ -99,20 +101,20 @@ class PlaylistActions:
         request = self._replaces
 
         async def add() -> None:
-            items = await library.playlist_items(wanted)
+            live = self._live()
+            chosen = choose(wanted, pinned, live.versions if live is not None else {})
+            items = await library.playlist_items(chosen.ids)
             live = self._live()
             if live is None or not items or request != self._replaces:
                 return
-            flags = pinned
-            if not isinstance(pinned, bool):
-                # The items found, by id: some may be gone.
-                by_id = dict(zip(wanted, pinned, strict=True))
-                flags = [by_id.get(item.id, False) for item in items]
+            # The items found, by id: some may be gone.
+            by_id = dict(zip(chosen.ids, chosen.pinned, strict=True))
+            flags = [by_id[item.id] for item in items]
             offset = None
             # Whether something plays once the tracks are there.
             play_now = None if if_stopped and not live.stopped else play
             if play_now is not None and 0 <= play_now < len(wanted):
-                first = wanted[play_now]
+                first = chosen.ids[chosen.places[play_now]]
                 offset = next((n for n, i in enumerate(items) if i.id == first), 0)
             if how == "replace":
                 # Shuffled, what plays comes first in the play order.

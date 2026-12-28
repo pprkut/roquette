@@ -87,6 +87,24 @@ class Collection:
         group = self.groups.of_album(album_id)
         return [] if group is None else self._group_tracks(group)
 
+    def whole(self, ids: Iterable[int]) -> list[bool]:
+        """For each of the tracks `ids`, whether all of its release, or
+        of its medium, is among them. A single track isn't a whole one."""
+        wanted = list(ids)
+        among = set(wanted)
+        tracks = self.index.tracks
+        found: set[int] = set()
+        for group in range(len(self.groups)):
+            if not self.groups.album_ids[group]:
+                continue
+            media = grouping.media(tracks, self.groups, group)
+            spans = [range(medium.start, medium.stop) for medium in media]
+            for span in (*spans, self.groups.tracks(group)):
+                on_it = tracks.ids[span.start : span.stop]
+                if len(on_it) > 1 and among.issuperset(on_it):
+                    found.update(on_it)
+        return [i in found for i in wanted]
+
     def _group_tracks(self, group: int) -> list[int]:
         span = self.groups.tracks(group)
         return self.index.tracks.ids[span.start : span.stop].tolist()

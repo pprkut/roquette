@@ -24,6 +24,11 @@ The live playlist owns the current entry, not the engine, whose
 plays it from its start. "Stop after the current track" ends the plan
 at the current entry, so the engine finishes there; once it has, the
 entry that would have played is current, and the flag is cleared.
+
+An entry that isn't pinned plays the best version of its recording
+(`versions`): the one added is chosen before (`roquette.queue.actions`),
+and `reload` changes it when the library has a better one. The entry
+that plays keeps its version, and can't be given another (`changeable`).
 """
 
 import asyncio
@@ -36,6 +41,7 @@ from roquette.library.index import Playable, PlaylistItem
 from roquette.playback.gain import AppliedGain, Mode
 from roquette.playback.source import Source, State, Upcoming
 from roquette.queue.playlist import Entry, Playlist, Repeat, Shuffle
+from roquette.queue.versions import Versions, best, follow_best
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +114,8 @@ class LivePlaylist:
         # "auto" or a `Mode`'s value; "beets" or "tags".
         self.replaygain = replaygain
         self.gain_source = gain_source
+        # The recordings with several versions in the library.
+        self.versions: Versions = {}
         self.player: Player | None = None
         # A source of the playlist became audible.
         self.on_started: Callable[[QueuedSource, AppliedGain], None] | None = None
@@ -282,22 +290,79 @@ class LivePlaylist:
             return [Entry(item, pinned) for item in items]
         return [Entry(item, flag) for item, flag in zip(items, pinned, strict=True)]
 
-    async def reload(self) -> None:
+    async def reload(self, before: Versions | None = None) -> None:
         """Read the entries' items again, after the library changed: the
         files may have moved, tracks may be gone (they're skipped) or
-        back."""
+        back. Entries that aren't pinned play the best version there is
+        now, also when theirs is gone: `before` are the versions from
+        before the change."""
+        gone = before or {}
         entries = list(self.playlist)
-        found = await self.library.playlist_items([e.item.id for e in entries])
+
+        def wanted(entry: Entry) -> list[int]:
+            """The versions the entry may play, the first one found."""
+            item_id = entry.item.id
+            if entry.pinned or not self.changeable(entry):
+                return [item_id]
+            known = (item_id, *gone.get(item_id, ()))
+            return [*(best(self.versions, i) for i in known), item_id]
+
+        ids = dict.fromkeys(i for entry in entries for i in wanted(entry))
+        found = await self.library.playlist_items(list(ids))
         items = {item.id: item for item in found}
         for entry in entries:
-            item = items.get(entry.item.id)
+            # Again: it may have been given a version meanwhile, or play.
+            item = next((items[i] for i in wanted(entry) if i in items), None)
             if item is not None:
                 entry.item = item
-        self._missing = {e.item.id for e in entries if e.item.id not in items}
+        now = {e.item.id for e in entries}
+        self._missing = {i for i in now if i in ids and i not in items}
         # The plan's files again, except the playing one's.
         playing = self._source.playable if self._source is not None else None
         self._playables = {playing.id: playing} if playing is not None else {}
         self._changed()
+
+    # Versions
+
+    def changeable(self, entry: Entry) -> bool:
+        """Whether the entry can be given another version: not while it
+        plays or is paused, or is about to."""
+        if self._pending is not None and self._pending[0] is entry:
+            return False
+        return self._source is None or self._source.entry is not entry
+
+    def pick(self, entry: Entry, version: int) -> None:
+        """Pin the entry to the version of its recording with the id
+        `version`, once it's looked up."""
+
+        async def pick() -> None:
+            items = await self.library.playlist_items([version])
+            if items and entry in self.playlist and self.changeable(entry):
+                entry.item, entry.pinned = items[0], True
+                self._changed()
+
+        self._spawn(pick())
+
+    def unpin(self, entries: Iterable[Entry]) -> None:
+        """Have the entries play the best version again: those with
+        several, the others stay as they are."""
+        unpinned = [
+            e
+            for e in entries
+            if e.pinned and e.item.id in self.versions and self.changeable(e)
+        ]
+        for entry in unpinned:
+            entry.pinned = False
+
+        async def follow() -> None:
+            found = await follow_best(self.library, unpinned, self.versions)
+            for entry, item in found.items():
+                if not entry.pinned and self.changeable(entry):
+                    entry.item = item
+            self._changed()
+
+        if unpinned:
+            self._spawn(follow())
 
     # Playing
 

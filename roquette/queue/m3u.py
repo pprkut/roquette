@@ -11,10 +11,11 @@ other players ignore:
     #ROQUETTE:item=1234 pinned current
     /mnt/media/Music/Pink Floyd/Wish You Were Here/04 Wish You Were Here.flac
 
-`item` is the beets item's id: a file that has moved since (`beet mv`
-while roquette didn't run) is found by it. `pinned` pins the entry to
-that version, `current` is the current entry. Paths are bytes in beets;
-ones that aren't UTF-8 are kept as they are (surrogate escapes).
+`item` is the id of the beets item, the version that plays: a file that
+has moved since (`beet mv` while roquette didn't run) is found by it.
+`pinned` pins the entry to that version, `current` is the current entry.
+Paths are bytes in beets; ones that aren't UTF-8 are kept as they are
+(surrogate escapes).
 
 The file is written a little after each change, on the thread of the
 state files, and when roquette closes; atomically, so a crash leaves the
@@ -30,6 +31,7 @@ from typing import NamedTuple, Protocol
 
 from roquette.library.index import PlaylistItem
 from roquette.queue.playlist import Entry, Playlist
+from roquette.queue.versions import Versions, follow_best
 from roquette.saving import SAVE_DELAY, LaterFile, StateThread, write_atomically
 from roquette.threads import Inbox
 
@@ -126,12 +128,13 @@ class Library(Protocol):
 
 
 async def entries(
-    library: Library, saved: Sequence[Saved]
+    library: Library, saved: Sequence[Saved], versions: Versions | None = None
 ) -> tuple[list[Entry], int | None]:
     """The entries of a saved playlist in the library, and the position
     of the current one. An entry is its item if that's still the file,
     else the file's item; else its item, the file moved; files beets
-    doesn't know are left out."""
+    doesn't know are left out. One that isn't pinned becomes the best of
+    its recording's `versions`."""
     by_path = await library.playlist_items_by_path([s.path for s in saved])
     ids = [s.item for s in saved if s.item is not None]
     by_id = {i.id: i for i in await library.playlist_items(ids)} if ids else {}
@@ -151,6 +154,8 @@ async def entries(
             "%d tracks of the live playlist aren't in the library",
             len(saved) - len(found),
         )
+    for entry, better in (await follow_best(library, found, versions or {})).items():
+        entry.item = better
     return found, current
 
 
@@ -175,6 +180,8 @@ class PlaylistFile(LaterFile[Playlist, list[Saved]]):
             delay=delay,
         )
 
-    async def load(self, library: Library) -> tuple[list[Entry], int | None]:
+    async def load(
+        self, library: Library, versions: Versions | None = None
+    ) -> tuple[list[Entry], int | None]:
         saved = await self.thread.run(self._inbox, lambda: read(self.path))
-        return await entries(library, saved)
+        return await entries(library, saved, versions)
