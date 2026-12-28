@@ -34,7 +34,7 @@ class ReleaseCovers:
         self,
         size: int,
         thumbnails: Path | None,
-        inbox: Inbox | None,
+        inbox: Inbox,
         cache_bytes: int,
         loaded: Callable[[int], None],
     ) -> None:
@@ -100,8 +100,6 @@ class ReleaseCovers:
         self._wanted.clear()
 
     def _request(self, album_id: int, path: Path) -> None:
-        if self._inbox is None:
-            return
         self._wanted[album_id] = path
         if self._loader is None:
             inbox = self._inbox

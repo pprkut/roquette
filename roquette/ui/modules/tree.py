@@ -48,10 +48,10 @@ class TreeModel(LazyModel):
 
     def __init__(
         self,
-        size: int = 40,
-        thumbnails: Path | None = None,
-        inbox: Inbox | None = None,
-        cache_bytes: int = COVER_CACHE_BYTES,
+        size: int,
+        thumbnails: Path | None,
+        inbox: Inbox,
+        cache_bytes: int,
     ) -> None:
         super().__init__()
         self.tree: Tree | None = None
