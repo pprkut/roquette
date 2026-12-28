@@ -89,7 +89,66 @@ library first:
 
 ## Measurements
 
-Not finished yet: `just measure` against `master` is still running.
+The view models with the whole fake library (11,800 tracks, 1,148 of them
+with other versions), in the container, medians, run twice each with the
+same result within 5 %:
+
+| what | `master` | M11 |
+|---|---|---|
+| playlist: an entry appended or removed | 2.2 ms | 3.3 ms |
+| playlist: 20 rows, their block not read yet | 1.7 ms | 1.7 ms |
+| playlist: 20 rows, read before | 0.27 ms | 0.30 ms |
+| playlist: the versions of an entry shown or hidden | | 2.9 ms |
+| playlist: the items read again after the library changed | 81 ms | 97 ms |
+| tree: all expanded, 13,974 rows | 5.6 ms | 11.9 ms |
+| tree: 20 rows, read before | 0.06 ms | 0.07 ms |
+| tree: the versions of a track shown or hidden | | 0.01 ms |
+
+`just measure` under Xvfb (FemtoVG on llvmpipe) on the fake library,
+`master` (51643fb) and M11 (61a71df) in turns: startup the median of 5
+starts in ms from starting `python3`, idle for 8 s after 5 s. Two figures
+in a cell are two runs; the runs with the playlist queued were made once.
+
+| variant | what | `master` | M11 |
+|---|---|---|---|
+| software | window created | 549.4, 435.7 | 446.6, 427.9 |
+| software | library loaded | 762.9, 578.3 | 598.0, 572.2 |
+| software | the floor's RSS MiB | 90.9, 91.1 | 91.1, 91.0 |
+| software | idle RSS MiB | 129.8, 129.9 | 131.2, 131.1 |
+| software | idle RSS MiB, 11,800 entries queued | 149.9 | 151.0 |
+| software | the playlist scrolled, fps median / min (CPU %) | 62 / 59 (83) | 62 / 61 (68) |
+| femtovg | window created | 409.5, 394.3 | 412.1, 474.9 |
+| femtovg | library loaded | 639.9, 552.9 | 584.9, 670.3 |
+| femtovg | the floor's RSS MiB | 187.3, 187.2 | 187.4, 187.3 |
+| femtovg | idle RSS / PSS MiB | 243.2 / 219.0, 243.8 / 219.5 | 245.1 / 220.9, 244.0 / 219.8 |
+| femtovg | idle RSS / PSS MiB, 11,800 entries queued | 268.2 / 244.0 | 265.7 / 241.5 |
+| femtovg | the playlist scrolled, fps median / min (CPU %) | 60 / 54 (141) | 58 / 52 (140) |
+
+With the software renderer only, the tests' library playing into a
+fakesink (15 s, two runs each), and the modules scrolled (one run each):
+
+| what | `master` | M11 |
+|---|---|---|
+| playing, shown: CPU % | 1.4, 1.5 | 1.6, 1.4 |
+| playing, shown: wake-ups/s, all / main | 45.0 / 10.7, 49.1 / 11.2 | 46.1 / 10.4, 48.0 / 11.3 |
+| playing, shown: RSS MiB | 135.3, 134.3 | 136.7, 136.1 |
+| tree, fps median / min (CPU %) | 62 / 62 (72) | 62 / 61 (87) |
+| tree 10×, fps median / min (CPU %) | 59 / 42 (94) | 58 / 46 (95) |
+| covers cold, fps median / min (CPU %) | 62 / 62 (97) | 62 / 62 (87) |
+| covers warm, fps median / min (CPU %) | 62 / 62 (37) | 62 / 61 (35) |
+
+- **The container was slower and less even** than for M10 (its `master`
+  started in about 290 ms): compare only the two columns. The startup
+  times of one version differ by up to 180 ms between runs, more than
+  the versions do, so a small change in startup wouldn't show.
+- **Memory**: about 1 to 1.5 MiB more.
+- **Idle CPU** is 0 %, playing and scrolling are the same within the
+  runs' spread, every row with its text when it's shown (0 empty). The
+  tree's scroll took more CPU in its one run (87 against 72 %), at the
+  same frame rate; the covers' took less.
+- **Laying out the rows** takes longer, as each track's versions are
+  looked up: 1 ms for a change of a playlist of the whole library, 6 ms
+  for the whole tree expanded.
 
 ## Consequences and open issues
 
@@ -109,3 +168,10 @@ Not finished yet: `just measure` against `master` is still running.
   aren't pinned changed to the best version, at the first start.
 - **The screenshots** in `docs/screenshots/` are older than the triangles.
 - **Not tried on the desktop**: a GPU, Wayland, the dev library.
+- **playbin3's deadlock in a restart**
+  (`docs/decisions/0004-playback-engine.md`) ended several test runs
+  here, with GStreamer 1.24: `test_the_same_file_twice`
+  (`tests/test_playback.py`) gets stuck in `set_state`, until the tests'
+  watchdog aborts. It isn't M11's, which doesn't change the engine: the
+  test's scenario in a loop, six processes at once, got stuck in each,
+  after 6 to 151 runs on `master` and 39 to 472 here.

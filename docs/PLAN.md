@@ -634,8 +634,11 @@ ReplayGain, within the budgets, including the 8-hour run.
   cover, release, album artist and year, then multi-line track rows with
   rating, length and the track artist where it differs; editable ratings;
   play-count/last-played hints.
-- **M11 — Recording versions (experiment).** *(in progress, see
-  `docs/decisions/0016-recording-versions.md`)* The dropdown of versions in the playlist, the "best version" rule, pinning,
+- **M11 — Recording versions (experiment).** *(done: an entry that isn't
+  pinned plays the best version, the versions are rows below the entry
+  and within the tree's tracks, the rule is still to be judged on the dev
+  library, see `docs/decisions/0016-recording-versions.md`)* The
+  dropdown of versions in the playlist, the "best version" rule, pinning,
   and the edge cases from "Recording versions". Then the same grouping in
   the tree. Ends with a decision record: what stays, what changes, what's
   dropped.
