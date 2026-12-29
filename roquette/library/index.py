@@ -354,6 +354,14 @@ def read_track_text(
     }
 
 
+def release_types(albumtypes: Any, albumtype: Any) -> tuple[str, ...]:
+    """A release's types, of its columns: `albumtypes`, or the one type
+    releases have that were imported before beets had those."""
+    field = beets.library.Album._fields["albumtypes"]
+    types = field.from_sql(albumtypes) if albumtypes else [albumtype]
+    return tuple(_str(t) for t in types if t)
+
+
 def read_release_text(
     connection: sqlite3.Connection, ids: Iterable[int]
 ) -> dict[int, ReleaseText]:
@@ -364,21 +372,18 @@ def read_release_text(
         " original_year, albumtypes, albumtype, albumdisambig"
         " FROM albums WHERE id IN ({})"
     )
-    fields = beets.library.Album._fields
-    artpath, albumtypes = fields["artpath"], fields["albumtypes"]
+    artpath = beets.library.Album._fields["artpath"]
     found = {}
     # Paths are stored relative to the music directory.
     for row in rows_by_id(connection, sql, list(ids)):
         cover = artpath.from_sql(row[4])
-        # Releases imported before beets had `albumtypes` have one type.
-        types = albumtypes.from_sql(row[6]) if row[6] else [row[7]]
         found[_int(row[0])] = ReleaseText(
             _str(row[1]),
             _str(row[2]),
             _int(row[3]),
             Path(os.fsdecode(cover)) if cover else None,
             _int(row[5]),
-            tuple(_str(t) for t in types if t),
+            release_types(row[6], row[7]),
             _str(row[8]),
         )
     return found

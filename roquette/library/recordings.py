@@ -278,10 +278,15 @@ def version_detail(
     return " · ".join(part for part in parts if part)
 
 
-def _sampling(version: VersionText) -> str:
-    depth = f"{version.bitdepth} bit" if version.bitdepth else ""
-    rate = f"{version.samplerate / 1000:g} kHz" if version.samplerate else ""
+def sampling(bitdepth: int, samplerate: int) -> str:
+    """ "16 bit / 44.1 kHz", without what's 0 (unknown)."""
+    depth = f"{bitdepth} bit" if bitdepth else ""
+    rate = f"{samplerate / 1000:g} kHz" if samplerate else ""
     return " / ".join(part for part in (depth, rate) if part)
+
+
+def _sampling(version: VersionText) -> str:
+    return sampling(version.bitdepth, version.samplerate)
 
 
 def _lossy_bitrate(version: VersionText) -> str:

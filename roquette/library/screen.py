@@ -39,6 +39,7 @@ from roquette.library.index import (
 )
 from roquette.library.ratings import read_ratings
 from roquette.library.recordings import VersionText, read_version_text
+from roquette.library.releases import ReleaseDetails, read_release_details
 from roquette.library.statistics import TrackStatistics, read_statistics
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,10 @@ class ScreenReader:
     def release_text(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         wanted = list(ids)
         return self._read(lambda connection: read_release_text(connection, wanted))
+
+    def release_details(self, ids: Iterable[int]) -> dict[int, ReleaseDetails] | None:
+        wanted = list(ids)
+        return self._read(lambda connection: read_release_details(connection, wanted))
 
     def medium_text(self, ids: Iterable[int]) -> dict[int, MediumText] | None:
         wanted = list(ids)
