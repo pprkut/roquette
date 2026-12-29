@@ -114,6 +114,44 @@ def test_rating(library: Library, beets_dir: Path) -> None:
     assert fields(library, "The Thin Ice")["fmps_rating"] == "0.7"
 
 
+def test_the_versions_of_a_recording_are_rated_together(
+    library: Library, beets_dir: Path
+) -> None:
+    writable(beets_dir)
+    names = [f"Wish You Were Here ({name})" for name in ("album", "single", "hits")]
+    album, single, hits = (library.items[name] for name in names)
+    hey = library.items["Hey You"]
+    connection = sqlite3.connect(library.path)
+    with connection:
+        connection.execute(
+            "INSERT INTO item_attributes (entity_id, key, value)"
+            " VALUES (?, 'fmps_rating', '0.4')",
+            (hits,),
+        )
+    connection.close()
+    told: list[Sequence[int]] = []
+
+    async def main(service: LibraryService) -> None:
+        service.on_rated = told.append
+        await service.collection()
+        # Until then each has its own.
+        assert service.ratings_now([album, hits]) == {album: 0, hits: 4}
+        service.rate([album, hey], 7)
+        assert told[0][:2] == [album, hey]
+        assert sorted(told[0]) == sorted([album, hey, single, hits])
+        everything = dict.fromkeys([album, single, hits, hey], 7)
+        assert service.ratings_now(everything) == everything
+        await written(service)
+        assert service.ratings_now(everything) == everything
+        # Cleared together, too, whichever is.
+        service.rate([hits], 0)
+        await written(service)
+
+    with_service(main)
+    assert not any("fmps_rating" in fields(library, name) for name in names)
+    assert fields(library, "Hey You")["fmps_rating"] == "0.7"
+
+
 def test_a_rating_that_cant_be_saved(
     library: Library,
     beets_dir: Path,

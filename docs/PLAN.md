@@ -209,7 +209,9 @@ recording).
   the versions of its recording within it. (Showing a recording only
   once was dropped: releases would have holes.)
 - Tracks without a recording ID are their own group.
-- **Open:** whether versions share a rating.
+- **A recording has one rating.** Setting or clearing it does so for all
+  its versions; a track shows its own, also while the others have another
+  or none from before.
 
 The UI was an experiment (M11); what stays, what changed and what was
 dropped is in `docs/decisions/0016-recording-versions.md`. The data model
