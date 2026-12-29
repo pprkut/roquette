@@ -31,8 +31,9 @@ be judged on the dev library**; `just versions-report` is for that.
 - **Whole releases, and whole media, are pinned**, those that a query
   given to `--play` finds too, unless it's a release of a single track.
 - **The versions are shown below the entry**, the best first, once its
-  triangle is clicked (or with Right): the release with its year and
-  type, and the quality. A click on one picks it, which pins the entry.
+  triangle is clicked (or with Right): the release with its cover, the
+  length, and what's different about it (see "A version's row"). A click
+  on one picks it, which pins the entry.
 - **The entry that plays can't be changed.** It keeps its version when
   the library changes too, until the library is read again after it
   played.
@@ -63,6 +64,29 @@ be judged on the dev library**; `just versions-report` is for that.
   the others. A track stays under every release it's on. That leaves
   M12's Browse module nothing to group: its release pages can show a
   track's versions as the tree does.
+
+## A version's row
+
+The first try showed the release with its year and type, the format, bit
+depth, sample rate, bitrate and length. In the dev library (2026-12-29:
+491 recordings in several versions, 1,064 tracks) little of that tells
+versions apart: all are FLAC, the depth or the rate differs in 21
+recordings, and the bitrate in 439 but says little (see "The rule"). So
+the row shows:
+
+- the **cover** and the **name of the release**, and the length. The
+  cover is there to look at, not to tell versions apart. No year, type or
+  album artist: they're the release's, not the track's;
+- below, only **what's different**:
+  - the release's **disambiguation**, if another version is on a release
+    of the same name, and its **country** if that isn't enough. The name
+    alone leaves versions of 74 recordings looking the same, the
+    disambiguation 22, both one (two pressings of a single). They're
+    here and not after the name, as the pane is too narrow for both;
+  - the **title** and the **artist** where they aren't the track's it's
+    shown below, other than in case, punctuation or "&" for "and";
+  - the **bit depth and sample rate** if the versions differ in them, the
+    **format** and the **bitrate** only if one is lossy.
 
 ## The rule
 

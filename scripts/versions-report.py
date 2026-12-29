@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from roquette.library import config, database, recordings
 from roquette.library.config import LibraryError
-from roquette.library.recordings import Version, VersionText
+from roquette.library.recordings import Version
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -71,10 +71,11 @@ def report(library: database.ReadLibrary, listed: bool, by: str | None) -> None:
     # Each recording's versions once, the best first.
     groups = list(dict.fromkeys(recordings.index_versions(versions.values()).values()))
     with library.transaction() as tx:
-        texts = recordings.read_version_text(library._connection(), versions)
-        titles = {
-            row[0]: f"{row[1]} – {row[2]}"
-            for row in tx.query("SELECT id, artist, title FROM items")
+        rows = {
+            row[0]: row[1:]
+            for row in tx.query(
+                "SELECT id, artist, title, album_id, album, year, albumtype FROM items"
+            )
             if row[0] in versions
         }
         rated = {
@@ -93,13 +94,15 @@ def report(library: database.ReadLibrary, listed: bool, by: str | None) -> None:
         criterion = decided_by(best, second)
         decided[criterion] += 1
         lossless[criterion] += best.format in recordings.LOSSLESS
-        years = [texts[i].year for i in ids if texts[i].year]
-        newer += bool(years) and texts[ids[0]].year > min(years)
+        years = [rows[i][4] for i in ids if rows[i][4]]
+        newer += bool(years) and (rows[ids[0]][4] or 0) > min(years)
         unrated += ids[0] not in rated and not rated.isdisjoint(ids)
         if listed and by in (None, criterion):
-            print(f"{titles[ids[0]]}  (decided by: {criterion})")
+            artist, title = rows[ids[0]][:2]
+            print(f"{artist} – {title}  (decided by: {criterion})")
             for i in ids:
-                print(f"    {line(texts[i])}{'  rated' if i in rated else ''}")
+                note = "  rated" if i in rated else ""
+                print(f"    {line(versions[i], *rows[i][2:])}{note}")
     if listed:
         print()
 
@@ -111,9 +114,15 @@ def report(library: database.ReadLibrary, listed: bool, by: str | None) -> None:
     print(f"the best isn't rated, but another version is: {unrated}")
 
 
-def line(text: VersionText) -> str:
-    minutes, seconds = divmod(round(text.length), 60)
-    return f"{text.release}  {text.quality}  {minutes}:{seconds:02}"
+def line(version: Version, album_id: int, album: str, year: int, albumtype: str) -> str:
+    """The version's release, what it's ranked by, and its length."""
+    known = ", ".join(str(part) for part in (year, albumtype) if part)
+    minutes, seconds = divmod(round(version.length), 60)
+    return (
+        f"{album if album_id else 'Singleton'} ({known})  {version.format}"
+        f" · {version.bitdepth} bit / {version.samplerate / 1000:g} kHz"
+        f" · {round(version.bitrate / 1000):,} kbit/s  {minutes}:{seconds:02}"
+    )
 
 
 if __name__ == "__main__":

@@ -101,7 +101,9 @@ class FakeLibrary:
 
     def version_text_now(self, ids: Iterable[int]) -> dict[int, VersionText]:
         return {
-            i: VersionText(3, "Album", 1973, "FLAC", 16, 44100, 900_000, 60.0)
+            i: VersionText(
+                3, "Album", "", "", f"T{i}", "A", "FLAC", 16, 44100, 900_000, 60.0
+            )
             for i in ids
         }
 

@@ -365,13 +365,24 @@ def test_the_versions_of_a_track(library: Library) -> None:
         assert {tree.depth(r) for r in rows} == {tree.depth(wish) + 1}
         texts = [tree.row(r) for r in rows]
         assert [t.title for t in texts] == [
-            "Wish You Were Here (1975, single)",
-            "Wish You Were Here (1975)",
-            "Hits (2001, compilation)",
+            "Wish You Were Here",
+            "Wish You Were Here",
+            "Hits",
         ]
         assert [t.number for t in texts] == ["best", "", ""]
-        assert texts[0].detail.startswith("FLAC · 24 bit / 96 kHz")
-        assert texts[2].detail.startswith("MP3")
+        assert [t.detail for t in texts] == [
+            "Wish You Were Here (single) · FLAC · 24 bit / 96 kHz",
+            "FLAC · 16 bit / 44.1 kHz",
+            "Wish You Were Here (hits) · MP3 · 320 kbit/s · 44.1 kHz",
+        ]
+        # The covers of the releases they're on.
+        covers = [tree.cover(r) for r in rows]
+        assert [c and c[0] for c in covers] == [
+            albums[("Wish You Were Here", "single")],
+            albums[("Wish You Were Here", "album")],
+            albums[("Hits", "compilation")],
+        ]
+        assert tree.cover(wish) is None
         assert all(t.length and not t.expandable for t in texts)
         # The track is of its recording, a version is itself, on its own
         # release.

@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import NamedTuple, Protocol
 
 from roquette.library.index import MediumText, ReleaseText, TrackText
-from roquette.library.recordings import VersionText
+from roquette.library.recordings import VersionText, version_detail
 from roquette.library.service import Collection
 from roquette.modules.host import Context
 from roquette.modules.rows import BLOCK, RowText, format_length
@@ -302,7 +302,8 @@ class TreeRowText(NamedTuple):
     # A version's is the release it's on.
     title: str
     # A release's types and disambiguation, a medium's media, a track's
-    # artist where it isn't the album artist's, a version's quality.
+    # artist where it isn't the album artist's, what's different about a
+    # version.
     detail: str
     length: str
 
@@ -436,13 +437,22 @@ class Tree:
         return self._kinds.tobytes()
 
     def cover(self, row: int) -> tuple[int, Path | None] | None:
-        """A release row's album id and cover file (None if it has none);
-        None for other rows, the singletons, and a release whose text
-        isn't read yet."""
-        if self._kinds[row] != Kind.RELEASE:
+        """The album id and cover file (None if it has none) of a
+        release's row, or of the release a version is on; None for other
+        rows, singletons, and a release whose text isn't read yet."""
+        kind, ref, out = self._kinds[row], self._refs[row], self.outline
+        album_id: int | None = None
+        if kind == Kind.RELEASE:
+            album_id = out.album_id(ref)
+        elif kind == Kind.VERSION:
+            album_id = out.collection.release_of(out.version_id(ref))
+        if not album_id:
             return None
-        album_id = self.outline.album_id(self._refs[row])
-        release = self.releases.get(album_id) if album_id else None
+        if kind == Kind.VERSION:
+            release = self._text(self.releases, _RELEASE, album_id, row)
+        else:
+            # The row waits for it already, as it shows its text.
+            release = self.releases.get(album_id)
         if release is None:
             return None
         return album_id, release.cover
@@ -624,8 +634,14 @@ class Tree:
             media = medium.media if medium is not None else ""
             return TreeRowText(kind, depth, True, expanded, "", title, media, "")
         if kind == Kind.VERSION:
-            version_id = out.version_id(ref)
-            version = self._text(self.versions, _VERSION, version_id, row)
+            offset = ref // out.stride
+            # The others' too: the row says what's different about this one.
+            texts = {
+                i: found
+                for i in out.versions(offset)
+                if (found := self._text(self.versions, _VERSION, i, row))
+            }
+            version = texts.get(out.version_id(ref))
             if version is None:
                 return TreeRowText(kind, depth, False, False, "", "", "", "")
             return TreeRowText(
@@ -635,7 +651,7 @@ class Tree:
                 False,
                 "" if ref % out.stride else "best",
                 version.release,
-                version.quality,
+                version_detail(version, texts.get(out.item_id(offset)), texts.values()),
                 format_length(version.length),
             )
         track = self._text(self.tracks, _TRACK, out.item_id(ref), row)
@@ -1065,7 +1081,11 @@ class Tree:
             elif kind == Kind.MEDIUM:
                 media.append(out.item_id(ref))
             elif kind == Kind.VERSION:
-                versions.append(out.version_id(ref))
+                version_id = out.version_id(ref)
+                versions.append(version_id)
+                on = out.collection.release_of(version_id)
+                if on:
+                    releases.append(on)
         self.releases.want(releases)
         self.media.want(media)
         self.tracks.want(tracks)
