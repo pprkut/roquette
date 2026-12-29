@@ -59,7 +59,7 @@ test = [
     "pytest-cov==7.1.0",
 ]
 lint = [
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     # Types for PyGObject's GStreamer bindings (LGPL-2.1-or-later).
     "pygobject-stubs==2.20.0",
     "ruff==0.17.7",
