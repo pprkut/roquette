@@ -169,7 +169,10 @@ Screenshots (Xvfb, fake library): `0001/tracks-light.webp`,
   the warm cache's 180 in the same run. That rest didn't show in the container, neither
   with the fake library's 1000 px JPEGs nor with large covers, and
   Pillow keeps no freed blocks of its own; what holds it is open, for
-  M12, whose done-criterion is the "after browsing" budget.
+  M12, whose done-criterion is the "after browsing" budget. (It was the
+  arena glibc gives the worker thread, see
+  `docs/decisions/0010-tree-covers.md`; for the grid as it is now, see
+  `docs/decisions/0017-browse.md`.)
 - **HiDPI**: the desktop runs at a scale factor of 2 (the software
   renderer's 15.6 MiB frame buffer is 2560×1600 pixels). A cell's 160 px
   are then 320 physical pixels, but the "large" thumbnails are 256 px,
