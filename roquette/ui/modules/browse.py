@@ -25,7 +25,7 @@ from typing import Any
 import slint
 
 from roquette.library.query import QueryError
-from roquette.library.releases import ReleaseDetails
+from roquette.library.releases import ReleaseDetails, Section
 from roquette.library.search import Search
 from roquette.library.service import Collection
 from roquette.modules.browse import (
@@ -48,6 +48,10 @@ from roquette.ui.tree_rows import TreeRows
 
 # The decoded covers of releases' pages kept: a few, at 1× and 2×.
 PAGE_COVERS_BYTES = 2 << 20
+
+
+def _name(showing: Grouping | Section) -> str:
+    return showing.value if isinstance(showing, Grouping) else SECTIONS[showing]
 
 
 def create(services: Services, ui: ModuleUi) -> "BrowseModule":
@@ -369,18 +373,10 @@ class BrowseModule(Module):
         sort = browse.sort
         if sort is not None:
             self._offer("sorts", [s.value for s in browse.sorts])
-            v.sort = browse.sorts.index(sort)
+            v.sort = sort.value
         if page.kind is Kind.RELEASES:
-            groupings = browse.groupings()
-            self._offer(
-                "groupings",
-                [
-                    g.value if isinstance(g, Grouping) else SECTIONS[g]
-                    for g in groupings
-                ],
-            )
-            v.grouping = groupings.index(browse.showing)
-        # After the choices: the view makes the page's boxes anew.
+            self._offer("groupings", [_name(g) for g in browse.groupings()])
+            v.grouping = _name(browse.showing)
         v.top = browse.top.kind.value
         v.page = page.kind.value
         self._show_status()
@@ -388,7 +384,7 @@ class BrowseModule(Module):
         self._show_grid()
 
     def _offer(self, name: str, choices: list[str]) -> None:
-        """The choices of a box; it's not told of the same ones again."""
+        """The choices of a menu; it's not told of the same ones again."""
         if self._offered.get(name) != choices:
             self._offered[name] = choices
             setattr(self.view, name, slint.ListModel(choices))
@@ -445,6 +441,7 @@ class BrowseModule(Module):
         sorts = self.browse.sorts
         if 0 <= number < len(sorts):
             self.browse.set_sort(sorts[number])
+            self.view.sort = sorts[number].value
             self.browse.y = 0.0
             self._show_grid()
 
@@ -452,6 +449,7 @@ class BrowseModule(Module):
         groupings = self.browse.groupings()
         if 0 <= number < len(groupings):
             self.browse.show_only(groupings[number])
+            self.view.grouping = _name(groupings[number])
             self.browse.y = 0.0
             self._show_status()
             self._show_grid()

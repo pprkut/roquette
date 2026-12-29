@@ -90,7 +90,7 @@ def test_the_pages(library: Library) -> None:
         ]
         assert v.content_height == 2 * 222
         assert (v.status, v.failed) == ("5 artists", False)
-        assert (list(v.sorts), v.sort) == (["By Name", "Recently Added"], 0)
+        assert (list(v.sorts), v.sort) == (["By Name", "Recently Added"], "By Name")
 
         await open_cell(module, "Pink Floyd")
         assert (v.page, v.top, v.can_go_back) == ("artist", "artists", True)
@@ -162,10 +162,10 @@ def test_the_orders_and_the_types(library: Library) -> None:
         for nothing in (-1, 99):
             module._sort_selected(nothing)
             module._grouping_selected(nothing)
-        # Shown again as they were; a box isn't told of the same choices.
+        # Shown again as they were; a menu isn't told of the same choices.
         module._show_top(Kind.ARTISTS)
         module._show_top(Kind.RELEASES)
-        assert (v.sort, v.grouping) == (1, 1)
+        assert (v.sort, v.grouping) == ("By Title", "All Types")
         assert list(before) == list(v.sorts)
 
     run(main)
