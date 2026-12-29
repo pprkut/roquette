@@ -11,9 +11,10 @@ tracks to the ids of all versions, best first: 33 ms and 0.1 MiB for the
 dev library (docs/decisions/0003-library.md).
 """
 
+import math
 import sqlite3
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 import beets.library
@@ -24,6 +25,12 @@ from roquette.library.index import rows_by_id
 LOSSLESS = frozenset({"FLAC", "ALAC", "WAVE", "AIFF", "APE", "WavPack", "TTA", "DSF"})
 
 
+# How far ahead a version is by its dynamics (dB) or its length (seconds):
+# less than that says nothing.
+DYNAMICS_AHEAD = 1.0
+LENGTH_AHEAD = 2.0
+
+
 class Version(NamedTuple):
     id: int
     recording: str
@@ -32,22 +39,93 @@ class Version(NamedTuple):
     samplerate: int
     bitrate: int
     length: float
+    # ReplayGain's of the track: the gain in dB, and the peak (1.0 is full
+    # scale); None if it has none.
+    gain: float | None = None
+    peak: float | None = None
+    # The release's, 0 if unknown.
+    year: int = 0
+
+    @property
+    def dynamics(self) -> float | None:
+        """How far the peak is above the loudness, in dB: higher for a
+        master that's compressed less, whatever its level (which
+        ReplayGain evens out). Only to compare versions: it's off by
+        ReplayGain's reference level."""
+        if self.gain is None or not self.peak or self.peak < 0:
+            return None
+        return self.gain + 20 * math.log10(self.peak)
 
 
-def rank(version: Version) -> tuple[bool, int, int, int, float]:
-    """The sort key of the best version first: lossless over lossy, then
-    bit depth, sample rate, bitrate and length, each highest first."""
-    return (
-        version.format not in LOSSLESS,
-        -version.bitdepth,
-        -version.samplerate,
-        -version.bitrate,
-        -version.length,
-    )
+def _highest(
+    value: Callable[[Version], float],
+) -> Callable[[list[Version]], list[Version]]:
+    def choose(versions: list[Version]) -> list[Version]:
+        highest = max(map(value, versions))
+        return [v for v in versions if value(v) == highest]
+
+    return choose
+
+
+def _bitrate(version: Version) -> int:
+    """Of a lossless file, it says how well the music compresses."""
+    return 0 if version.format in LOSSLESS else version.bitrate
+
+
+def _most_dynamic(versions: list[Version]) -> list[Version]:
+    """All, if it isn't known of one."""
+    known = [(v, v.dynamics) for v in versions]
+    values = [dynamics for _, dynamics in known if dynamics is not None]
+    if len(values) < len(versions):
+        return versions
+    least = max(values) - DYNAMICS_AHEAD
+    return [v for v, dynamics in known if dynamics is not None and dynamics > least]
+
+
+def _longest(versions: list[Version]) -> list[Version]:
+    least = max(v.length for v in versions) - LENGTH_AHEAD
+    return [v for v in versions if v.length > least]
+
+
+def _oldest(versions: list[Version]) -> list[Version]:
+    year = min((v.year for v in versions if v.year), default=0)
+    return [v for v in versions if v.year == year]
+
+
+# What makes a version the best, in this order: each leaves those that
+# are as good as each other. Not a sort key, as versions a little apart
+# are as good: of three, the first may be as good as the second and the
+# second as the third, but not the first as the third.
+CRITERIA: dict[str, Callable[[list[Version]], list[Version]]] = {
+    "lossless": _highest(lambda v: v.format in LOSSLESS),
+    "bit depth": _highest(lambda v: v.bitdepth),
+    "sample rate": _highest(lambda v: v.samplerate),
+    "bitrate": _highest(_bitrate),
+    "dynamics": _most_dynamic,
+    "length": _longest,
+    "release year": _oldest,
+}
+
+
+def best_first(versions: Iterable[Version]) -> list[Version]:
+    """The versions of a recording: the best, the best of the others, and
+    so on. Those nothing tells apart are in the order of their ids."""
+    left = sorted(versions, key=lambda v: v.id)
+    ordered = []
+    while left:
+        found = left
+        for choose in CRITERIA.values():
+            if len(found) == 1:
+                break
+            found = choose(found)
+        ordered.append(found[0])
+        left.remove(found[0])
+    return ordered
 
 
 _VERSIONS = """
-    SELECT id, mb_trackid, format, bitdepth, samplerate, bitrate, length
+    SELECT id, mb_trackid, format, bitdepth, samplerate, bitrate, length,
+        rg_track_gain, rg_track_peak, year
     FROM items
     WHERE mb_trackid IN (
         SELECT mb_trackid FROM items
@@ -69,6 +147,9 @@ def load_versions(library: beets.library.Library) -> list[Version]:
                 row[4] or 0,
                 row[5] or 0,
                 row[6] or 0.0,
+                row[7],
+                row[8],
+                row[9] or 0,
             )
             for row in tx.query(_VERSIONS)
         ]
@@ -86,7 +167,7 @@ def index_versions(versions: Iterable[Version]) -> dict[int, tuple[int, ...]]:
     for group in by_recording.values():
         if len(group) < 2:
             continue
-        ids = tuple(v.id for v in sorted(group, key=rank))
+        ids = tuple(v.id for v in best_first(group))
         for track_id in ids:
             index[track_id] = ids
     return index

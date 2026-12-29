@@ -195,10 +195,12 @@ recording).
 
 - **Playlist.** An entry is a *recording*. A row with several versions in
   the library gets a collapsible dropdown listing them: the release with
-  its cover, the length, and what's different about each. By default the best version plays, even
-  if another one was added: highest quality first (lossless over lossy,
-  then bit depth, sample rate, bitrate), then the longest. Picking a
-  version in the dropdown pins it. The playing entry can't be changed.
+  its cover, the length, and what's different about each. By default the
+  best version plays, even if another one was added: highest quality
+  first (lossless over lossy, then bit depth, sample rate, and the
+  bitrate of lossy ones), then the most dynamic master, the longest and
+  the oldest release. Picking a version in the dropdown pins it. The
+  playing entry can't be changed.
 - **Whole releases keep their own versions.** Tracks queued as part of a
   whole release (or medium) are pinned to that release, so gapless
   playback and album gain aren't broken by a track swapped in from a
@@ -207,9 +209,7 @@ recording).
   the versions of its recording within it. (Showing a recording only
   once was dropped: releases would have holes.)
 - Tracks without a recording ID are their own group.
-- **Open:** whether the default selection picks the right version in
-  practice: for lossless files the bitrate says more about the mastering
-  than about the quality; and whether versions share a rating.
+- **Open:** whether versions share a rating.
 
 The UI was an experiment (M11); what stays, what changed and what was
 dropped is in `docs/decisions/0016-recording-versions.md`. The data model
@@ -636,8 +636,8 @@ ReplayGain, within the budgets, including the 8-hour run.
   play-count/last-played hints.
 - **M11 — Recording versions (experiment).** *(done: an entry that isn't
   pinned plays the best version, the versions are rows below the entry
-  and within the tree's tracks, the rule is still to be judged on the dev
-  library, see `docs/decisions/0016-recording-versions.md`)* The
+  and within the tree's tracks, the rule was changed after a look at the
+  dev library, see `docs/decisions/0016-recording-versions.md`)* The
   dropdown of versions in the playlist, the "best version" rule, pinning,
   and the edge cases from "Recording versions". Then the same grouping in
   the tree. Ends with a decision record: what stays, what changes, what's

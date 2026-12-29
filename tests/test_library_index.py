@@ -3,6 +3,8 @@
 
 """The columnar index, the grouping, the recording index, text by id."""
 
+import itertools
+import math
 import threading
 from collections.abc import Iterable
 from pathlib import Path
@@ -461,6 +463,59 @@ def test_versions_by_quality_then_length() -> None:
     )
     assert index[1] == (3, 4, 2, 1)
     assert 5 not in index
+
+
+FILE = recordings.Version(1, "r", "FLAC", 16, 44100, 900_000, 200.0, -8.0, 1.0, 2000)
+
+
+@pytest.mark.parametrize(
+    ("other", "better"),
+    [
+        # The first that differs decides, whatever the rest says.
+        ({"format": "MP3", "bitdepth": 24, "gain": 0.0}, False),
+        ({"bitdepth": 24, "samplerate": 32000, "gain": -12.0}, True),
+        ({"samplerate": 48000, "gain": -12.0}, True),
+        # A lossless file's bitrate says nothing.
+        ({"bitrate": 1_100_000}, False),
+        ({"bitrate": 1_100_000, "year": 1999}, True),
+        # The dynamics, from 1 dB on.
+        ({"gain": -7.0, "length": 100.0}, True),
+        ({"gain": -7.1}, False),
+        ({"gain": -9.0, "length": 300.0, "year": 1990}, False),
+        # The same master at half the level.
+        ({"gain": -8.0 + 20 * math.log10(2), "peak": 0.5}, False),
+        # Not known: the next one decides.
+        ({"gain": None, "length": 202.0}, True),
+        ({"peak": 0.0, "length": 202.0}, True),
+        ({"gain": -1.0, "peak": None}, False),
+        # The length, from 2 s on, then the oldest release known.
+        ({"length": 202.0, "year": 2010}, True),
+        ({"length": 201.9, "year": 2010}, False),
+        ({"length": 198.1, "year": 1999}, True),
+        ({"year": 0}, False),
+    ],
+)
+def test_the_better_of_two_versions(other: dict[str, Any], better: bool) -> None:
+    second = FILE._replace(id=2, **other)
+    for versions in ([FILE, second], [second, FILE]):
+        ids = [v.id for v in recordings.best_first(versions)]
+        assert ids == ([2, 1] if better else [1, 2])
+
+
+def test_the_bitrate_of_lossy_versions() -> None:
+    low = FILE._replace(format="MP3", bitdepth=0, bitrate=128_000, gain=-1.0)
+    high = low._replace(id=2, bitrate=320_000, gain=-8.0)
+    assert recordings.best_first([low, high]) == [high, low]
+
+
+def test_versions_a_little_apart() -> None:
+    """Each as good as the next one, the first better than the last: the
+    same order whichever way they come."""
+    a = FILE._replace(id=1, gain=-8.0, year=2003)
+    b = FILE._replace(id=2, gain=-8.6, year=2002)
+    c = FILE._replace(id=3, gain=-9.2, year=2001)
+    for versions in itertools.permutations([a, b, c]):
+        assert recordings.best_first(versions) == [b, a, c]
 
 
 def test_text_by_id(library: Library, reader: ReadLibrary) -> None:
