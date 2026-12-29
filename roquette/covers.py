@@ -13,7 +13,6 @@ many physical pixels, 512 ("x-large") above it, as on a 2× display.
 """
 
 import contextlib
-import ctypes
 import hashlib
 import os
 import tempfile
@@ -25,6 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, PngImagePlugin
+
+from roquette.memory import trim
 
 # The thumbnails' sizes, and their directories in the cache.
 SIZES = ((256, "large"), (512, "x-large"), (1024, "xx-large"))
@@ -127,18 +128,6 @@ def _write_thumbnail(
         temp.unlink(missing_ok=True)
 
 
-def _malloc_trim() -> Callable[[int], int] | None:
-    try:
-        trim: Callable[[int], int] = ctypes.CDLL(None).malloc_trim
-    except (OSError, AttributeError):
-        # Not glibc.
-        return None
-    return trim
-
-
-_MALLOC_TRIM = _malloc_trim()
-
-
 type Deliver[K] = Callable[[K, Pixels | None], None]
 
 
@@ -205,14 +194,14 @@ class CoverLoader[K: Hashable]:
         loaded = False
         while True:
             with self._wake:
-                if not self._pending and loaded and _MALLOC_TRIM is not None:
+                if not self._pending and loaded:
                     # glibc keeps the memory that decoding large covers
                     # freed: give it back once there's nothing left to do.
                     # Without this, scrolling once through the covers of a
                     # library left over 80 MiB behind. It only gives back
                     # much with one arena for all threads
                     # (`roquette.memory`).
-                    _MALLOC_TRIM(0)
+                    trim()
                     loaded = False
                 while not self._pending and not self._closed:
                     self._wake.wait()

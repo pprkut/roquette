@@ -169,14 +169,23 @@ def test_the_context_follows_the_selection_or_playback() -> None:
     assert logs["b"] == []
 
 
-def test_a_hidden_module_drops_its_caches_after_a_while() -> None:
+def test_a_hidden_module_drops_its_caches_after_a_while(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # What the module had when the memory was given back.
+    trimmed: list[Any] = []
+
     async def main() -> None:
         host, logs, _ = make_host(drop_after=0.05)
+        monkeypatch.setattr(
+            "roquette.modules.host.trim", lambda: trimmed.append(logs["b"][-1])
+        )
         host.open(LIBRARY, cast(Any, "first"))
         host.show("b")
         host.show("a")
         await asyncio.sleep(0.1)
         assert logs["b"][-1] == ("dropped", None)
+        assert trimmed == [("dropped", None)]
         assert ("dropped", None) not in logs["a"]
         # Shown again before the time is up, it keeps them.
         host.show("b")

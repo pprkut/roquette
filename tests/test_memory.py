@@ -24,3 +24,25 @@ def test_one_arena_without_mallopt(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(ctypes, "CDLL", library)
     assert not memory.one_arena()
+
+
+def test_trim(monkeypatch: pytest.MonkeyPatch) -> None:
+    memory.trim()
+    trimmed: list[int] = []
+
+    def library(name: Any) -> Any:
+        return SimpleNamespace(malloc_trim=trimmed.append)
+
+    monkeypatch.setattr(ctypes, "CDLL", library)
+    memory.trim()
+    assert trimmed == [0]
+
+
+def test_trim_without_malloc_trim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not glibc: nothing is done."""
+
+    def library(name: Any) -> Any:
+        return SimpleNamespace()
+
+    monkeypatch.setattr(ctypes, "CDLL", library)
+    memory.trim()
