@@ -367,6 +367,10 @@ at scale 2):
 - **Scrolling**: 60 fps through lists and grids at `just measure`'s
   speeds; CPU is recorded at every milestone.
 
+The budgets aren't raised in advance. M11 is close to the one for idle
+RSS (223.5 of 225 MiB). A milestone that goes over reports by how much
+and what uses it; whether the budget is raised is decided then.
+
 ### Design rules
 
 - **Never hold the whole library as beets objects.** A beets `Item`
