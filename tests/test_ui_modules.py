@@ -636,7 +636,8 @@ def test_the_tree_s_release_covers(library: Library) -> None:
 
 def test_the_tree_s_cover_cache_grows_with_the_scale(library: Library) -> None:
     """As many covers fit at 2× as at 1×."""
-    from roquette.ui.modules.tree import COVER_CACHE_BYTES, TreeModule
+    from roquette.ui.modules.tree import TreeModule
+    from roquette.ui.tree_rows import COVER_CACHE_BYTES
 
     async def main(setup: Setup) -> None:
         for scale, cache in ((1.0, COVER_CACHE_BYTES), (2.0, 4 * COVER_CACHE_BYTES)):

@@ -5,132 +5,25 @@
 (`roquette.modules.tree`), searched with a beets query, in
 `tree_module.slint`. Separators with the artists' letters are rows the
 view shows but that can't be selected, added or dragged.
-
-A double-click (or Return) adds what the row is to the live playlist
-and plays it if nothing plays; the context menu appends, plays next or
-replaces; a row dragged to the playlist is appended. A release, a
-medium or an artist's releases are pinned to their versions, a track on
-its own or the singletons aren't: the best version plays. A track's
-versions, within it, are pinned too (docs/PLAN.md, "Recording
-versions").
+What a double-click, the context menu and dragging a row do is
+`roquette.ui.tree_rows`'.
 """
 
 import sqlite3
 from array import array
-from collections.abc import Callable, Iterable
-from pathlib import Path
-from typing import Any
-
-import slint
+from collections.abc import Callable
 
 from roquette.library.query import QueryError
 from roquette.library.search import Search
 from roquette.library.service import Collection
-from roquette.modules.host import Context, Module, Services
-from roquette.modules.tree import Key, Kind, Tree, ViewRows, positions_of
-from roquette.threads import Inbox
-from roquette.ui.covers import ReleaseCovers
-from roquette.ui.models import LazyModel, RowData
-from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
+from roquette.modules.host import Module, Services
+from roquette.modules.tree import Tree, positions_of
+from roquette.ui.modules import ModuleUi
+from roquette.ui.tree_rows import TreeRows
 
 
 def create(services: Services, ui: ModuleUi) -> "TreeModule":
     return TreeModule(services, ui)
-
-
-# The decoded covers of releases' rows kept, in bytes, at 1× (40 px):
-# about 870 covers, the dev library's. At 2× (80 px) four times as much,
-# so that as many fit.
-COVER_CACHE_BYTES = 4 << 20
-
-
-class TreeModel(LazyModel):
-    """The view's rows of the tree's (`ViewRows`: a release's row is two,
-    a version's too); a release's cover is loaded when its row, or a
-    version's on it, is shown."""
-
-    def __init__(
-        self,
-        size: int,
-        thumbnails: Path | None,
-        inbox: Inbox,
-        cache_bytes: int,
-    ) -> None:
-        super().__init__()
-        self.tree: Tree | None = None
-        self.rows = ViewRows()
-        self.covers = ReleaseCovers(
-            size, thumbnails, inbox, cache_bytes, self._cover_loaded
-        )
-
-    def set_tree(self, tree: Tree) -> None:
-        self.tree = tree
-        self.reset_rows()
-
-    def reset_rows(self) -> None:
-        """All the tree's rows changed."""
-        assert self.tree is not None
-        self.rows = ViewRows(self.tree.kinds)
-        self.reset(len(self.rows))
-
-    def tree_changed(self, changes: Iterable[tuple[int, int]]) -> None:
-        """The tree's rows from `start` on were inserted (`count`), or
-        removed (if negative), in turn: the view's are."""
-        assert self.tree is not None
-        before = self.rows
-        self.rows = ViewRows(self.tree.kinds)
-        for start, count in changes:
-            if count > 0:
-                rows = self.rows
-                self.rows_changed(
-                    rows.view_row(start),
-                    rows.starts[start + count] - rows.starts[start],
-                )
-            elif count < 0:
-                end = before.starts[start - count]
-                self.rows_changed(before.view_row(start), before.view_row(start) - end)
-
-    def row_changed(self, row: int) -> None:
-        """The tree's `row` changed: its view's rows."""
-        if 0 <= row < len(self.rows.starts) - 1:
-            for view_row in self.rows.view_rows(row):
-                if view_row < self._count:
-                    self.notify_row_changed(view_row)
-
-    def tree_row(self, view_row: int) -> int:
-        return self.rows.tree_row(view_row)[0]
-
-    def view_row(self, row: int) -> int:
-        return self.rows.view_row(row)
-
-    def row_data(self, view_row: int) -> RowData | None:
-        tree = self.tree
-        row, part = self.rows.tree_row(view_row)
-        if tree is None or not 0 <= row < len(tree):
-            return None
-        data: RowData = tree.row(row)._asdict()
-        data["part"] = part
-        data["stripe"] = row % 2 == 1
-        cover = self.covers.none
-        found = tree.cover(row)
-        if found is not None:
-            album_id, path = found
-            cover = self.covers.get(album_id, path)
-            if cover.loading:
-                tree.wait_for_cover(row, album_id)
-        data["cover"] = cover.image
-        data["has-cover"] = cover.has_cover
-        return data
-
-    def _cover_loaded(self, album_id: int) -> None:
-        if self.tree is not None:
-            self.tree.covers_loaded([album_id])
-
-    def rows_loaded(self, rows: list[int]) -> None:
-        """The text (or the cover) of the tree's rows shown without it has
-        arrived."""
-        for row in rows:
-            self.row_changed(row)
 
 
 # What a search found: the positions of its tracks in the index of the
@@ -138,49 +31,30 @@ class TreeModel(LazyModel):
 type Found = tuple[Collection, array[int] | None]
 
 
-class TreeModule(Module):
+class TreeModule(TreeRows, Module):
     def __init__(self, services: Services, ui: ModuleUi) -> None:
-        super().__init__(services)
+        Module.__init__(self, services)
         self.ui = ui
-        self.view: Any = ui.window.TreeModule
-        window = ui.window
-        scale = window.scale_factor
-        size = round(window.Theme.tree_cover_size * scale)
-        cache = round(COVER_CACHE_BYTES * max(1.0, scale) ** 2)
-        self.model = TreeModel(size, ui.thumbnails, ui.inbox, cache)
-        # Given to Slint empty, then filled (see LazyModel).
-        self.view.rows = self.model
-        self.tree: Tree | None = None
+        TreeRows.__init__(self, services, ui, ui.window.TreeModule)
         self.collection: Collection | None = None
         self.search: Search[Found] = Search(self._run, self._found, self._failed)
         # The text of the search shown.
         self._shown_text = ""
-        # The context of the row selected the modules were told last.
-        self._context: Context | None = None
-        # The view's rows are the model's, the methods' the tree's.
-        tree_row = self.model.tree_row
-        v = self.view
-        v.search = self._search
-        v.select = lambda row: self._select(tree_row(row))
-        v.toggle = lambda row: self._toggle(tree_row(row))
-        v.activate = lambda row: self._activate(tree_row(row))
-        v.navigate = self._navigate
-        v.menu = lambda row, action: self._menu(tree_row(row), action)
-        v.drag_data = lambda row, title, detail: self._drag_data(
-            tree_row(row), title, detail
-        )
+        self.view.search = self._search
 
     def collection_changed(self, collection: Collection) -> None:
         """The rows show their text from before until it's read again; a
         search shown runs again."""
         self.collection = collection
         if self.tree is None:
-            self.tree = Tree(
-                collection, self.services.library, self.model.rows_loaded, self.ui.scale
+            self.set_tree(
+                Tree(
+                    collection,
+                    self.services.library,
+                    self.model.rows_loaded,
+                    self.ui.scale,
+                )
             )
-            # As the view shows it.
-            self.tree.tall_height = 2.0
-            self.model.set_tree(self.tree)
             # The text of the view made before, if any.
             if self.view.query:
                 self._search(self.view.query)
@@ -195,15 +69,11 @@ class TreeModule(Module):
             self._show()
 
     def drop_caches(self) -> None:
-        if self.tree is not None:
-            self.tree.drop_text()
-        self.model.covers.drop()
+        self.drop_rows()
 
     def close(self) -> None:
         self.search.cancel()
-        self.model.covers.close()
-        if self.tree is not None:
-            self.tree.close()
+        self.close_rows()
 
     def prepare_autoscroll(self) -> None:
         """The autoscroll measurement scrolls through the whole tree."""
@@ -271,159 +141,3 @@ class TreeModule(Module):
         """The query doesn't parse (yet): the last results stay."""
         self.view.status = message
         self.view.failed = True
-
-    # The rows
-
-    def _show(self) -> None:
-        """All the rows changed: the row selected is shown."""
-        assert self.tree is not None
-        self.model.reset_rows()
-        self._show_current()
-        self.view.reveal += 1
-        self._selected(again=False)
-
-    def _show_current(self) -> None:
-        """The row selected, as the view's row."""
-        tree = self.tree
-        assert tree is not None
-        self.view.current = self.model.view_row(tree.current)
-
-    def _changed(self, row: int, change: tuple[int, int] | None) -> None:
-        if change is not None:
-            self.model.row_changed(row)
-            self.model.tree_changed([change])
-        assert self.tree is not None
-        self._show_current()
-
-    def _expand_within(self, row: int) -> None:
-        """Expand all within a row; the rows before it stay as they are."""
-        tree = self.tree
-        if tree is None or not 0 <= row < len(tree):
-            return
-        before = tree.current
-        changes = tree.expand_within(row)
-        self.model.row_changed(row)
-        self.model.tree_changed(changes)
-        self._show_current()
-        if tree.current != before:
-            self._selected()
-
-    def _select(self, row: int) -> None:
-        if not self._is_row(row):
-            return
-        assert self.tree is not None
-        self.tree.current = row
-        self._show_current()
-        self._selected()
-
-    def _selected(self, *, again: bool = True) -> None:
-        """The selection is the context of the modules that follow it;
-        none once the row selected is gone. Unless the user selected it
-        (`again`: it's the context again, whatever another module's
-        selection was meanwhile), only if it changed."""
-        tree = self.tree
-        context = None
-        if tree is not None and 0 <= tree.current < len(tree):
-            context = tree.context(tree.current)
-        if again or context != self._context:
-            self._context = context
-            self.services.select(context)
-
-    def _toggle(self, row: int) -> None:
-        if self.tree is None or not 0 <= row < len(self.tree):
-            return
-        self._changed(row, self.tree.toggle(row))
-
-    def _navigate(self, key: str, page: int) -> None:
-        tree = self.tree
-        if tree is None:
-            return
-        if key == "expand-all":
-            self._expand_within(tree.current)
-            return
-        before = tree.current
-        row, change = tree.navigate(key, page)
-        self._changed(row, change)
-        if row != before:
-            self._selected()
-
-    def _activate(self, row: int) -> None:
-        """Add the row's tracks and play them if nothing plays."""
-        tracks = self._tracks(row)
-        if tracks is not None:
-            ids, pinned = tracks
-            self.services.actions.append(ids, pinned=pinned, play=0, if_stopped=True)
-
-    def _menu(self, row: int, action: str) -> None:
-        tree = self.tree
-        if tree is None:
-            return
-        if action == "collapse-all":
-            tree.collapse_all()
-            self._show()
-            return
-        if action == "expand-all":
-            self._expand_within(row)
-            return
-        tracks = self._tracks(row)
-        if tracks is None:
-            return
-        ids, pinned = tracks
-        actions = self.services.actions
-        if action == "play-next":
-            actions.play_next(ids, pinned=pinned)
-        elif action == "replace":
-            actions.replace(ids, pinned=pinned)
-        else:
-            actions.append(ids, pinned=pinned)
-
-    def _is_row(self, row: int) -> bool:
-        """Whether it's a row to select or add: not a separator."""
-        tree = self.tree
-        return (
-            tree is not None
-            and 0 <= row < len(tree)
-            and tree.kind(row) is not Kind.SEPARATOR
-        )
-
-    def _tracks(self, row: int) -> tuple[list[int], bool | tuple[bool, ...]] | None:
-        if not self._is_row(row):
-            return None
-        assert self.tree is not None
-        return self.tree.tracks_of(row)
-
-    def _drag_data(self, row: int, title: str, detail: str) -> slint.DataTransfer:
-        """What dragging the row carries, made for every row shown (with
-        the row's `title` and `detail`, as shown): its tracks are looked
-        up only once it's dropped."""
-        data = slint.DataTransfer()
-        tree = self.tree
-        if tree is not None and self._is_row(row):
-            key = tree.key(row)
-            data.user_data = DraggedLater(lambda: self._dragged(key))
-            data.plain_text = _plain_text(tree, row, title, detail)
-        return data
-
-    def _dragged(self, key: Key) -> DraggedTracks | None:
-        """The tracks of the row dragged, if it's still shown."""
-        tree = self.tree
-        row = tree.row_of(key) if tree is not None else -1
-        tracks = self._tracks(row)
-        if tracks is None:
-            return None
-        ids, pinned = tracks
-        return DraggedTracks(tuple(ids), pinned)
-
-
-def _plain_text(tree: Tree, row: int, title: str, detail: str) -> str:
-    """What a row dragged elsewhere is as text: "artist – title"."""
-    kind = tree.kind(row)
-    if kind is Kind.ARTIST:
-        return title
-    if kind is Kind.VERSION:
-        # The track it's a version of, and its release.
-        track = tree.parent(row)
-        text = tree.row(track)
-        return f"{_plain_text(tree, track, text.title, text.detail)} – {title}"
-    artist = detail if kind is Kind.TRACK and detail else tree.context(row).artist
-    return f"{artist or ''} – {title}"
