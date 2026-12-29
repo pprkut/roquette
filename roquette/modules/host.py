@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol
 
+from roquette.memory import trim
+
 if TYPE_CHECKING:
     from roquette.library.service import Collection, LibraryService
 
@@ -333,5 +335,6 @@ class ModuleHost:
             self._drops.pop(name, None)
             if name != self._current:
                 module.drop_caches()
+                trim()
 
         self._drops[name] = loop.call_later(self.drop_after, drop)

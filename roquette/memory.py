@@ -25,3 +25,14 @@ def one_arena() -> bool:
     except (OSError, AttributeError):
         return False
     return bool(mallopt(_M_ARENA_MAX, 1))
+
+
+def trim() -> None:
+    """Give the memory that was freed back to the system, which glibc
+    does by itself only at the heap's end; after letting go of much of
+    it. Takes 1 to 3 ms. Nothing where it can't (not glibc)."""
+    try:
+        malloc_trim = ctypes.CDLL(None).malloc_trim
+    except (OSError, AttributeError):
+        return
+    malloc_trim(0)
