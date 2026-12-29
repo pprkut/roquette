@@ -93,13 +93,16 @@ def _oldest(versions: list[Version]) -> list[Version]:
 
 
 # What makes a version the best, in this order: each leaves those that
-# are as good as each other. Not a sort key, as versions a little apart
+# are as good as each other. Lossy files are compared by their bitrate,
+# lossless ones by their bit depth and sample rate: what a lossy file says
+# of its bit depth depends on the format (none for MP3, 16 for AAC).
+# Not a sort key, as versions a little apart
 # are as good: of three, the first may be as good as the second and the
 # second as the third, but not the first as the third.
 CRITERIA: dict[str, Callable[[list[Version]], list[Version]]] = {
     "lossless": _highest(lambda v: v.format in LOSSLESS),
-    "bit depth": _highest(lambda v: v.bitdepth),
-    "sample rate": _highest(lambda v: v.samplerate),
+    "bit depth": _highest(lambda v: v.bitdepth if v.format in LOSSLESS else 0),
+    "sample rate": _highest(lambda v: v.samplerate if v.format in LOSSLESS else 0),
     "bitrate": _highest(_bitrate),
     "dynamics": _most_dynamic,
     "length": _longest,

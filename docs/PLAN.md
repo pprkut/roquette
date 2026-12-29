@@ -197,8 +197,8 @@ recording).
   the library gets a collapsible dropdown listing them: the release with
   its cover, the length, and what's different about each. By default the
   best version plays, even if another one was added: highest quality
-  first (lossless over lossy, then bit depth, sample rate, and the
-  bitrate of lossy ones), then the most dynamic master, the longest and
+  first (lossless over lossy, then the bit depth and sample rate of
+  lossless ones, the bitrate of lossy ones), then the most dynamic master, the longest and
   the oldest release. Picking a version in the dropdown pins it. The
   playing entry can't be changed.
 - **Whole releases keep their own versions.** Tracks queued as part of a

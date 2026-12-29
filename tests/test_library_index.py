@@ -508,6 +508,13 @@ def test_the_bitrate_of_lossy_versions() -> None:
     assert recordings.best_first([low, high]) == [high, low]
 
 
+def test_the_bit_depth_and_sample_rate_of_lossy_versions() -> None:
+    """They depend on the format, and don't outweigh the bitrate."""
+    mp3 = FILE._replace(format="MP3", bitdepth=0, bitrate=320_000)
+    aac = FILE._replace(id=2, format="AAC", bitrate=128_000, samplerate=48000)
+    assert recordings.best_first([aac, mp3]) == [mp3, aac]
+
+
 def test_versions_a_little_apart() -> None:
     """Each as good as the next one, the first better than the last: the
     same order whichever way they come."""
