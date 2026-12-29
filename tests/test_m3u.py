@@ -5,6 +5,7 @@
 
 import asyncio
 import os
+import time
 from collections.abc import Callable, Coroutine, Sequence
 from pathlib import Path
 from typing import Any
@@ -199,16 +200,26 @@ def test_closed_while_a_write_is_on_its_way(tmp_path: Path) -> None:
     written too; nothing older is written after that."""
     playlist = Playlist()
     playlist.append([Entry(item(1))])
+    written: list[list[int | None]] = []
 
     async def scenario(file: PlaylistFile) -> None:
+        def save(path: Path, rows: list[Saved]) -> None:
+            # Not done before it's closed, however fast the disk is.
+            deadline = time.monotonic() + 10
+            while not file._closed and time.monotonic() < deadline:
+                time.sleep(0.001)
+            written.append([row.item for row in rows])
+            m3u.write(path, rows)
+
+        file._save_data = save
         file.delay = 0.0
         file.changed(playlist)
-        async with asyncio.timeout(10):
-            while not file._writing:
-                await asyncio.sleep(0)
+        while not file._writing:
+            await asyncio.sleep(0)
         playlist.append([Entry(item(2))])
         file.changed(playlist)
         file.close()
+        assert written == [[1], [1, 2]]
         assert [r.item for r in m3u.read(file.path)] == [1, 2]
         # Changes after it closed aren't written.
         playlist.append([Entry(item(3))])
