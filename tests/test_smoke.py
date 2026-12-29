@@ -90,7 +90,7 @@ def problems(stderr: str) -> list[str]:
 
 
 @pytest.mark.parametrize("renderer", ["software", "femtovg"])
-@pytest.mark.parametrize("module", ["tree", "covers", "browse"])
+@pytest.mark.parametrize("module", ["tree", "browse"])
 def test_start_play_and_scroll(
     beets_dir: Path, tmp_path: Path, renderer: str, module: str
 ) -> None:

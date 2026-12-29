@@ -12,7 +12,6 @@ import asyncio
 import logging
 import subprocess
 import sys
-from array import array
 from collections.abc import Iterable, Sequence
 from enum import Enum
 from pathlib import Path
@@ -35,7 +34,6 @@ from roquette.settings import state
 from roquette.settings.state import UiState
 from roquette.threads import Inbox
 from roquette.ui import window as ui
-from roquette.ui.modules import ModuleUi
 from roquette.ui.window import WindowOptions, load_ui
 from tests.test_live import FakePlayer
 
@@ -151,7 +149,6 @@ def stub_window() -> SimpleNamespace:
             query="", columns=1, visible_height=0.0, content_y=0.0
         ),
         ReleaseTracks=SimpleNamespace(reveal=0),
-        CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
         Playlist=SimpleNamespace(reveal=0, centre=0),
         Autoscroll=SimpleNamespace(),
@@ -381,7 +378,7 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
         options = WindowOptions(
             state=state.read(path),
             state_file=path,
-            module="covers",
+            module="browse",
             shuffle="off",
             playlist_left=False,
         )
@@ -390,7 +387,7 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
         assert w.Transport.volume == pytest.approx(50)
         assert (w.initial_width, w.initial_height) == (1000.0, 700.0)
         assert (w.nav_width, w.playlist_width) == (150.0, 250.0)
-        assert (w.module, w.module_id) == (1, "covers")
+        assert (w.module, w.module_id) == (1, "browse")
         assert not w.playlist_left
         # Shown: the window's size is its own.
         w.window_width, w.window_height = 1200, 900
@@ -402,7 +399,7 @@ def test_the_ui_state_is_kept(tmp_path: Path) -> None:
     asyncio.run(main())
     # The live playlist of `window_with_playlist` has its own repeat.
     assert state.read(path) == UiState(
-        1.0, "off", "off", "covers", 1200.0, 900.0, 150.0, 250.0
+        1.0, "off", "off", "browse", 1200.0, 900.0, 150.0, 250.0
     )
 
 
@@ -438,70 +435,6 @@ def test_a_volume_above_the_controls_end_is_kept() -> None:
         assert window.transport.engine.volume == 0.125
         window.transport.engine = None
         window.close()
-        inbox.close()
-
-    asyncio.run(main())
-
-
-def test_the_cover_grid_shown_is_made_again_when_the_releases_change() -> None:
-    """The host doesn't call `shown` again for a library change."""
-    from roquette.ui.modules.covers import CoverModel, CoversModule
-
-    def collection(ids: list[int]) -> Any:
-        releases = SimpleNamespace(ids=array("q", ids))
-        return SimpleNamespace(index=SimpleNamespace(releases=releases))
-
-    async def main() -> None:
-        inbox = Inbox(asyncio.get_running_loop())
-        library = SimpleNamespace(
-            release_text=lambda ids: asyncio.sleep(0, {}),
-            release_text_now=lambda ids: {},
-        )
-        services = SimpleNamespace(library=library, select=lambda context: None)
-        module = CoversModule(
-            cast(Any, services), ModuleUi(stub_window(), inbox, Stopwatch(False))
-        )
-        module.collection_changed(collection([1, 2]))
-        module.shown()
-        first = module.model
-        assert first is not None
-        module.collection_changed(collection([1, 2, 3]))
-        assert module.model is not None and module.model is not first
-        assert isinstance(module.view.rows, CoverModel)
-        assert module.model.row_count() == 3
-        module.close()
-        inbox.close()
-
-    asyncio.run(main())
-
-
-def test_the_cover_grid_takes_the_columns_of_a_view_made_before_it() -> None:
-    """The view of the module saved as shown is made with the window,
-    before the library is open and the module made."""
-    from roquette.ui.modules.covers import CoversModule
-
-    async def main() -> None:
-        inbox = Inbox(asyncio.get_running_loop())
-        library = SimpleNamespace(
-            release_text=lambda ids: asyncio.sleep(0, {}),
-            release_text_now=lambda ids: {},
-        )
-        window = stub_window()
-        window.CoversModule.columns = 5
-        window.CoversModule.cells_shown = 30
-        services = SimpleNamespace(library=library, select=lambda context: None)
-        module = CoversModule(
-            cast(Any, services), ModuleUi(window, inbox, Stopwatch(False))
-        )
-        releases = SimpleNamespace(ids=array("q", range(1, 11)))
-        module.collection_changed(
-            cast(Any, SimpleNamespace(index=SimpleNamespace(releases=releases)))
-        )
-        module.shown()
-        assert module.model is not None
-        assert module.model.columns == 5
-        assert module.model.row_count() == 2
-        module.close()
         inbox.close()
 
     asyncio.run(main())
@@ -716,7 +649,7 @@ def test_the_window_with_the_library_and_the_engine(
             window.set_collection(await service.collection())
             await settle(window)
             window._module_selected(1)
-            assert (window.window.module, window.window.module_id) == (1, "covers")
+            assert (window.window.module, window.window.module_id) == (1, "browse")
             data = slint.DataTransfer()
             xtal = library.items["Xtal"]
             data.user_data = DraggedTracks((xtal,))
@@ -748,16 +681,16 @@ def test_the_window_with_the_library_and_the_engine(
             ]
             finished: list[bool] = []
             window.on_autoscroll_finished = lambda: finished.append(True)
-            window.start_autoscroll("covers", 4000.0)
+            window.start_autoscroll("browse", 4000.0)
             autoscroll = window.window.Autoscroll
             assert (autoscroll.speed, autoscroll.running) == (4000.0, True)
-            assert window.host.current == "covers"
+            assert window.host.current == "browse"
             window._autoscroll_finished()
             assert finished == [True]
             # The playlist's pane, with the module as it is.
             window.start_autoscroll("playlist", 2000.0)
             assert autoscroll.playlist
-            assert window.host.current == "covers"
+            assert window.host.current == "browse"
             window._autoscroll_finished()
             assert window.playlist.measurements().startswith(
                 "playlist rows read: 0 (0 empty) of 2,"
@@ -777,8 +710,8 @@ def test_the_window_with_the_library_and_the_engine(
 
     asyncio.run(main())
     notes = capsys.readouterr().err
-    assert "roquette: autoscroll started (covers, 4000 px/s)" in notes
-    assert "roquette: autoscroll over; cover cells read: 0" in notes
+    assert "roquette: autoscroll started (browse, 4000 px/s)" in notes
+    assert "roquette: autoscroll over; browse cells read: 0" in notes
 
 
 def test_the_modules_are_known_everywhere() -> None:

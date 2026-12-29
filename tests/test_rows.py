@@ -3,15 +3,13 @@
 
 import asyncio
 import sqlite3
-from array import array
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from typing import Any
 
 import pytest
 
 from roquette.library.index import ReleaseText, TrackText
-from roquette.modules.covers import CoverGrid, cover_text
-from roquette.modules.rows import BLOCK, RowText, format_length
+from roquette.modules.rows import BLOCK, Ahead, Load, ReadNow, RowText, format_length
 
 TRACKS = {
     1: TrackText("Speak to Me", "Pink Floyd", "Dark Side", "Pink Floyd", 1, 1, 67),
@@ -50,6 +48,36 @@ class ReleaseReader:
         return {i: RELEASES[i] for i in ids if i in RELEASES}
 
 
+class Cells:
+    """A view of releases, as Browse's grid: their text by id, read ahead."""
+
+    def __init__(
+        self,
+        ids: Sequence[int],
+        load: Load[ReleaseText],
+        cells_loaded: Callable[[list[int]], None],
+        read_now: ReadNow[ReleaseText] | None = None,
+    ) -> None:
+        self.ids = ids
+        self.text: RowText[ReleaseText] = RowText(load, self._loaded, read_now=read_now)
+        self.ahead = Ahead(self.text)
+        self._cells_loaded = cells_loaded
+        self._waiting: dict[int, set[int]] = {}
+
+    def release(self, cell: int) -> ReleaseText | None:
+        release_id = self.ids[cell]
+        self.ahead.shown(cell, len(self.ids), self.ids.__getitem__)
+        text = self.text.get(release_id)
+        if text is None or self.text.is_stale(release_id):
+            self._waiting.setdefault(release_id, set()).add(cell)
+        return text
+
+    def _loaded(self, ids: list[int]) -> None:
+        cells = [cell for i in ids for cell in self._waiting.pop(i, ())]
+        if cells:
+            self._cells_loaded(sorted(cells))
+
+
 def run(main: Callable[[], Coroutine[Any, Any, None]]) -> None:
     asyncio.run(main())
 
@@ -64,8 +92,7 @@ def test_cells_are_read_when_shown() -> None:
     async def main() -> None:
         reader = ReleaseReader()
         loaded: list[list[int]] = []
-        grid = CoverGrid(array("q", [1, 2, 3]), reader, loaded.append)
-        assert len(grid) == 3
+        grid = Cells([1, 2, 3], reader, loaded.append)
         # Empty until read; the cells asked for in one turn are read
         # together, with the cells around them.
         assert grid.release(0) is None
@@ -76,7 +103,7 @@ def test_cells_are_read_when_shown() -> None:
         assert grid.release(0) == RELEASES[1]
         assert grid.release(2) == RELEASES[3]
         assert reader.asked == [[1, 2, 3]]
-        grid.close()
+        grid.text.close()
 
     run(main)
 
@@ -92,7 +119,7 @@ def test_cells_are_read_ahead_in_blocks() -> None:
             asked.append(ids)
             return {i: RELEASES[1] for i in ids}
 
-        grid = CoverGrid(array("q", range(1000)), load, lambda cells: None)
+        grid = Cells(range(1000), load, lambda cells: None)
         empty = 0
         for cell in range(1000):
             if grid.release(cell) is None:
@@ -115,23 +142,6 @@ def test_cells_are_read_ahead_in_blocks() -> None:
             assert grid.release(cell) is not None
         await asyncio.sleep(0)
         assert len(asked) == reads
-
-    run(main)
-
-
-def test_scale_repeats_the_library() -> None:
-    async def main() -> None:
-        loaded: list[list[int]] = []
-        grid = CoverGrid(
-            array("q", [1, 2, 3]), ReleaseReader(), loaded.append, scale=10
-        )
-        assert len(grid) == 30
-        assert grid.id(29) == 3
-        grid.release(2)
-        grid.release(29)
-        await asyncio.sleep(0.01)
-        # Every cell waiting for the id is shown again.
-        assert loaded == [[2, 29]]
 
     run(main)
 
@@ -222,26 +232,6 @@ def test_row_text_cleared_while_reading() -> None:
     run(main)
 
 
-def test_cover_grid() -> None:
-    release = ReleaseText("Drukqs", "Aphex Twin", 2001, None)
-
-    async def load(ids: list[int]) -> dict[int, ReleaseText]:
-        return {i: release for i in ids}
-
-    async def main() -> None:
-        loaded: list[list[int]] = []
-        grid = CoverGrid(array("q", [7, 8]), load, loaded.append)
-        assert grid.release(1) is None
-        await asyncio.sleep(0.01)
-        assert loaded == [[1]]
-        assert grid.release(1) == release
-        assert grid.navigate("right", 2) == 1
-        assert grid.navigate("down", 2) == 1
-
-    run(main)
-    assert cover_text(release) == ("Drukqs", "Aphex Twin", "2001")
-
-
 def test_refresh_shows_the_old_text_until_the_new_arrives() -> None:
     """After the library changed, cells aren't shown empty."""
 
@@ -256,7 +246,7 @@ def test_refresh_shows_the_old_text_until_the_new_arrives() -> None:
             return {i: current[i] for i in ids if i in current}
 
         loaded: list[list[int]] = []
-        grid = CoverGrid(array("q", [1, 2, 3]), load, loaded.append)
+        grid = Cells([1, 2, 3], load, loaded.append)
         grid.release(0)
         await asyncio.sleep(0.01)
         assert title(grid.release(0)) == "Dark Side"
@@ -265,7 +255,7 @@ def test_refresh_shows_the_old_text_until_the_new_arrives() -> None:
         current[1] = current[1]._replace(title="Dark Side (remastered)")
         del current[3]
         grid.text.refresh()
-        grid.set_ids(array("q", [1, 2, 3]))
+        grid.ahead.reset()
         # The old text, while the new one is read.
         assert title(grid.release(0)) == "Dark Side"
         assert grid.text.is_stale(1)
@@ -279,7 +269,7 @@ def test_refresh_shows_the_old_text_until_the_new_arrives() -> None:
     run(main)
 
 
-class ReadNow:
+class ReleasesNow:
     """The library's `release_text_now`: None while `locked`."""
 
     def __init__(self) -> None:
@@ -298,9 +288,9 @@ def test_cells_are_read_right_away() -> None:
     reader isn't asked."""
 
     async def main() -> None:
-        reader, now = ReleaseReader(), ReadNow()
+        reader, now = ReleaseReader(), ReleasesNow()
         loaded: list[list[int]] = []
-        grid = CoverGrid(array("q", [1, 2, 3, 4]), reader, loaded.append, 1, now)
+        grid = Cells([1, 2, 3, 4], reader, loaded.append, now)
         assert grid.release(0) == RELEASES[1]
         assert grid.release(2) == RELEASES[3]
         # Its block, read at once; 4 isn't in the library.
@@ -312,17 +302,17 @@ def test_cells_are_read_right_away() -> None:
         await asyncio.sleep(0.01)
         assert reader.asked == []
         assert grid.text.reads_now == 2
-        grid.close()
+        grid.text.close()
 
     run(main)
 
 
 def test_cells_from_the_reader_while_locked() -> None:
     async def main() -> None:
-        reader, now = ReleaseReader(), ReadNow()
+        reader, now = ReleaseReader(), ReleasesNow()
         now.locked = True
         loaded: list[list[int]] = []
-        grid = CoverGrid(array("q", [1, 2, 3]), reader, loaded.append, 1, now)
+        grid = Cells([1, 2, 3], reader, loaded.append, now)
         assert grid.release(0) is None
         await asyncio.sleep(0.01)
         assert reader.asked == [[1, 2, 3]]
@@ -335,7 +325,7 @@ def test_cells_from_the_reader_while_locked() -> None:
         assert grid.release(1) == RELEASES[2]
         # The block was read before: only the cell shown.
         assert now.asked == [[2]]
-        grid.close()
+        grid.text.close()
 
     run(main)
 

@@ -272,7 +272,7 @@ def test_claim_instance(
     assert status is None and first is not None
     running = Serving(first)
     try:
-        args = parse_args(["--play", "x", "--module", "covers", "--preamp", "2"])
+        args = parse_args(["--play", "x", "--module", "browse", "--preamp", "2"])
         assert app.claim_instance(args) == (0, None)
         err = capsys.readouterr().err
         assert "running already: its window comes to the front, and plays 'x'" in err
