@@ -35,9 +35,9 @@ score tag.
   before it writes.
 - **`amarok_rating` isn't kept in step** any more: nothing syncs with
   Amarok. The values in beets stay as they are.
-- **Ratings are a track's**, not a recording's: of the 491 recordings in
-  several versions, 9 have different ratings and 43 are rated only in
-  part. Whether versions share a rating is M11's question.
+- **Rating a track rates its recording**: all the versions in the
+  library, since M11 (`docs/decisions/0016-recording-versions.md`). beets
+  still keeps the rating per track.
 - **A play** is half of the track, or 4 minutes, *listened to* (the time
   it played, not the position reached), counted at that moment, once for
   each time the track is started. `last_played` is when it was started.

@@ -38,6 +38,12 @@ at the dev library, with `just versions-report`.
   the library changes too, until the library is read again after it
   played.
 - **Tracks without a recording ID** are on their own.
+- **A recording has one rating.** Rating a track, or clearing its rating,
+  does so for all its versions in the library. What's shown is the
+  track's own, even if it has none and another version does. In the dev
+  library the versions' ratings differ in 52 of 491 recordings, in 43 of
+  them only as some have none. Those aren't changed by themselves: they
+  become the same when they're rated.
 
 ### What changes
 
@@ -206,11 +212,9 @@ fakesink (15 s, two runs each), and the modules scrolled (one run each):
 
 ## Consequences and open issues
 
-- **To decide: ratings and plays are a version's**
-  (`docs/decisions/0014-ratings.md`). An entry shows those of the version
-  that plays, so a recording rated on another release shows no stars.
-  `just versions-report` counts them. Showing the highest rating of the
-  versions, and rating all of them, would be one way.
+- **Plays are a version's**: only the version that played counts them.
+- **A version added to the library later has no rating** until its
+  recording is rated again, and neither do those rated in part before.
 - **A track double-clicked in the tree may play another release's
   version.** The playlist shows which.
 - **The keyboard can show the versions, but not pick one.**

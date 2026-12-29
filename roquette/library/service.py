@@ -180,6 +180,9 @@ class LibraryService:
         self.on_played: Callable[[Sequence[int]], None] | None = None
         # The ratings on their way to the database.
         self._rating: dict[int, _NewRating] = {}
+        # The versions of recordings (`Collection.versions`), which are
+        # rated together.
+        self._versions: dict[int, tuple[int, ...]] = {}
 
     @property
     def writable(self) -> bool:
@@ -255,8 +258,11 @@ class LibraryService:
         """The index; the first time, the one loaded while opening."""
         preloaded, self._preloaded = self._preloaded, None
         if preloaded is not None:
-            return await preloaded
-        return await self._reader.run(load_collection)
+            collection = await preloaded
+        else:
+            collection = await self._reader.run(load_collection)
+        self._versions = collection.versions
+        return collection
 
     async def parse(self, text: str) -> Query:
         return await self._reader.run(lambda library: parse(library, text))
@@ -403,9 +409,13 @@ class LibraryService:
         )
 
     def rate(self, ids: Iterable[int], rating: int) -> None:
-        """Rate the tracks `ids`, in half stars; 0 clears the rating. The
-        views hear of it right away, and again if it couldn't be kept."""
-        rated = list(dict.fromkeys(ids))
+        """Rate the recordings of the tracks `ids`, in half stars: all the
+        versions in the library, as of the last `collection()`. 0 clears
+        the rating. The views hear of it right away, and again if it
+        couldn't be kept."""
+        asked = dict.fromkeys(ids)
+        versions = (v for i in asked for v in self._versions.get(i, ()))
+        rated = list(asked | dict.fromkeys(versions))
         value = field_value(rating)
         stored = self.store(rated, lambda item: {FIELD: value})
         new = _NewRating(rating)
