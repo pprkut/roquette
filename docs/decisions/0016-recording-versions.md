@@ -5,7 +5,8 @@ SPDX-License-Identifier: MIT
 
 # 0016 — Recording versions (M11)
 
-Status: proposed (2026-12-28)
+Status: accepted (2026-12-29). The versions stay; using them for longer
+may still change the details.
 
 ## Context
 
