@@ -54,7 +54,8 @@ class Version(NamedTuple):
         ReplayGain's reference level."""
         if self.gain is None or not self.peak or self.peak < 0:
             return None
-        return self.gain + 20 * math.log10(self.peak)
+        dynamics = self.gain + 20 * math.log10(self.peak)
+        return dynamics if math.isfinite(dynamics) else None
 
 
 def _highest(
@@ -120,7 +121,8 @@ def best_first(versions: Iterable[Version]) -> list[Version]:
         for choose in CRITERIA.values():
             if len(found) == 1:
                 break
-            found = choose(found)
+            # All, should values that make no sense rule out every one.
+            found = choose(found) or found
         ordered.append(found[0])
         left.remove(found[0])
     return ordered
