@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 // SPDX-License-Identifier: MIT
 
-import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
+import { Button, LineEdit, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { AutoscrollTimer } from "autoscroll.slint";
 import { CoverBox } from "cover_box.slint";
+import { Icon, Icons } from "icons.slint";
 import { CoverGrid, GridCell, GridRow } from "browse_grid.slint";
 import { TreeList, TreeRow } from "tree_list.slint";
 
@@ -30,11 +31,11 @@ export global BrowseModule {
 
     // The page's orders, and the one it's in.
     in property <[string]> sorts;
-    in-out property <int> sort;
+    in property <string> sort;
     callback sort-selected(sort: int);
     // How all releases are shown.
     in property <[string]> groupings;
-    in-out property <int> grouping;
+    in property <string> grouping;
     callback grouping-selected(grouping: int);
 
     // The grid; `content-y` is kept while the view isn't made, and its
@@ -172,16 +173,46 @@ component ArtistLink inherits FocusScope {
     }
 }
 
-// The page's orders.
-component SortBox inherits ComboBox {
-    callback done();
+// One of a few choices, from a menu. A ComboBox does the same, but the
+// UI's compiled code takes 2 MiB more for the first one, and 0.7 MiB for
+// each after that.
+component Choice inherits Rectangle {
+    in property <[string]> choices;
+    in property <string> current;
+    callback selected(choice: int);
 
     width: 170px;
-    model: BrowseModule.sorts;
-    current-index <=> BrowseModule.sort;
-    selected => {
-        BrowseModule.sort-selected(self.current-index);
-        root.done();
+
+    button := Button {
+        width: 100%;
+        height: 100%;
+        text: root.current;
+        clicked => {
+            menu-area.show({ x: 0, y: root.height });
+        }
+    }
+
+    Icon {
+        x: parent.width - self.width - 6px;
+        y: (parent.height - self.height) / 2;
+        shape: Icons.expanded;
+        size: 12px;
+    }
+
+    menu-area := ContextMenuArea {
+        width: 0;
+        height: 0;
+
+        Menu {
+            for choice[number] in root.choices: MenuItem {
+                title: choice;
+                checkable: true;
+                checked: choice == root.current;
+                activated => {
+                    root.selected(number);
+                }
+            }
+        }
     }
 }
 
@@ -396,29 +427,20 @@ export component BrowseView inherits FocusScope {
                 horizontal-stretch: 1;
             }
 
-            if BrowseModule.page == "releases": ComboBox {
-                width: 170px;
-                model: BrowseModule.groupings;
-                current-index <=> BrowseModule.grouping;
-                selected => {
-                    BrowseModule.grouping-selected(self.current-index);
+            if BrowseModule.page == "releases": Choice {
+                choices: BrowseModule.groupings;
+                current: BrowseModule.grouping;
+                selected(number) => {
+                    BrowseModule.grouping-selected(number);
                     grid.focus();
                 }
             }
 
-            // One for each page, as they have different orders.
-            if BrowseModule.page == "artists": SortBox {
-                done => {
-                    grid.focus();
-                }
-            }
-            if BrowseModule.page == "releases": SortBox {
-                done => {
-                    grid.focus();
-                }
-            }
-            if BrowseModule.page == "artist": SortBox {
-                done => {
+            if !root.on-tracks: Choice {
+                choices: BrowseModule.sorts;
+                current: BrowseModule.sort;
+                selected(number) => {
+                    BrowseModule.sort-selected(number);
                     grid.focus();
                 }
             }
