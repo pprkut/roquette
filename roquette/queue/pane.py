@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
 from roquette.library.index import ReleaseText, TrackText
-from roquette.library.recordings import VersionText
+from roquette.library.recordings import VersionText, version_detail
 from roquette.library.statistics import TrackStatistics
 from roquette.modules.rows import BLOCK, RowText, format_length
 from roquette.queue.layout import Kind, Layout, Place
@@ -160,6 +160,14 @@ _TRACK, _RELEASE, _STATISTICS, _COVER, _VERSION = range(5)
 # Which row of an entry's waits: its own, or the header of its group; or
 # one of its versions', from 1 on.
 _OWN, _ABOVE = 0, -1
+
+
+def _which(kind: Kind, version: int) -> int:
+    """Which of its entry's rows a row is."""
+    if kind is Kind.VERSION:
+        return version + 1
+    return _ABOVE if kind is Kind.HEADER else _OWN
+
 
 # The rows that are an entry's own.
 _ENTRIES = (Kind.TRACK, Kind.SINGLE)
@@ -369,12 +377,20 @@ class PlaylistPane:
         )
 
     def _version(self, entry: Entry, number: int, key: int) -> Row:
-        version = self._versions[entry.item.id][number]
-        text = self._text(_VERSION, self.version_text, version, entry, number + 1)
+        ids = self._versions[entry.item.id]
+        version = ids[number]
+        # The others' too: the row says what's different about this one.
+        texts = {
+            i: found
+            for i in ids
+            if (found := self._text(_VERSION, self.version_text, i, entry, number + 1))
+        }
+        text = texts.get(version)
         chosen = version == entry.item.id
         title = detail = length = ""
         if text is not None:
-            title, detail = text.release, text.quality
+            title = text.release
+            detail = version_detail(text, texts.get(entry.item.id), texts.values())
             length = format_length(text.length)
         else:
             self.empty += 1
@@ -434,23 +450,28 @@ class PlaylistPane:
 
     def cover(self, row: int) -> tuple[int, Path | None] | None:
         """The album id and cover file (None if it has none) of the
-        release a header or a single shows; None for other rows, a
-        singleton, and a release whose text isn't read yet."""
-        kind, index, _ = self._layout.place(row)
+        release a header, a single or a version shows; None for other
+        rows, a singleton, and a release whose text isn't read yet."""
+        kind, index, version = self._layout.place(row)
         entry = self._entries[index]
         album_id = entry.item.album_id
-        if kind not in (Kind.HEADER, Kind.SINGLE) or not album_id:
+        if kind is Kind.VERSION:
+            # Read, or on its way, for the row.
+            text_id = self._versions[entry.item.id][version]
+            on = self.version_text.kept(text_id)
+            album_id = on.album_id if on is not None else 0
+        if kind is Kind.TRACK or not album_id:
             return None
-        which = _ABOVE if kind is Kind.HEADER else _OWN
-        text = self._text(_RELEASE, self.releases, album_id, entry, which)
-        return (album_id, text.cover) if text is not None else None
+        which = _which(kind, version)
+        release = self._text(_RELEASE, self.releases, album_id, entry, which)
+        return (album_id, release.cover) if release is not None else None
 
     def wait_for_cover(self, row: int, album_id: int) -> None:
         """The row shows the release's cover once it's loaded
         (`cover_loaded`), wherever the row is by then."""
-        kind, index, _ = self._layout.place(row)
+        kind, index, version = self._layout.place(row)
         waiting = self._waiting.setdefault((_COVER, album_id), set())
-        waiting.add((self._entries[index], _ABOVE if kind is Kind.HEADER else _OWN))
+        waiting.add((self._entries[index], _which(kind, version)))
 
     def cover_loaded(self, album_id: int) -> None:
         """`rows_loaded` is called with the rows waiting for it."""
@@ -493,8 +514,12 @@ class PlaylistPane:
                 versions.append(self._versions[item.id][version])
         self.tracks.want(tracks)
         self.statistics.want(tracks)
-        self.releases.want(releases)
         self.version_text.want(versions)
+        for version_id in versions:
+            text = self.version_text.kept(version_id)
+            if text is not None and text.album_id:
+                releases[text.album_id] = None
+        self.releases.want(releases)
 
     def _lay_out(self, entries: Sequence[Entry]) -> Layout:
         expanded, versions = self._expanded, self._versions

@@ -6,6 +6,7 @@
 import threading
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -369,12 +370,83 @@ def test_recording_versions(library: Library, reader: ReadLibrary) -> None:
     assert len({id(v) for v in index.values()}) == 1
 
 
-def test_a_version_s_quality() -> None:
-    """What's known of it."""
-    text = recordings.VersionText(3, "Hits", 0, "MP3", 0, 44100, 320_000, 200.0)
-    assert (text.release, text.quality) == ("Hits", "MP3 · 44.1 kHz · 320 kbit/s")
-    text = recordings.VersionText(3, "Hits", 0, "", 0, 0, 0, 0.0, "compilation")
-    assert (text.release, text.quality) == ("Hits (compilation)", "")
+CD = recordings.VersionText(
+    1, "Asylum", "", "US", "I'm Real", "A & B", "FLAC", 16, 44100, 900_000, 200.0
+)
+
+
+@pytest.mark.parametrize(
+    ("other", "edition"),
+    [
+        # On a release of another name, or twice on the same one.
+        ({"album_id": 2, "album": "Hits", "country": "JP"}, ""),
+        ({"country": "JP"}, ""),
+        # A singleton, whatever its file's album tag says.
+        ({"album_id": 0, "country": "JP"}, ""),
+        # The other's disambiguation is enough, or there's nothing to say.
+        ({"album_id": 2, "disambig": "deluxe", "country": "JP"}, ""),
+        ({"album_id": 2}, ""),
+        # The country, if it takes that.
+        ({"album_id": 2, "album": "ASYLUM", "country": "JP"}, "US"),
+        ({"album_id": 2, "country": ""}, "US"),
+    ],
+)
+def test_the_edition_of_a_version_s_release(
+    other: dict[str, Any], edition: str
+) -> None:
+    assert recordings.version_detail(CD, CD, [CD, CD._replace(**other)]) == edition
+
+
+def test_the_disambiguation_of_a_version_s_release() -> None:
+    limited = CD._replace(album_id=2, disambig="limited edition", country="DE")
+    japan = limited._replace(album_id=3, country="JP")
+    detail = recordings.version_detail
+    assert detail(limited, CD, [limited]) == ""
+    assert detail(limited, CD, [CD, limited]) == "limited edition"
+    assert detail(limited, CD, [CD, limited, japan]) == "limited edition, DE"
+    assert detail(CD, CD, [CD, limited, japan]) == ""
+    longer = limited._replace(title="Real (long)", bitdepth=24)
+    assert detail(longer, CD, [CD, longer]) == (
+        "limited edition · Real (long) · 24 bit / 44.1 kHz"
+    )
+    single = CD._replace(album_id=0)
+    assert detail(single, CD, [single, limited]) == ""
+    assert (single.release, CD.release) == ("Singleton", "Asylum")
+
+
+@pytest.mark.parametrize(
+    ("other", "detail"),
+    [
+        ({}, ""),
+        # Only written differently.
+        ({"title": "I\u2019m real", "artist": "A and B"}, ""),
+        ({"title": "I'm Real (radio edit)"}, "I'm Real (radio edit)"),
+        ({"title": "?!"}, "?!"),
+        ({"title": "X", "artist": "A feat. B"}, "X · A feat. B"),
+        # The bitrate and the format of lossless ones say nothing.
+        ({"format": "ALAC", "bitrate": 1_000_000}, ""),
+        ({"bitdepth": 24, "samplerate": 96000}, "24 bit / 96 kHz"),
+        (
+            {"format": "MP3", "bitdepth": 0, "bitrate": 320_000},
+            "MP3 · 320 kbit/s · 44.1 kHz",
+        ),
+        ({"format": "", "bitdepth": 0, "samplerate": 0, "bitrate": 0}, ""),
+    ],
+)
+def test_what_s_different_about_a_version(other: dict[str, Any], detail: str) -> None:
+    version = CD._replace(**other)
+    assert recordings.version_detail(version, CD, [CD, version]) == detail
+
+
+def test_what_s_different_between_versions() -> None:
+    detail = recordings.version_detail
+    mp3 = CD._replace(format="MP3", bitdepth=0, bitrate=320_000)
+    assert detail(CD, CD, [CD, mp3]) == "FLAC · 16 bit / 44.1 kHz"
+    assert detail(mp3, mp3, [mp3, mp3]) == ""
+    worse = mp3._replace(bitrate=128_000)
+    assert detail(worse, mp3, [mp3, worse]) == "128 kbit/s"
+    # The track it's shown below isn't known (yet).
+    assert detail(CD._replace(title="X"), None, [CD]) == ""
 
 
 def test_versions_by_quality_then_length() -> None:

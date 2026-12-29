@@ -46,7 +46,8 @@ COVER_CACHE_BYTES = 4 << 20
 
 class TreeModel(LazyModel):
     """The view's rows of the tree's (`ViewRows`: a release's row is two,
-    a version's too); a release's cover is loaded when its row is shown."""
+    a version's too); a release's cover is loaded when its row, or a
+    version's on it, is shown."""
 
     def __init__(
         self,

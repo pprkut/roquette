@@ -62,7 +62,9 @@ class FakeTexts:
 
     def versions(self, ids: Iterable[int]) -> dict[int, VersionText]:
         return {
-            i: VersionText(i, f"R{i}", 1970 + i, "FLAC", 16, 44100, 900_000, 60.0 + i)
+            i: VersionText(
+                i, f"R{i}", "", "", f"T{i}", "A1", "FLAC", 16, 44100, 900_000, 60.0 + i
+            )
             for i in ids
             if i not in self.gone
         }
@@ -1032,11 +1034,12 @@ def test_the_versions_of_an_entry() -> None:
         assert pane.row(1).expanded and not pane.row(5).expanded
         rows = [pane.row(r) for r in (2, 3, 4)]
         assert [(r.title, r.length) for r in rows] == [
-            ("R2 (1972)", "1:02"),
-            ("R1 (1971)", "1:01"),
-            ("R3 (1973)", "1:03"),
+            ("R2", "1:02"),
+            ("R1", "1:01"),
+            ("R3", "1:03"),
         ]
-        assert rows[0].detail == "FLAC · 16 bit / 44.1 kHz · 900 kbit/s"
+        # What isn't as the track's that plays.
+        assert [r.detail for r in rows] == ["T2", "", "T3"]
         assert [(r.chosen, r.note) for r in rows] == [
             (False, "best"),
             (True, ""),
@@ -1045,11 +1048,15 @@ def test_the_versions_of_an_entry() -> None:
         assert len({pane.row(r).key for r in range(len(pane))}) == len(pane)
         assert pane.version(4) == (added[0], 3)
         assert pane.version(1) is pane.version(99) is None
-        assert pane.cover(3) is None
+        # Of the release each is on.
+        assert [pane.cover(r) for r in (2, 3, 4)] == [
+            (i, Path(f"/c/{i}.jpg")) for i in (2, 1, 3)
+        ]
         # Pinned, to another one.
         added[0].item, added[0].pinned = added[0].item._replace(id=2), True
         assert pane.update(added) == Change(1, 4, 4)
         assert (pane.row(2).chosen, pane.row(2).note) == (True, "best, pinned")
+        assert [pane.row(r).detail for r in (2, 3, 4)] == ["", "T1", "T3"]
         assert pane.toggle(added[0]) == Change(2, 3, 0)
         # A track without versions, or one that isn't there.
         assert pane.toggle(added[3]) is pane.toggle(entry(1, 0)) is None
@@ -1124,12 +1131,22 @@ def test_the_versions_text_through_the_reader() -> None:
         pane.update(added, VERSIONS)
         pane.toggle(added[0])
         assert pane.row(3).title == ""
+        assert pane.cover(3) is None
         await asyncio.sleep(0.01)
         assert [3] in loaded
-        assert pane.row(3).title == "R3 (1973)"
+        assert (pane.row(3).title, pane.row(3).detail) == ("R3", "T3")
+        # Its release is read then, and the row told of the cover.
+        loaded.clear()
+        assert pane.cover(3) is None
+        await asyncio.sleep(0.01)
+        assert loaded == [[3]]
+        assert pane.cover(3) == (3, Path("/c/3.jpg"))
+        pane.wait_for_cover(3, 3)
+        pane.cover_loaded(3)
+        assert loaded == [[3], [3]]
         loaded.clear()
         pane.library_changed()
-        assert pane.row(3).title == "R3 (1973)"
+        assert pane.row(3).title == "R3"
         pane.toggle(added[0])
         await asyncio.sleep(0.01)
         assert not loaded

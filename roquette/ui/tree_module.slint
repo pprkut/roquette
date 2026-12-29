@@ -20,10 +20,12 @@ export struct TreeRow {
     // A version's is the release it's on.
     title: string,
     // A release's types and disambiguation, a medium's media, a track's
-    // artist where it isn't the artist it's under, a version's quality.
+    // artist where it isn't the artist it's under, what's different about
+    // a version.
     detail: string,
     length: string,
-    // A release's cover, once it's loaded; whether there's one to show
+    // The cover of a release, or of the one a version is on, once it's
+    // loaded; whether there's one to show
     // (or to wait for) rather than the placeholder.
     cover: image,
     has-cover: bool,
@@ -101,13 +103,13 @@ component LetterSeparator inherits HorizontalLayout {
 }
 
 // A release's cover (or the placeholder), title, and year with its
-// types; a version's release and its quality.
+// types; a version's release, its cover too, and what's different about it.
 component TallLabel inherits HorizontalLayout {
     in property <TreeRow> entry;
 
     spacing: 8px;
 
-    if root.entry.kind == 1: CoverBox {
+    CoverBox {
         y: (parent.height - self.height) / 2;
         size: Theme.tree-cover-size;
         cover: root.entry.cover;
@@ -125,7 +127,8 @@ component TallLabel inherits HorizontalLayout {
             color: Palette.foreground;
         }
 
-        Text {
+        // Without it, the title is in the middle.
+        if root.entry.number != "" || root.entry.detail != "": Text {
             min-width: 0px;
             text: root.entry.number != "" && root.entry.detail != "" ? root.entry.number + " · " + root.entry.detail : root.entry.number + root.entry.detail;
             overflow: elide;

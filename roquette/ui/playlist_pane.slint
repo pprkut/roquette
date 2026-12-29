@@ -103,8 +103,8 @@ export global Playlist {
     callback dropped(data: data-transfer, position: float, copy: bool);
 }
 
-// A version of the recording of the track above it: its release and
-// quality; a click has the track play it.
+// A version of the recording of the track above it: its release, with the
+// cover, and what's different about it; a click has the track play it.
 component PlaylistVersion inherits Rectangle {
     in property <PlaylistRow> entry;
     callback picked();
@@ -138,6 +138,14 @@ component PlaylistVersion inherits Rectangle {
             }
         }
 
+        CoverBox {
+            y: (parent.height - self.height) / 2;
+            size: Theme.playlist-cover-size;
+            cover: root.entry.cover;
+            has-cover: root.entry.has-cover;
+            opacity: root.entry.locked && !root.entry.chosen ? 0.5 : 1;
+        }
+
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
@@ -162,7 +170,8 @@ component PlaylistVersion inherits Rectangle {
                 }
             }
 
-            HorizontalLayout {
+            // Without it, the release is in the middle.
+            if root.entry.detail != "" || root.entry.note != "": HorizontalLayout {
                 spacing: 6px;
 
                 Text {

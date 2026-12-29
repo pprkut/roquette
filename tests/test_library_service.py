@@ -182,7 +182,7 @@ def test_service_reads(library: Library) -> None:
             assert media[found[0]].disc == 1
             versions = await service.version_text(found[:1])
             assert versions == service.version_text_now(found[:1])
-            assert versions[found[0]].release == "The Wall (1979)"
+            assert versions[found[0]].album == "The Wall"
             playables = await service.playables(list(found))
             assert [p.id for p in playables] == list(found)
             with pytest.raises(QueryError):
@@ -391,9 +391,17 @@ def test_rows_on_screen_read_right_away(
     single, xtal = library.items["Wish You Were Here (single)"], ids[1]
     versions = reader.version_text([single, xtal, 9999])
     assert versions is not None and list(versions) == [single, xtal]
-    assert versions[single].release == "Wish You Were Here (1975, single)"
-    assert versions[single].quality == "FLAC · 24 bit / 96 kHz · 2,800 kbit/s"
-    assert versions[xtal].release == "Singleton"
+    assert versions[single][:7] == (
+        library.albums[("Wish You Were Here", "single")],
+        "Wish You Were Here",
+        "",
+        "",
+        "Wish You Were Here (single)",
+        "Pink Floyd",
+        "FLAC",
+    )
+    assert versions[single][7:10] == (24, 96000, 2_800_000)
+    assert versions[xtal].album_id == 0
     locker = sqlite3.connect(library.path)
     locker.execute("BEGIN EXCLUSIVE")
     assert reader.track_text(ids) is None

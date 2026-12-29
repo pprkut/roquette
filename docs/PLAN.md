@@ -194,8 +194,8 @@ in more than one version (1,064 tracks, up to five versions of one
 recording).
 
 - **Playlist.** An entry is a *recording*. A row with several versions in
-  the library gets a collapsible dropdown listing them (release, format,
-  bit depth/sample rate, length). By default the best version plays, even
+  the library gets a collapsible dropdown listing them: the release with
+  its cover, the length, and what's different about each. By default the best version plays, even
   if another one was added: highest quality first (lossless over lossy,
   then bit depth, sample rate, bitrate), then the longest. Picking a
   version in the dropdown pins it. The playing entry can't be changed.
