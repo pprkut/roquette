@@ -34,6 +34,10 @@ at the dev library, with `just versions-report`.
   triangle is clicked (or with Right): the release with its cover, the
   length, and what's different about it (see "A version's row"). A click
   on one picks it, which pins the entry.
+- **An entry pinned to a version that's deleted stays**, and is skipped:
+  another one wasn't what was asked for. The versions left can be picked,
+  or the entry unpinned. At the next start it's left out of the playlist,
+  as any entry whose file beets doesn't know.
 - **The entry that plays can't be changed.** It keeps its version when
   the library changes too, until the library is read again after it
   played.

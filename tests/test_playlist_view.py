@@ -545,3 +545,21 @@ def test_the_versions_of_a_recording() -> None:
         assert view.model.row_count() == 3
 
     run(test)
+
+
+def test_a_row_gets_its_triangle_with_the_versions() -> None:
+    """Those left of a deleted one are known once the entries are read
+    again."""
+
+    async def test(view: PlaylistView, live: LivePlaylist, _: FakePlayer) -> None:
+        await added(view, 4, 6)
+        notified: list[int] = []
+        view.model.notify_row_changed = notified.append  # type: ignore[assignment]
+        view.changed()
+        assert not notified
+        live.versions = {4: (5,)}
+        view.changed()
+        assert 1 in notified
+        assert cast(dict[str, Any], view.model.row_data(1))["versions"] == 1
+
+    run(test)
