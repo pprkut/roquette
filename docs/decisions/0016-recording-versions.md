@@ -17,8 +17,8 @@ ends with what stays, what changes and what's dropped.
 
 It was built in a cloud session, without the dev library, music, a sound
 card or a desktop: tried under Xvfb on the fake library and the tests'
-own. **Whether the rule picks the right version in practice is still to
-be judged on the dev library**; `just versions-report` is for that.
+own. The version's row and the rule were changed after a look
+at the dev library, with `just versions-report`.
 
 ## Decision
 
@@ -90,26 +90,56 @@ the row shows:
 
 ## The rule
 
-`rank` in `roquette/library/recordings.py` is the plan's: lossless, bit
-depth, sample rate, bitrate, length.
+`best_first` in `roquette/library/recordings.py`; the first of these that
+tells versions apart decides:
 
-**The bitrate decides most, and says little for lossless files.** Of
-the fake library's 563 recordings in several versions it decides 483,
-480 of them lossless. The fake library's bitrates are made up, but most
-real cases should be the same: two CDs' FLACs, 16 bit / 44.1 kHz both. The
-bitrate of a FLAC is how well the music compresses: a louder, more
-compressed master doesn't fit as well and gets the higher bitrate. So
-the rule prefers the louder remaster, and the longest version is never
-asked for, as no two FLACs have the same bitrate.
+1. lossless before lossy;
+2. the higher bit depth, then the higher sample rate;
+3. the higher bitrate, only between lossy files;
+4. the most dynamic master, if it's ahead by 1 dB or more; skipped if one
+   of them has no ReplayGain values;
+5. the longest, if it's ahead by 2 s or more;
+6. the oldest release (its own year, not the original one's);
+7. the lowest beets id, so that it's always the same one.
 
-**Recommended: compare the bitrate only of lossy files**, so that the
-length decides between lossless ones of the same depth and rate, and
-then, as the plan wonders, the oldest release. It's a small change in
-`rank`; it isn't made, as the plan's rule should be judged on the dev
-library first:
+**The plan's rule compared the bitrate of all files, then the length.**
+In the dev library (2026-12-29) the bitrate decided 417 of 491 recordings,
+all lossless. The bitrate of a FLAC is how well the music compresses: a
+louder, more compressed master doesn't fit as well and gets the higher
+one. Where the loudness of the two best differed by 0.5 dB or more, it
+picked the louder one in 156 of 180.
 
-    just versions-report
-    just versions-report --list --by bitrate
+**The dynamics** are the peak above the loudness, `rg_track_gain` + 20 log10
+`rg_track_peak`. The loudness alone says nothing here, as ReplayGain evens
+it out: in 34 recordings the gain differs by 1 dB or more and the dynamics
+by less than 0.5, probably the same master at another level. They're a hint, not
+proof, of a better master; pinning is for the exceptions.
+
+**What it costs**: the peak of a very dynamic track can keep it below the
+level ReplayGain gives the others.
+
+`just versions-report` on the dev library, what decided between the best
+version and the next one (`--list --by dynamics` shows them):
+
+| criterion | recordings |
+|---|---|
+| lossless | 0 |
+| bit depth, sample rate | 10 |
+| bitrate (lossy) | 0 |
+| dynamics | 86 |
+| length | 52 |
+| release year | 223 |
+| nothing: the beets id | 120 |
+
+Another version than with the plan's rule is the best of 276 recordings.
+With the default pre-amp of +4 dB, 5 of the 491 best versions are limited by
+their peak, one by more than 1 dB (2.2 dB). 15 recordings have a version
+without ReplayGain values. Loading the versions takes about 28 ms and
+ordering them 3 ms, when the library is loaded.
+
+**Open:** the bit depth and the sample rate still come first, so a
+compressed remaster in 24 bit is picked over a more dynamic CD. They
+decide 10 recordings.
 
 ## Measurements
 
@@ -176,7 +206,6 @@ fakesink (15 s, two runs each), and the modules scrolled (one run each):
 
 ## Consequences and open issues
 
-- **To decide: the rule**, as above.
 - **To decide: ratings and plays are a version's**
   (`docs/decisions/0014-ratings.md`). An entry shows those of the version
   that plays, so a recording rated on another release shows no stars.

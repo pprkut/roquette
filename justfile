@@ -49,7 +49,7 @@ library-locking *args:
 beets-plugins *args:
     BEETSDIR=${BEETSDIR:-dev/beets} python3 scripts/beets-plugins.py {{args}}
 
-# What the "best version" rule picks in the library (M11), read-only: how many recordings each criterion decides; --list [--by bitrate] shows them
+# What the "best version" rule picks in the library (M11), read-only: how many recordings each criterion decides; --list [--by dynamics] shows them
 versions-report *args:
     BEETSDIR=${BEETSDIR:-dev/beets} python3 scripts/versions-report.py {{args}}
 
