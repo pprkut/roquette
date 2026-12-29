@@ -99,7 +99,8 @@ the row shows:
 `best_first` in `roquette/library/recordings.py`; the first of these that
 tells versions apart decides:
 
-1. lossless before lossy;
+1. lossless before DSD before lossy (DSD's 1 bit at some MHz can't be
+   compared with PCM's bit depth and sample rate);
 2. the higher bit depth, then the higher sample rate, only between
    lossless files: a lossy one's say nothing of its quality (MP3 has no
    bit depth, AAC 16 bit);

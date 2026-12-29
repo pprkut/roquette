@@ -22,7 +22,10 @@ import beets.library
 from roquette.library.index import rows_by_id
 
 # Formats as beets (mediafile) names them.
-LOSSLESS = frozenset({"FLAC", "ALAC", "WAVE", "AIFF", "APE", "WavPack", "TTA", "DSF"})
+DSD = "DSD Stream File"
+LOSSLESS = frozenset(
+    {"FLAC", "ALAC", "WAVE", "AIFF", "APE", "WavPack", "TTA", DSD},
+)
 
 
 # How far ahead a version is by its dynamics (dB) or its length (seconds):
@@ -73,6 +76,14 @@ def _bitrate(version: Version) -> int:
     return 0 if version.format in LOSSLESS else version.bitrate
 
 
+def _lossless(version: Version) -> int:
+    """DSD is between lossy files and lossless PCM: its 1 bit at some MHz
+    can't be compared with PCM's bit depth and sample rate."""
+    if version.format == DSD:
+        return 1
+    return 2 if version.format in LOSSLESS else 0
+
+
 def _most_dynamic(versions: list[Version]) -> list[Version]:
     """All, if it isn't known of one."""
     known = [(v, v.dynamics) for v in versions]
@@ -101,7 +112,7 @@ def _oldest(versions: list[Version]) -> list[Version]:
 # are as good: of three, the first may be as good as the second and the
 # second as the third, but not the first as the third.
 CRITERIA: dict[str, Callable[[list[Version]], list[Version]]] = {
-    "lossless": _highest(lambda v: v.format in LOSSLESS),
+    "lossless": _highest(_lossless),
     "bit depth": _highest(lambda v: v.bitdepth if v.format in LOSSLESS else 0),
     "sample rate": _highest(lambda v: v.samplerate if v.format in LOSSLESS else 0),
     "bitrate": _highest(_bitrate),
@@ -236,7 +247,8 @@ def version_detail(
     recording's `versions` is on a release of the same name; its title and
     artist, if they aren't those of `track`, the version it's shown below
     (None while it isn't known); and the quality the versions differ in.
-    The format and the bitrate say something only if one is lossy."""
+    The format says something only if one is lossy or DSD, the bitrate
+    only of lossy ones."""
     known = list(versions)
     parts = [_edition(version, known)]
     if track is not None:
@@ -248,7 +260,7 @@ def version_detail(
             )
             if _plain(text) != _plain(shown)
         ]
-    if any(v.format not in LOSSLESS for v in known):
+    if any(v.format not in LOSSLESS or v.format == DSD for v in known):
         if len({v.format for v in known}) > 1:
             parts.append(version.format)
         if len({_lossy_bitrate(v) for v in known}) > 1:
