@@ -210,6 +210,40 @@ fakesink (15 s, two runs each), and the modules scrolled (one run each):
   looked up: 1 ms for a change of a playlist of the whole library, 6 ms
   for the whole tree expanded.
 
+### On the desktop
+
+M10 (51643fb) and M11 (48d6ea1: with the version's row, the rule and the
+shared ratings as above) with `just measure software femtovg` on the dev
+library, 2026-12-29: X11 with KDE, an Iris Xe, Python 3.14, Slint
+1.19.1b1, GStreamer 1.28. One run each, M11 first; idle and playing for
+15 s, into a fakesink. "Library loaded" is the median of the 10 starts with
+the library and with ten times it.
+
+| what | software: M10 | M11 | FemtoVG: M10 | M11 |
+|---|---|---|---|---|
+| window created, ms | 307.5 | 310.6 | 308.6 | 315.8 |
+| library loaded, ms | 495.7 | 501.6 | 457.8 | 486.3 |
+| idle RSS / PSS MiB | 164.0 / 130.1 | 164.9 / 131.3 | 221.9 / 151.2 | 223.5 / 152.8 |
+| idle RSS, 11,849 entries queued | 182.3 | 183.9 | 234.5 | 235.7 |
+| playing, shown / hidden: CPU % | 2.0 / 1.0 | 2.1 / 0.9 | 2.6 / 1.0 | 2.5 / 1.0 |
+| playing, shown: RSS MiB | 175.0 | 176.8 | 228.0 | 229.5 |
+| playlist, fps median / min (CPU %) | 62 / 60 (84) | 62 / 59 (86) | 60 / 59 (77) | 60 / 58 (81) |
+| tree, fps median / min (CPU %) | 55 / 53 (131) | 54 / 49 (131) | 60 / 59 (114) | 60 / 59 (121) |
+| tree 10×, fps median / min | 45 / 40 | 43 / 40 | 53 / 49 | 50 / 48 |
+| tree, peak RSS MiB | 258.2 | 271.4 | 327.8 | 338.8 |
+| covers cold, fps median / min | 59 / 55 | 58 / 56 | 60 / 60 | 60 / 60 |
+
+- **Within the budgets** that are for FemtoVG: idle under 225 MiB RSS and
+  165 MiB PSS at 0 % CPU, the library loaded under 500 ms, 60 fps. The
+  idle RSS is 1.5 MiB below its budget.
+- **The library is loaded about 30 ms later** with FemtoVG, 6 ms with the
+  software renderer.
+- **Ten times the tree** is below 60 fps as it was in M10, by 2 to 3 fps
+  more.
+- **The tree's peak** while it makes its thumbnails is 11 to 13 MiB
+  higher, in one run each; after the scroll it's 2 to 4 MiB.
+- Not measured: the versions expanded, in the playlist or the tree.
+
 ## Consequences and open issues
 
 - **Plays are a version's**: only the version that played counts them.
@@ -224,7 +258,7 @@ fakesink (15 s, two runs each), and the modules scrolled (one run each):
 - **The live playlist restored** from before M11 has its entries that
   aren't pinned changed to the best version, at the first start.
 - **The screenshots** in `docs/screenshots/` are older than the triangles.
-- **Not tried on the desktop**: a GPU, Wayland, the dev library.
+- **Not tried**: Wayland.
 - **playbin3's deadlock in a restart**
   (`docs/decisions/0004-playback-engine.md`) ended several test runs
   here, with GStreamer 1.24: `test_the_same_file_twice`
