@@ -354,11 +354,15 @@ _RELEASE, _MEDIUM, _TRACK, _COVER, _VERSION = 0, 1, 2, 3, 4
 
 
 class Tree:
-    """The rows of the tree.
+    """The rows of the tree: of the whole collection, or of the outline
+    `shown`.
 
     `rows_loaded` is called with rows shown without their text once it
     has arrived; `copies` repeats the library, as CoverGrid's `scale`.
     """
+
+    # The depth of a release's row; its media and tracks are within it.
+    _release_depth = 1
 
     def __init__(
         self,
@@ -366,12 +370,13 @@ class Tree:
         texts: Texts,
         rows_loaded: Callable[[list[int]], None],
         copies: int = 1,
+        shown: Outline | None = None,
     ) -> None:
         self.copies = copies
         # The height of a release's or a version's row, in rows (the view
         # shows it as two, `ViewRows`), for the page keys.
         self.tall_height = 1.0
-        self.outline = outline(collection, copies=copies)
+        self.outline = shown or outline(collection, copies=copies)
         self._rows_loaded = rows_loaded
         self.releases: RowText[ReleaseText] = RowText(
             texts.release_text,
@@ -660,8 +665,7 @@ class Tree:
             return TreeRowText(kind, depth, expandable, expanded, "", "", "", "")
         group = out.group_of(ref)
         on_release = bool(out.album_id(group))
-        shown = out.artist_name(out.artist_of(group))
-        artist = track.artist if track.artist != shown else ""
+        artist = track.artist if track.artist != self._shown_artist(group) else ""
         return TreeRowText(
             kind,
             depth,
@@ -836,6 +840,11 @@ class Tree:
     ]:
         return (self.releases, self.media, self.tracks, self.versions)
 
+    def _shown_artist(self, group: int) -> str:
+        """The artist whose tracks in a shown group don't show theirs."""
+        out = self.outline
+        return out.artist_name(out.artist_of(group))
+
     def _artist(self, artist: int) -> str | None:
         """An artist's name for the context; None for the unknown one."""
         out = self.outline
@@ -907,6 +916,14 @@ class Tree:
 
     def _lay_out(self) -> None:
         kinds, refs, depths = array("B"), array("I"), array("B")
+        self._all_rows(kinds, refs, depths)
+        self._kinds, self._refs, self._depths = kinds, refs, depths
+        self._waiting.clear()
+        self._block = -1
+
+    def _all_rows(
+        self, kinds: array[int], refs: array[int], depths: array[int]
+    ) -> None:
         expanded = self._expanded
         out = self.outline
         if out.size:
@@ -925,9 +942,6 @@ class Tree:
                 depths.append(0)
                 if self._key(Kind.ARTIST, artist) in expanded:
                     self._artist_children(artist, kinds, refs, depths)
-        self._kinds, self._refs, self._depths = kinds, refs, depths
-        self._waiting.clear()
-        self._block = -1
 
     def _children(
         self, row: int, kinds: array[int], refs: array[int], depths: array[int]
@@ -949,7 +963,7 @@ class Tree:
         for group in self.outline.artist_groups(artist):
             kinds.append(Kind.RELEASE)
             refs.append(group)
-            depths.append(1)
+            depths.append(self._release_depth)
             if self._key(Kind.RELEASE, group) in expanded:
                 self._release_children(group, kinds, refs, depths)
 
@@ -958,13 +972,14 @@ class Tree:
     ) -> None:
         out = self.outline
         if not out.has_media(group):
-            self._track_rows(out.group_tracks(group), 2, kinds, refs, depths)
+            depth = self._release_depth + 1
+            self._track_rows(out.group_tracks(group), depth, kinds, refs, depths)
             return
         expanded = self._expanded
         for medium in out.media(group):
             kinds.append(Kind.MEDIUM)
             refs.append(medium)
-            depths.append(2)
+            depths.append(self._release_depth + 1)
             if self._key(Kind.MEDIUM, medium) in expanded:
                 self._medium_children(medium, kinds, refs, depths)
 
@@ -972,7 +987,7 @@ class Tree:
         self, offset: int, kinds: array[int], refs: array[int], depths: array[int]
     ) -> None:
         span = self.outline.medium_tracks(offset)
-        self._track_rows(span, 3, kinds, refs, depths)
+        self._track_rows(span, self._release_depth + 2, kinds, refs, depths)
 
     def _track_rows(
         self,
