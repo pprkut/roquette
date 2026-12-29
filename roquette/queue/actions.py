@@ -18,11 +18,36 @@ from typing import Any, Protocol
 from roquette.library.index import PlaylistItem
 from roquette.queue.live import LivePlaylist
 from roquette.queue.playlist import Entry
-from roquette.queue.versions import choose
+from roquette.queue.versions import Chosen, Versions, choose
 
 
 class Library(Protocol):
     async def playlist_items(self, ids: Sequence[int]) -> list[PlaylistItem]: ...
+
+
+async def _look_up(
+    library: Library, chosen: Chosen, versions: Versions
+) -> dict[int, PlaylistItem]:
+    """The items of the tracks chosen, by their places; without those that
+    are gone. For the best version of a recording, the best one that isn't:
+    `versions` may be from before it was deleted."""
+    items = {item.id: item for item in await library.playlist_items(chosen.ids)}
+    others = {
+        place: versions[item_id]
+        for place, item_id in enumerate(chosen.ids)
+        if item_id not in items and not chosen.pinned[place] and item_id in versions
+    }
+    if others:
+        ids = list(dict.fromkeys(i for each in others.values() for i in each))
+        items |= {item.id: item for item in await library.playlist_items(ids)}
+    found: dict[int, PlaylistItem] = {}
+    for place, item_id in enumerate(chosen.ids):
+        item = next(
+            (items[i] for i in others.get(place, (item_id,)) if i in items), None
+        )
+        if item is not None:
+            found[place] = item
+    return found
 
 
 class PlaylistActions:
@@ -102,20 +127,22 @@ class PlaylistActions:
 
         async def add() -> None:
             live = self._live()
-            chosen = choose(wanted, pinned, live.versions if live is not None else {})
-            items = await library.playlist_items(chosen.ids)
+            versions = live.versions if live is not None else {}
+            chosen = choose(wanted, pinned, versions)
+            found = await _look_up(library, chosen, versions)
             live = self._live()
-            if live is None or not items or request != self._replaces:
+            if live is None or not found or request != self._replaces:
                 return
-            # The items found, by id: some may be gone.
-            by_id = dict(zip(chosen.ids, chosen.pinned, strict=True))
-            flags = [by_id[item.id] for item in items]
+            items = list(found.values())
+            flags = [chosen.pinned[place] for place in found]
             offset = None
             # Whether something plays once the tracks are there.
             play_now = None if if_stopped and not live.stopped else play
             if play_now is not None and 0 <= play_now < len(wanted):
-                first = chosen.ids[chosen.places[play_now]]
-                offset = next((n for n, i in enumerate(items) if i.id == first), 0)
+                # The first one, if it's gone.
+                places = list(found)
+                place = chosen.places[play_now]
+                offset = places.index(place) if place in found else 0
             if how == "replace":
                 # Shuffled, what plays comes first in the play order.
                 live.replace(items, pinned=flags, first=offset)
