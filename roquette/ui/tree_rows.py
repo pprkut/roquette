@@ -215,13 +215,17 @@ class TreeRows:
         none once the row selected is gone. Unless the user selected it
         (`again`: it's the context again, whatever another module's
         selection was meanwhile), only if it changed."""
-        tree = self.tree
-        context = None
-        if tree is not None and 0 <= tree.current < len(tree):
-            context = tree.context(tree.current)
+        context = self._context_now()
         if again or context != self._context:
             self._context = context
             self.services.select(context)
+
+    def _context_now(self) -> Context | None:
+        """What's selected."""
+        tree = self.tree
+        if tree is None or not 0 <= tree.current < len(tree):
+            return None
+        return tree.context(tree.current)
 
     def _toggle(self, row: int) -> None:
         if self.tree is None or not 0 <= row < len(self.tree):

@@ -90,7 +90,7 @@ def problems(stderr: str) -> list[str]:
 
 
 @pytest.mark.parametrize("renderer", ["software", "femtovg"])
-@pytest.mark.parametrize("module", ["tree", "covers"])
+@pytest.mark.parametrize("module", ["tree", "covers", "browse"])
 def test_start_play_and_scroll(
     beets_dir: Path, tmp_path: Path, renderer: str, module: str
 ) -> None:
@@ -667,3 +667,96 @@ def test_mpris(beets_dir: Path, tmp_path: Path, bus_address: str) -> None:
     assert process.returncode == 0, output
     assert f"MPRIS on the session bus ({name})" in output, output
     assert problems(output) == [], output
+
+
+# Starts roquette, and says which page Browse shows.
+SAY_PAGE = """
+import sys
+from roquette.__main__ import main
+from roquette.ui.modules.browse import BrowseModule
+
+show = BrowseModule._show_page
+def show_and_say(self):
+    show(self)
+    page = self.view.page
+    title = self.view.title if page in ("artist", "tracks") else ""
+    print("page:", page, title, len(self.model.window), flush=True)
+BrowseModule._show_page = show_and_say
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
+    """From an artist to a release and back, with the keys and the mouse."""
+    if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
+        pytest.skip("needs xdotool and X11")
+    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
+    if active.returncode == 0:
+        pytest.skip("a window manager runs: not a display of its own")
+    output = tmp_path / "output"
+    environ = environment(beets_dir, tmp_path, "software")
+    environ.pop("WAYLAND_DISPLAY", None)
+    with output.open("w") as file:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                SAY_PAGE,
+                "--module",
+                "browse",
+                "--audio-sink",
+                "fakesink",
+            ],
+            cwd=REPOSITORY,
+            env=environ,
+            stdout=file,
+            stderr=subprocess.STDOUT,
+        )
+
+    pages: list[str] = []
+
+    def shows(page: str) -> None:
+        """The next page shown."""
+        pages.append(page)
+        deadline = time.monotonic() + 30
+        while (said := output.read_text()).count("page: ") < len(pages):
+            assert process.poll() is None, said
+            assert time.monotonic() < deadline, said
+            time.sleep(0.05)
+        last = [line for line in said.splitlines() if line.startswith("page: ")][-1]
+        assert last.startswith(f"page: {page}"), said
+        time.sleep(0.3)
+
+    try:
+        # Without the library, and with it.
+        shows("artists")
+        shows("artists")
+        window = xdotool(
+            "search", "--sync", "--onlyvisible", "--name", "^Roquette$"
+        ).split()[0]
+        xdotool("windowfocus", "--sync", window)
+        # Four cells a row: Pink Floyd is the last in the first.
+        xdotool("key", "--delay", "50", "Down", "Right", "Right", "Right", "Return")
+        shows("artist Pink Floyd")
+        # The second: a double-click opens it, and selects nothing on it.
+        xdotool("mousemove", "620", "250")
+        xdotool("click", "--repeat", "2", "--delay", "60", "1")
+        shows("tracks The Wall 0")
+        # Left is a key of the tracks', but not with Alt.
+        xdotool("key", "--delay", "50", "Down", "alt+Left")
+        shows("artist Pink Floyd")
+        xdotool("key", "BackSpace")
+        shows("artists")
+        # To the filter, and from there to the grid.
+        xdotool("key", "ctrl+f")
+        xdotool("type", "--delay", "50", "wall")
+        time.sleep(0.5)
+        xdotool("key", "--delay", "50", "Down", "Return")
+        shows("artist Pink Floyd")
+        # The tab "Releases".
+        xdotool("mousemove", "517", "20", "click", "1")
+        shows("releases")
+    finally:
+        process.terminate()
+        process.wait(timeout=20)
+    assert problems(output.read_text()) == []

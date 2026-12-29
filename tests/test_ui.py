@@ -139,9 +139,18 @@ def stub_window() -> SimpleNamespace:
         window_height=0,
         scale_factor=1.0,
         Theme=SimpleNamespace(
-            cover_size=160, tree_cover_size=40, playlist_cover_size=36
+            cover_size=160,
+            cover_cell_height=222.0,
+            shelf_title_height=42.0,
+            page_cover_size=200,
+            tree_cover_size=40,
+            playlist_cover_size=36,
         ),
         TreeModule=SimpleNamespace(query="", reveal=0),
+        BrowseModule=SimpleNamespace(
+            query="", columns=1, visible_height=0.0, content_y=0.0
+        ),
+        ReleaseTracks=SimpleNamespace(reveal=0),
         CoversModule=SimpleNamespace(columns=1, cells_shown=0),
         Transport=SimpleNamespace(),
         Playlist=SimpleNamespace(reveal=0, centre=0),

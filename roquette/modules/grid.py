@@ -87,10 +87,10 @@ class Grid:
 
     def reveal(self, cell: int, y: float, height: float) -> float:
         """Where the view scrolls to from `y` to show the cell; with the
-        title above it, for a cell in a shelf's first row."""
+        title above it, for a cell in a shelf's first row, if both fit."""
         row = self.row_of(cell)
         top, bottom = self.tops[row], self.tops[row + 1]
-        if self.title(row - 1) is not None:
+        if self.title(row - 1) is not None and bottom - self.tops[row - 1] <= height:
             top = self.tops[row - 1]
         if top < y:
             return top

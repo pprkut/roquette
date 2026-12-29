@@ -65,7 +65,8 @@ def test_showing_a_cell() -> None:
     assert g.reveal(9, 0, 250) == 310
     assert g.reveal(5, 0, 250) == 110
     # A view lower than the title and the cell: the title's hidden.
-    assert g.reveal(5, 0, 110) == 230
+    assert g.reveal(5, 0, 110) == 250
+    assert g.reveal(5, 400, 110) == 260
 
 
 @pytest.mark.parametrize(

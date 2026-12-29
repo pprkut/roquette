@@ -1,0 +1,551 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AutoscrollTimer } from "autoscroll.slint";
+import { CoverBox } from "cover_box.slint";
+import { CoverGrid, GridCell, GridRow } from "browse_grid.slint";
+import { TreeList, TreeRow } from "tree_list.slint";
+
+export { GridCell, GridRow }
+
+// The Browse module's interface to roquette/ui/modules/browse.py.
+export global BrowseModule {
+    // The page shown: "artists", "releases", "artist", or "tracks", a
+    // release's or an artist's singletons'; the one of the first two
+    // it was opened from; whether there's one to go back to.
+    in property <string> page: "artists";
+    in property <string> top: "artists";
+    in property <bool> can-go-back;
+    callback show-top(page: string);
+    callback back();
+
+    // The filter's text, kept while the view isn't made.
+    in-out property <string> query;
+    callback search(text: string);
+    // How much the page has, or why the filter can't run (`failed`).
+    in property <string> status;
+    in property <bool> failed;
+
+    // The page's orders, and the one it's in.
+    in property <[string]> sorts;
+    in-out property <int> sort;
+    callback sort-selected(sort: int);
+    // How all releases are shown.
+    in property <[string]> groupings;
+    in-out property <int> grouping;
+    callback grouping-selected(grouping: int);
+
+    // The grid; `content-y` is kept while the view isn't made, and its
+    // size for a module made after the view.
+    in property <[GridRow]> rows;
+    in property <int> current: -1;
+    in property <length> content-height;
+    in-out property <length> content-y;
+    in-out property <int> columns: 1;
+    in-out property <length> visible-height;
+    callback scrolled();
+    callback resized();
+    callback select(index: int);
+    callback activate(index: int);
+    callback navigate(key: string);
+    // "open", "append", "play-next" or "replace".
+    callback menu(index: int, action: string);
+    pure callback drag-data(index: int, title: string, detail: string) -> data-transfer;
+
+    // An artist's name; what's above a release's tracks.
+    in property <string> title;
+    in property <[string]> artists;
+    in property <[string]> lines;
+    in property <image> cover;
+    in property <bool> has-cover;
+    callback open-artist(artist: int);
+    // "append", "play-next" or "replace": all of the page's tracks.
+    callback add(action: string);
+}
+
+// The tracks of a release's page: the tree's rows (tree_module.slint).
+export global ReleaseTracks {
+    in property <[TreeRow]> rows;
+    in property <int> current: -1;
+    in property <int> reveal;
+    callback select(row: int);
+    callback toggle(row: int);
+    callback activate(row: int);
+    callback navigate(key: string, page: int);
+    callback menu(row: int, action: string);
+    pure callback drag-data(row: int, title: string, detail: string) -> data-transfer;
+}
+
+// "Artists" and "Releases".
+component Tab inherits FocusScope {
+    in property <string> title;
+    in property <bool> selected;
+    callback clicked();
+
+    min-width: text.preferred-width + 24px;
+    height: 30px;
+    horizontal-stretch: 0;
+    focus-on-click: false;
+    accessible-role: tab;
+    accessible-label: root.title;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    key-pressed(event) => {
+        // Not Space, which plays and pauses.
+        if event.text == Key.Return {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+
+    Rectangle {
+        border-radius: Theme.selection-radius;
+        background: root.selected ? Theme.selection(true) : touch.has-hover ? Theme.hover : transparent;
+        border-width: root.has-focus ? 1px : 0px;
+        border-color: Theme.selection-border;
+    }
+
+    text := Text {
+        text: root.title;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-weight: root.selected ? 600 : 400;
+        color: Palette.foreground;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// An artist's name, which opens its page.
+component ArtistLink inherits FocusScope {
+    in property <string> name;
+    callback clicked();
+
+    min-width: min(text.preferred-width, 60px);
+    preferred-width: text.preferred-width;
+    height: text.preferred-height;
+    focus-on-click: false;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.Return {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+
+    text := Text {
+        width: parent.width;
+        text: root.name;
+        overflow: elide;
+        font-size: 1.1rem;
+        color: touch.has-hover || root.has-focus ? Palette.accent-background : Palette.foreground;
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Palette.accent-background;
+        visible: touch.has-hover || root.has-focus;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The page's orders.
+component SortBox inherits ComboBox {
+    callback done();
+
+    width: 170px;
+    model: BrowseModule.sorts;
+    current-index <=> BrowseModule.sort;
+    selected => {
+        BrowseModule.sort-selected(self.current-index);
+        root.done();
+    }
+}
+
+// What's above a release's tracks, or an artist's singletons.
+component Header inherits HorizontalLayout {
+    vertical-stretch: 0;
+    padding: 12px;
+    padding-top: 4px;
+    spacing: 16px;
+
+    VerticalLayout {
+        alignment: start;
+
+        CoverBox {
+            size: Theme.page-cover-size;
+            cover: BrowseModule.cover;
+            has-cover: BrowseModule.has-cover;
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        spacing: 4px;
+
+        Text {
+            text: BrowseModule.title;
+            wrap: word-wrap;
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: 12px;
+
+            for name[i] in BrowseModule.artists: ArtistLink {
+                name: name;
+                clicked => {
+                    BrowseModule.open-artist(i);
+                }
+            }
+        }
+
+        Rectangle {
+            height: 2px;
+        }
+
+        for line in BrowseModule.lines: Text {
+            text: line;
+            wrap: word-wrap;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            padding-top: 6px;
+            spacing: 6px;
+
+            Button {
+                text: "Append to Playlist";
+                clicked => {
+                    BrowseModule.add("append");
+                }
+            }
+
+            Button {
+                text: "Play Next";
+                clicked => {
+                    BrowseModule.add("play-next");
+                }
+            }
+
+            Button {
+                text: "Replace Playlist";
+                clicked => {
+                    BrowseModule.add("replace");
+                }
+            }
+        }
+    }
+}
+
+component TracksPage inherits VerticalLayout {
+    // Ctrl+F: to the filter.
+    callback find();
+
+    Header { }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.separator;
+    }
+
+    TreeList {
+        vertical-stretch: 1;
+        rows: ReleaseTracks.rows;
+        current: ReleaseTracks.current;
+        reveal: ReleaseTracks.reveal;
+        init => {
+            self.focus();
+        }
+        select(row) => {
+            ReleaseTracks.select(row);
+        }
+        toggle(row) => {
+            ReleaseTracks.toggle(row);
+        }
+        activate(row) => {
+            ReleaseTracks.activate(row);
+        }
+        navigate(key, page) => {
+            ReleaseTracks.navigate(key, page);
+        }
+        menu(row, action) => {
+            ReleaseTracks.menu(row, action);
+        }
+        drag-data(row, title, detail) => {
+            return ReleaseTracks.drag-data(row, title, detail);
+        }
+        find => {
+            root.find();
+        }
+    }
+}
+
+// The collection as pages: all artists, all releases, an artist's
+// releases, a release's tracks.
+export component BrowseView inherits FocusScope {
+    property <bool> on-top: BrowseModule.page == BrowseModule.top;
+    property <bool> on-tracks: BrowseModule.page == "tracks";
+
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+
+    // To the filter, which is on the top pages: from another, back to
+    // the one it was opened from.
+    function find() {
+        if !root.on-top {
+            BrowseModule.show-top(BrowseModule.top);
+        }
+        filter.focus();
+    }
+
+    function to-grid() {
+        grid.focus();
+        if BrowseModule.current < 0 {
+            BrowseModule.navigate("home");
+        }
+    }
+
+    // Seen before the grid and the tracks, for which Left is a key too.
+    capture-key-pressed(event) => {
+        if event.modifiers.alt && event.text == Key.LeftArrow {
+            BrowseModule.back();
+            return accept;
+        }
+        reject
+    }
+    key-pressed(event) => {
+        if event.text == Key.Backspace {
+            BrowseModule.back();
+        } else if event.modifiers.control && (event.text == "f" || event.text == "F") {
+            root.find();
+        } else {
+            return reject;
+        }
+        accept
+    }
+
+    // The tracks' page takes the focus itself when it's made.
+    changed on-tracks => {
+        if !root.on-tracks {
+            grid.focus();
+        }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 6px;
+            spacing: 6px;
+
+            Button {
+                text: "Back";
+                enabled: BrowseModule.can-go-back;
+                clicked => {
+                    BrowseModule.back();
+                }
+            }
+
+            Tab {
+                title: "Artists";
+                selected: BrowseModule.top == "artists";
+                clicked => {
+                    BrowseModule.show-top("artists");
+                    grid.focus();
+                }
+            }
+
+            Tab {
+                title: "Releases";
+                selected: BrowseModule.top == "releases";
+                clicked => {
+                    BrowseModule.show-top("releases");
+                    grid.focus();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if BrowseModule.page == "releases": ComboBox {
+                width: 170px;
+                model: BrowseModule.groupings;
+                current-index <=> BrowseModule.grouping;
+                selected => {
+                    BrowseModule.grouping-selected(self.current-index);
+                    grid.focus();
+                }
+            }
+
+            // One for each page, as they have different orders.
+            if BrowseModule.page == "artists": SortBox {
+                done => {
+                    grid.focus();
+                }
+            }
+            if BrowseModule.page == "releases": SortBox {
+                done => {
+                    grid.focus();
+                }
+            }
+            if BrowseModule.page == "artist": SortBox {
+                done => {
+                    grid.focus();
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            // Always there, for the grid's size and the focus.
+            VerticalLayout {
+                visible: !root.on-tracks;
+
+                VerticalLayout {
+                    padding: 6px;
+                    padding-top: 0px;
+                    spacing: 4px;
+
+                    // Escape clears the filter, Down and Return go to the
+                    // grid; seen before the field, which takes Down for
+                    // itself.
+                    filter-scope := FocusScope {
+                        visible: root.on-top;
+                        height: root.on-top ? max(filter.min-height, filter.preferred-height) : 0px;
+
+                        capture-key-pressed(event) => {
+                            if event.text == Key.Escape {
+                                BrowseModule.query = "";
+                                BrowseModule.search("");
+                            } else if event.text == Key.DownArrow {
+                                root.to-grid();
+                            } else {
+                                return reject;
+                            }
+                            accept
+                        }
+
+                        filter := LineEdit {
+                            width: 100%;
+                            placeholder-text: "Filter: a beets query of releases, e.g. genres:jazz year:1970..1979";
+                            text <=> BrowseModule.query;
+                            edited(text) => {
+                                BrowseModule.search(text);
+                            }
+                            accepted => {
+                                root.to-grid();
+                            }
+                        }
+                    }
+
+                    // Lined up with the filter's text and the covers.
+                    VerticalLayout {
+                        padding-left: 12px;
+                        spacing: 4px;
+
+                        if BrowseModule.page == "artist": Text {
+                            text: BrowseModule.title;
+                            overflow: elide;
+                            font-size: 1.5rem;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+
+                        Text {
+                            text: BrowseModule.status;
+                            wrap: word-wrap;
+                            font-size: 0.85rem;
+                            color: BrowseModule.failed ? #d0453a : Palette.foreground;
+                            opacity: BrowseModule.failed ? 1 : Theme.dim;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.separator;
+                }
+
+                grid := CoverGrid {
+                    vertical-stretch: 1;
+                    rows: BrowseModule.rows;
+                    current: BrowseModule.current;
+                    content-height: BrowseModule.content-height;
+                    content-y <=> BrowseModule.content-y;
+                    init => {
+                        BrowseModule.columns = self.columns;
+                        BrowseModule.visible-height = self.visible-height;
+                        BrowseModule.resized();
+                        if !root.on-tracks {
+                            self.focus();
+                        }
+                    }
+                    resized => {
+                        BrowseModule.columns = self.columns;
+                        BrowseModule.visible-height = self.visible-height;
+                        BrowseModule.resized();
+                    }
+                    scrolled => {
+                        BrowseModule.scrolled();
+                    }
+                    select(index) => {
+                        BrowseModule.select(index);
+                    }
+                    activate(index) => {
+                        BrowseModule.activate(index);
+                    }
+                    navigate(key) => {
+                        BrowseModule.navigate(key);
+                    }
+                    menu(index, action) => {
+                        BrowseModule.menu(index, action);
+                    }
+                    drag-data(index, title, detail) => {
+                        return BrowseModule.drag-data(index, title, detail);
+                    }
+                }
+            }
+
+            if root.on-tracks: TracksPage {
+                find => {
+                    root.find();
+                }
+            }
+        }
+    }
+
+    AutoscrollTimer {
+        scroll-range: grid.scroll-range;
+        content-y <=> grid.content-y;
+    }
+}

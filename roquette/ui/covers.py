@@ -37,13 +37,19 @@ class ReleaseCovers:
         inbox: Inbox,
         cache_bytes: int,
         loaded: Callable[[int], None],
+        min_entries: int = 64,
     ) -> None:
+        """At least `min_entries` stay cached (`ImageCache`)."""
         self.size = size
         self._thumbnails = thumbnails
         self._inbox = inbox
         self._tell = loaded
         self._loader: CoverLoader[tuple[int, Path]] | None = None
-        self._cache: ImageCache[int, tuple[Path, slint.Image]] = ImageCache(cache_bytes)
+        self._cache: ImageCache[int, tuple[Path, slint.Image]] = ImageCache(
+            cache_bytes, min_entries
+        )
+        # How many the loader keeps waiting, at least.
+        self._shown = 64
         # The covers asked for last, while they're loaded.
         self._wanted: dict[int, Path] = {}
         # The covers that can't be read.
@@ -81,16 +87,26 @@ class ReleaseCovers:
         """For a row without a cover."""
         return Cover(self._empty, False, False)
 
+    def set_shown(self, covers: int) -> None:
+        """Up to `covers` are shown at once: that many are loaded."""
+        self._shown = max(64, covers)
+        if self._loader is not None:
+            self._loader.set_max_pending(self._shown)
+
     def retry(self) -> None:
         """Those that couldn't be read may be there now."""
         self._missing.clear()
+
+    def cancel(self) -> None:
+        """The covers that are waiting aren't shown any more."""
+        if self._loader is not None:
+            self._loader.cancel_all()
 
     def drop(self) -> None:
         self._cache.clear()
         self._wanted.clear()
         self._missing.clear()
-        if self._loader is not None:
-            self._loader.cancel_all()
+        self.cancel()
 
     def close(self) -> None:
         if self._loader is not None:
@@ -107,7 +123,9 @@ class ReleaseCovers:
             def deliver(cover: tuple[int, Path], pixels: Pixels | None) -> None:
                 inbox.post(self._loaded, *cover, pixels)
 
-            self._loader = CoverLoader(self.size, self._thumbnails, deliver)
+            self._loader = CoverLoader(
+                self.size, self._thumbnails, deliver, self._shown
+            )
         self._loader.request((album_id, path), path)
 
     def _loaded(self, album_id: int, path: Path, pixels: Pixels | None) -> None:
