@@ -192,6 +192,33 @@ def test_the_library_changes() -> None:
     run(scenario)
 
 
+def test_the_playing_entry_s_version_is_deleted() -> None:
+    """It gets another one once the library is read again after it
+    played, however often that was before."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.versions = VERSIONS
+        live.append([item(2), item(5)])
+        live.play()
+        await live.settle()
+        player.start(playing(player))
+        library.gone = {2}
+        left: Versions = dict.fromkeys((1, 3), (1, 3))
+        before, live.versions = live.versions, left
+        await live.reload(before)
+        await live.reload(left)
+        assert added(live) == [(2, False), (5, False)] and live._missing == {2}
+        live.play(live.playlist[1])
+        await live.settle()
+        await live.reload(left)
+        assert added(live) == [(1, False), (5, False)]
+        assert not live._missing and not live._gone
+
+    run(scenario)
+
+
 def test_picked_while_the_library_is_read_again() -> None:
     async def scenario(
         live: LivePlaylist, player: FakePlayer, library: FakeLibrary
