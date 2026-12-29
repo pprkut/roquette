@@ -47,7 +47,7 @@ def test_uri_is_escaped_as_glib_does() -> None:
 def test_thumbnail_is_written_and_used(cover: Path, tmp_path: Path) -> None:
     thumbnails = tmp_path / "thumbnails"
     load_cover(cover, 160, thumbnails)
-    thumbnail = thumbnail_path(thumbnails, cover)
+    thumbnail = thumbnail_path(thumbnails, cover, 160)
     with Image.open(thumbnail) as image:
         assert max(image.size) == 256
         assert image.info["Thumb::URI"] == file_uri(cover)
@@ -63,6 +63,32 @@ def test_thumbnail_is_written_and_used(cover: Path, tmp_path: Path) -> None:
         green = Image.new("RGB", image.size, (0, 200, 0))
         green.save(thumbnail, pnginfo=_info(image))
     assert load_cover(cover, 64, thumbnails).data[:3] == bytes((0, 200, 0))
+
+
+@pytest.mark.parametrize(
+    ("size", "directory", "pixels"),
+    [
+        (40, "large", 256),
+        (256, "large", 256),
+        (257, "x-large", 512),
+        (512, "x-large", 512),
+        (600, "xx-large", 1000),
+        # There are no larger ones.
+        (2000, "xx-large", 1000),
+    ],
+)
+def test_the_thumbnail_fits_the_size_shown(
+    cover: Path, tmp_path: Path, size: int, directory: str, pixels: int
+) -> None:
+    """Not scaled up for a 2× display, unless the cover is smaller."""
+    thumbnails = tmp_path / "thumbnails"
+    loaded = load_cover(cover, size, thumbnails)
+    assert loaded.width == min(size, pixels)
+    [thumbnail] = thumbnails.rglob("*.png")
+    assert thumbnail == thumbnail_path(thumbnails, cover, size)
+    assert thumbnail.parent == thumbnails / directory
+    with Image.open(thumbnail) as image:
+        assert image.width == pixels
 
 
 def test_outdated_thumbnail_is_replaced(cover: Path, tmp_path: Path) -> None:

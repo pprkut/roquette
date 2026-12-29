@@ -3,10 +3,13 @@
 
 """Cover images, decoded off the UI thread at the size they're shown at.
 
-Covers come from the shared freedesktop thumbnail cache ("large", 256 px)
-when it has a current thumbnail of the file, and are added to it
-otherwise, so file managers and roquette share the work
-(https://specifications.freedesktop.org/thumbnail-spec/latest/).
+Covers come from the shared freedesktop thumbnail cache when it has a
+current thumbnail of the file, and are added to it otherwise, so file
+managers and roquette share the work
+(https://specifications.freedesktop.org/thumbnail-spec/latest/). It has
+thumbnails of several sizes; the smallest that needn't be scaled up is
+used, but none below "large": 256 px for a cover shown at up to that
+many physical pixels, 512 ("x-large") above it, as on a 2× display.
 """
 
 import contextlib
@@ -23,7 +26,8 @@ from pathlib import Path
 
 from PIL import Image, PngImagePlugin
 
-LARGE = 256
+# The thumbnails' sizes, and their directories in the cache.
+SIZES = ((256, "large"), (512, "x-large"), (1024, "xx-large"))
 
 # zlib's level for the thumbnails written. Pillow's default (6) took
 # 12.4 ms a thumbnail of the dev library's, as long as decoding its cover;
@@ -51,9 +55,16 @@ def file_uri(path: Path) -> str:
     return f"file://{quoted}"
 
 
-def thumbnail_path(thumbnails: Path, original: Path) -> Path:
-    uri = file_uri(original)
-    return thumbnails / "large" / f"{hashlib.md5(uri.encode()).hexdigest()}.png"
+def thumbnail_size(size: int) -> tuple[int, str]:
+    """The size of the thumbnails for covers of `size` pixels, and their
+    directory: the largest for a cover that's larger still."""
+    return next((s for s in SIZES if s[0] >= size), SIZES[-1])
+
+
+def thumbnail_path(thumbnails: Path, original: Path, size: int) -> Path:
+    """The thumbnail of `original` for a cover of `size` pixels."""
+    name = hashlib.md5(file_uri(original).encode()).hexdigest()
+    return thumbnails / thumbnail_size(size)[1] / f"{name}.png"
 
 
 def load_cover(original: Path, size: int, thumbnails: Path | None) -> Pixels:
@@ -63,16 +74,19 @@ def load_cover(original: Path, size: int, thumbnails: Path | None) -> Pixels:
     """
     mtime = int(original.stat().st_mtime)
     image = None
+    thumbnail = None
     if thumbnails is not None:
-        image = _read_thumbnail(thumbnail_path(thumbnails, original), mtime)
+        thumbnail = thumbnail_path(thumbnails, original, size)
+        image = _read_thumbnail(thumbnail, mtime)
     if image is None:
         with Image.open(original) as full:
             # JPEG decodes straight to a fraction of its size.
-            full.draft("RGB", (LARGE, LARGE))
+            large, _ = thumbnail_size(size)
+            full.draft("RGB", (large, large))
             image = full.convert("RGB")
-        image.thumbnail((LARGE, LARGE), Image.Resampling.LANCZOS)
-        if thumbnails is not None:
-            _write_thumbnail(thumbnails, original, mtime, image)
+        image.thumbnail((large, large), Image.Resampling.LANCZOS)
+        if thumbnail is not None:
+            _write_thumbnail(thumbnail, original, mtime, image)
     image = image.convert("RGB")
     image.thumbnail((size, size), Image.Resampling.LANCZOS)
     return Pixels(image.width, image.height, image.tobytes())
@@ -90,9 +104,8 @@ def _read_thumbnail(path: Path, mtime: int) -> Image.Image | None:
 
 
 def _write_thumbnail(
-    thumbnails: Path, original: Path, mtime: int, image: Image.Image
+    path: Path, original: Path, mtime: int, image: Image.Image
 ) -> None:
-    path = thumbnail_path(thumbnails, original)
     info = PngImagePlugin.PngInfo()
     info.add_text("Thumb::URI", file_uri(original))
     info.add_text("Thumb::MTime", str(mtime))
