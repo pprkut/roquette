@@ -692,7 +692,7 @@ class PlaylistPane:
             text.refresh()
         self._waiting.clear()
         self._block = -1
-        return self._around_shown()
+        return self.around_shown()
 
     def statistics_changed(self, ids: Iterable[int]) -> list[int]:
         """The tracks `ids` were rated, or played. Returns their rows
@@ -704,7 +704,7 @@ class PlaylistPane:
         changed = set(ids)
         rows: list[int] = []
         shown: set[int] = set()
-        for row in self._around_shown():
+        for row in self.around_shown():
             place = self._layout.place(row)
             item_id = self._entries[place.entry].item.id
             if place.kind in _ENTRIES and item_id in changed:
@@ -718,7 +718,8 @@ class PlaylistPane:
         self.statistics.refresh(changed)
         return rows
 
-    def _around_shown(self) -> range:
+    def around_shown(self) -> range:
+        """The rows on screen, and some around them."""
         return range(
             max(0, self._shown - SHOWN_AROUND),
             min(len(self._layout), self._shown + SHOWN_AROUND),
@@ -745,7 +746,7 @@ class PlaylistPane:
             # their selection when they're shown.
             return [
                 row
-                for row in self._around_shown()
+                for row in self.around_shown()
                 if (place := self._layout.place(row)).kind in _ENTRIES
                 and self._entries[place.entry] in changed
             ]

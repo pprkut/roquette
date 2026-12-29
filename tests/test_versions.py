@@ -271,6 +271,60 @@ def test_the_playing_entry_s_version_is_deleted() -> None:
     run(scenario)
 
 
+def test_a_pinned_version_is_deleted() -> None:
+    """The entry stays as it is, and is skipped, until it's unpinned or
+    given another of those that are left."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.versions = VERSIONS
+        live.append([item(2), item(2), item(7), item(5)], pinned=True)
+        library.gone = {2, 7, 8}
+        before, live.versions = live.versions, dict.fromkeys((1, 3), (3, 1))
+        # Another change comes during the look-up.
+        again = live.reload(before)
+        await asyncio.gather(again, live.reload(live.versions))
+        await live.reload(live.versions)
+        assert added(live) == [(2, True), (2, True), (7, True), (5, True)]
+        assert live._missing == {2, 7}
+        first, second, third, _ = live.playlist
+        # The best of those left, first; nothing is left of 7.
+        assert live.versions[2] == (3, 1)
+        assert live.can_unpin(first) and not live.can_unpin(third)
+        live.play()
+        await live.settle()
+        assert live.current is live.playlist[3]
+        live.unpin([first])
+        live.pick(second, 1)
+        await live.settle()
+        assert added(live)[:2] == [(3, False), (1, True)]
+        live.play(first)
+        await live.settle()
+        assert live.current is first
+
+    run(scenario)
+
+
+def test_the_last_version_left_of_a_pinned_one() -> None:
+    """It has no others, so it isn't in the library's index."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.versions = VERSIONS
+        live.append([item(8)], pinned=True)
+        library.gone = {8}
+        live.versions = {}
+        await live.reload(VERSIONS)
+        assert live.versions == {8: (7,)}
+        live.unpin(live.playlist)
+        await live.settle()
+        assert added(live) == [(7, False)]
+
+    run(scenario)
+
+
 def test_picked_while_the_library_is_read_again() -> None:
     async def scenario(
         live: LivePlaylist, player: FakePlayer, library: FakeLibrary

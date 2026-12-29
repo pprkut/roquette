@@ -114,7 +114,9 @@ class LivePlaylist:
         # "auto" or a `Mode`'s value; "beets" or "tags".
         self.replaygain = replaygain
         self.gain_source = gain_source
-        # The recordings with several versions in the library.
+        # The recordings with several versions in the library; and, once
+        # the entries were read again (`reload`), the versions left of
+        # those of an entry whose own is gone.
         self.versions: Versions = {}
         self.player: Player | None = None
         # A source of the playlist became audible.
@@ -299,7 +301,9 @@ class LivePlaylist:
         back. Entries that aren't pinned play the best version there is
         now, also when theirs is gone: `before` are the versions from
         before the change. The entry that plays keeps its own until the
-        library is read again after it played."""
+        library is read again after it played. A pinned one whose version
+        is gone stays, and is skipped: `versions` has those that are left,
+        to unpin it or to pick another."""
         entries = list(self.playlist)
         # Kept before the look-up: another change may come during it.
         ours = {e.item.id for e in entries}
@@ -315,6 +319,8 @@ class LivePlaylist:
             return [*(best(self.versions, i) for i in known), item_id]
 
         ids = dict.fromkeys(i for entry in entries for i in wanted(entry))
+        # Those left of what's gone, too.
+        ids |= dict.fromkeys(i for of in gone.values() for i in of)
         found = await self.library.playlist_items(list(ids))
         items = {item.id: item for item in found}
         for entry in entries:
@@ -325,6 +331,14 @@ class LivePlaylist:
         now = {e.item.id for e in entries}
         self._missing = {i for i in now if i in ids and i not in items}
         self._gone = {i: v for i, v in self._gone.items() if i in self._missing}
+        left = {}
+        for item_id, versions in self._gone.items():
+            there = [i for i in versions if i in items]
+            if there:
+                # As they're ordered now, with new ones.
+                left[item_id] = self.versions.get(there[0], tuple(there))
+        if left:
+            self.versions = {**self.versions, **left}
         # The plan's files again, except the playing one's.
         playing = self._source.playable if self._source is not None else None
         self._playables = {playing.id: playing} if playing is not None else {}

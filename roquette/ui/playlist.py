@@ -40,6 +40,7 @@ from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist
 from roquette.queue.pane import Change, Marker, PlaylistPane, Texts
 from roquette.queue.playlist import Entry
+from roquette.queue.versions import Versions
 from roquette.threads import Inbox
 from roquette.ui.models import PlaylistModel
 from roquette.ui.modules import DraggedLater, DraggedTracks
@@ -89,6 +90,8 @@ class PlaylistView:
         # The entry the transport bar shows, and the engine's state.
         self._shown: Entry | None = None
         self._state = State.STOPPED
+        # The recordings' versions the pane has.
+        self._versions: Versions | None = None
 
         v = self.view
         v.press = self._press
@@ -159,9 +162,14 @@ class PlaylistView:
         live, pane = self.live, self.pane
         if live is None or pane is None:
             return
+        known, self._versions = self._versions, live.versions
         change = pane.update(live.playlist.entries, live.versions)
         if change is not None:
             self._rows_changed(change)
+        if live.versions is not known:
+            # A row has a triangle if its track has other versions.
+            for row in pane.around_shown():
+                self.model.notify_row_changed(row)
         count = len(pane.entries)
         self.view.count = f"{count:,} track{'' if count == 1 else 's'}" if count else ""
         self._mark()
