@@ -135,6 +135,9 @@ class LivePlaylist:
         # library (any more).
         self._playables: dict[int, Playable] = {}
         self._missing: set[int] = set()
+        # The versions there were of the items that are gone, for the
+        # entries that couldn't be given another yet, as they played.
+        self._gone: Versions = {}
         # The sources made for entries, reused while they're the same.
         self._variants: dict[Entry, list[QueuedSource]] = {}
         self._loading: asyncio.Task[None] | None = None
@@ -295,9 +298,13 @@ class LivePlaylist:
         files may have moved, tracks may be gone (they're skipped) or
         back. Entries that aren't pinned play the best version there is
         now, also when theirs is gone: `before` are the versions from
-        before the change."""
-        gone = before or {}
+        before the change. The entry that plays keeps its own until the
+        library is read again after it played."""
         entries = list(self.playlist)
+        # Kept before the look-up: another change may come during it.
+        ours = {e.item.id for e in entries}
+        gone = {**self._gone, **{i: v for i, v in (before or {}).items() if i in ours}}
+        self._gone = gone
 
         def wanted(entry: Entry) -> list[int]:
             """The versions the entry may play, the first one found."""
@@ -317,6 +324,7 @@ class LivePlaylist:
                 entry.item = item
         now = {e.item.id for e in entries}
         self._missing = {i for i in now if i in ids and i not in items}
+        self._gone = {i: v for i, v in self._gone.items() if i in self._missing}
         # The plan's files again, except the playing one's.
         playing = self._source.playable if self._source is not None else None
         self._playables = {playing.id: playing} if playing is not None else {}
