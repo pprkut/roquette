@@ -100,7 +100,9 @@ the row shows:
 tells versions apart decides:
 
 1. lossless before lossy;
-2. the higher bit depth, then the higher sample rate;
+2. the higher bit depth, then the higher sample rate, only between
+   lossless files: a lossy one's say nothing of its quality (MP3 has no
+   bit depth, AAC 16 bit);
 3. the higher bitrate, only between lossy files;
 4. the most dynamic master, if it's ahead by 1 dB or more; skipped if one
    of them has no ReplayGain values;
