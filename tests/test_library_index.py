@@ -5,6 +5,7 @@
 
 import itertools
 import math
+import sqlite3
 import threading
 from collections.abc import Iterable
 from pathlib import Path
@@ -529,6 +530,40 @@ def test_dsd_is_between_lossy_and_lossless() -> None:
     mp3 = FILE._replace(id=4, format="MP3", bitdepth=0, bitrate=320_000)
     ordered = [flac, better, dsd, mp3]
     assert recordings.best_first(reversed(ordered)) == ordered
+
+
+def test_values_of_another_type(library: Library) -> None:
+    """SQLite keeps text in a column of numbers."""
+    names = [f"Wish You Were Here ({name})" for name in ("single", "album", "hits")]
+    single, album, hits = (library.items[name] for name in names)
+    connection = sqlite3.connect(library.path)
+    with connection:
+        connection.execute(
+            "UPDATE items SET rg_track_gain = '-7.1 dB', rg_track_peak = 'loud',"
+            " year = '1999?', length = 'long', bitrate = 9e999, title = x'41ff'"
+            " WHERE id = ?",
+            (album,),
+        )
+        connection.execute(
+            "UPDATE items SET bitdepth = '24 bit', samplerate = 'high' WHERE id = ?",
+            (single,),
+        )
+    connection.close()
+    reader = open_reader(read_config())
+    try:
+        versions = {v.id: v for v in recordings.load_versions(reader)}
+        texts = recordings.read_version_text(reader._connection(), versions)
+    finally:
+        reader._close()
+    odd = versions[album]
+    assert (odd.gain, odd.peak, odd.year, odd.length, odd.bitrate) == (
+        (None, None, 0, 0.0, 0)
+    )
+    assert (versions[single].bitdepth, versions[single].samplerate) == (0, 0)
+    assert recordings.index_versions(versions.values())[hits] == (album, single, hits)
+    assert (texts[album].title, texts[album].length) == ("A\ufffd", 0.0)
+    for text in texts.values():
+        recordings.version_detail(text, texts[album], texts.values())
 
 
 def test_versions_a_little_apart() -> None:

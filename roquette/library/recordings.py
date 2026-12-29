@@ -15,11 +15,11 @@ import math
 import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterable
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import beets.library
 
-from roquette.library.index import rows_by_id
+from roquette.library.index import _float, _int, _str, rows_by_id
 
 # Formats as beets (mediafile) names them.
 DSD = "DSD Stream File"
@@ -151,21 +151,29 @@ _VERSIONS = """
 """
 
 
+def _known(value: Any) -> float | None:
+    """A number, or None if it isn't one: 0 dB would be a gain."""
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def load_versions(library: beets.library.Library) -> list[Version]:
     """The tracks of recordings with more than one version; blocking."""
     with library.transaction() as tx:
         return [
             Version(
                 row[0],
-                row[1],
-                row[2] or "",
-                row[3] or 0,
-                row[4] or 0,
-                row[5] or 0,
-                row[6] or 0.0,
-                row[7],
-                row[8],
-                row[9] or 0,
+                _str(row[1]),
+                _str(row[2]),
+                _int(row[3]),
+                _int(row[4]),
+                _int(row[5]),
+                _float(row[6]),
+                _known(row[7]),
+                _known(row[8]),
+                _int(row[9]),
             )
             for row in tx.query(_VERSIONS)
         ]
@@ -294,17 +302,17 @@ def read_version_text(
     )
     return {
         row[0]: VersionText(
-            row[1] or 0,
-            row[2] or "",
-            row[3] or "",
-            row[4] or "",
-            row[5] or "",
-            row[6] or "",
-            row[7] or "",
-            row[8] or 0,
-            row[9] or 0,
-            row[10] or 0,
-            row[11] or 0.0,
+            _int(row[1]),
+            _str(row[2]),
+            _str(row[3]),
+            _str(row[4]),
+            _str(row[5]),
+            _str(row[6]),
+            _str(row[7]),
+            _int(row[8]),
+            _int(row[9]),
+            _int(row[10]),
+            _float(row[11]),
         )
         for row in rows_by_id(connection, sql, list(ids))
     }
