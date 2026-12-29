@@ -447,6 +447,8 @@ def test_what_s_different_between_versions() -> None:
     assert detail(mp3, mp3, [mp3, mp3]) == ""
     worse = mp3._replace(bitrate=128_000)
     assert detail(worse, mp3, [mp3, worse]) == "128 kbit/s"
+    dsd = CD._replace(format="DSD Stream File", bitdepth=1, samplerate=2_822_400)
+    assert detail(dsd, CD, [CD, dsd]) == "DSD Stream File · 1 bit / 2822.4 kHz"
     # The track it's shown below isn't known (yet).
     assert detail(CD._replace(title="X"), None, [CD]) == ""
 
@@ -517,6 +519,16 @@ def test_the_bit_depth_and_sample_rate_of_lossy_versions() -> None:
     mp3 = FILE._replace(format="MP3", bitdepth=0, bitrate=320_000)
     aac = FILE._replace(id=2, format="AAC", bitrate=128_000, samplerate=48000)
     assert recordings.best_first([aac, mp3]) == [mp3, aac]
+
+
+def test_dsd_is_between_lossy_and_lossless() -> None:
+    flac = FILE._replace(gain=-12.0)
+    dsd = FILE._replace(id=2, format="DSD Stream File", bitdepth=1)
+    dsd = dsd._replace(samplerate=2_822_400, bitrate=5_644_800)
+    better = dsd._replace(id=3, samplerate=5_644_800)
+    mp3 = FILE._replace(id=4, format="MP3", bitdepth=0, bitrate=320_000)
+    ordered = [flac, better, dsd, mp3]
+    assert recordings.best_first(reversed(ordered)) == ordered
 
 
 def test_versions_a_little_apart() -> None:
