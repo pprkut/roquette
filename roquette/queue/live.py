@@ -361,11 +361,21 @@ class LivePlaylist:
         """Have the entries that can play the best version again; the
         others stay as they are."""
         unpinned = [e for e in entries if self.can_unpin(e)]
+        before = [entry.item.id for entry in unpinned]
         for entry in unpinned:
             entry.pinned = False
 
         async def follow() -> None:
-            found = await follow_best(self.library, unpinned, self.versions)
+            try:
+                found = await follow_best(self.library, unpinned, self.versions)
+            except Exception as error:
+                log.warning("looking up the best versions failed: %s", error)
+                # Pinned again, to be tried again; not one that was given
+                # another version meanwhile.
+                for entry, item_id in zip(unpinned, before, strict=True):
+                    entry.pinned |= entry.item.id == item_id
+                self._changed()
+                return
             for entry, item in found.items():
                 if not entry.pinned and self.changeable(entry):
                     entry.item = item

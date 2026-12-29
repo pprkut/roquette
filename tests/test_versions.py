@@ -152,6 +152,29 @@ def test_unpinning() -> None:
     run(scenario)
 
 
+def test_unpinning_while_the_library_cant_be_read() -> None:
+    """It stays pinned, and can be tried again."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.versions = VERSIONS
+        live.append([item(3), item(8)], pinned=True)
+        library.fail_items = True
+        live.unpin(live.playlist)
+        # Meanwhile, by a reload.
+        live.playlist[1].item = item(7)
+        await live.settle()
+        assert added(live) == [(3, True), (7, False)]
+        assert live.can_unpin(live.playlist[0])
+        library.fail_items = False
+        live.unpin(live.playlist)
+        await live.settle()
+        assert added(live) == [(2, False), (7, False)]
+
+    run(scenario)
+
+
 def test_unpinned_and_picked_meanwhile() -> None:
     async def scenario(
         live: LivePlaylist, player: FakePlayer, library: FakeLibrary
