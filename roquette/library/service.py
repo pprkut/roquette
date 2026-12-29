@@ -46,9 +46,15 @@ from roquette.library.index import (
     release_text,
     track_text,
 )
-from roquette.library.query import Query, Stopped, parse, query_ids
+from roquette.library.query import Query, Stopped, parse, query_ids, query_releases
 from roquette.library.ratings import FIELD, field_value, read_ratings
 from roquette.library.recordings import VersionText, read_version_text
+from roquette.library.releases import (
+    Catalogue,
+    ReleaseDetails,
+    load_catalogue,
+    read_release_details,
+)
 from roquette.library.screen import ScreenReader
 from roquette.library.statistics import TrackStatistics, read_statistics
 from roquette.library.watch import DatabaseWatch
@@ -272,15 +278,34 @@ class LibraryService:
     ) -> array[int]:
         """The ids of the tracks the query finds, in its order; raises
         `QueryError` for one beets can't parse, `Stopped` if `stop` said so."""
+        return await self._query(lambda library: query_ids(library, query, stop), stop)
+
+    async def query_releases(
+        self, text: str, stop: Callable[[], bool] = lambda: False
+    ) -> array[int]:
+        """The ids of the releases a query of albums finds (as `beet ls
+        -a`); raises as `query`."""
+        return await self._query(
+            lambda library: query_releases(library, text, stop), stop
+        )
+
+    async def _query(
+        self,
+        job: Callable[[beets.library.Library], array[int]],
+        stop: Callable[[], bool],
+    ) -> array[int]:
         try:
-            return await self._reader.run(
-                lambda library: query_ids(library, query, stop), stop
-            )
+            return await self._reader.run(job, stop)
         except sqlite3.OperationalError:
             # Stopped while the database was locked.
             if stop():
                 raise Stopped from None
             raise
+
+    async def catalogue(self, album_ids: Sequence[int]) -> Catalogue:
+        """What Browse sorts and groups the releases `album_ids` by."""
+        wanted = list(album_ids)
+        return await self._reader.run(lambda library: load_catalogue(library, wanted))
 
     async def track_text(self, ids: Iterable[int]) -> dict[int, TrackText]:
         wanted = list(ids)
@@ -289,6 +314,16 @@ class LibraryService:
     async def release_text(self, ids: Iterable[int]) -> dict[int, ReleaseText]:
         wanted = list(ids)
         return await self._reader.run(lambda library: release_text(library, wanted))
+
+    async def release_details(self, ids: Iterable[int]) -> dict[int, ReleaseDetails]:
+        """What the pages of the releases `ids` show of them."""
+        wanted = list(ids)
+
+        def read(library: beets.library.Library) -> dict[int, ReleaseDetails]:
+            with library.music_dir_context(), library.transaction():
+                return read_release_details(library._connection(), wanted)
+
+        return await self._reader.run(read)
 
     async def medium_text(self, ids: Iterable[int]) -> dict[int, MediumText]:
         """The media of the tracks `ids` (one track of each medium)."""
@@ -312,6 +347,11 @@ class LibraryService:
 
     def release_text_now(self, ids: Iterable[int]) -> dict[int, ReleaseText] | None:
         return self.screen.release_text(ids)
+
+    def release_details_now(
+        self, ids: Iterable[int]
+    ) -> dict[int, ReleaseDetails] | None:
+        return self.screen.release_details(ids)
 
     def medium_text_now(self, ids: Iterable[int]) -> dict[int, MediumText] | None:
         return self.screen.medium_text(ids)

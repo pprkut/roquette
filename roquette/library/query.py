@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
 # SPDX-License-Identifier: MIT
 
-"""beets queries, as the ids of the tracks they find.
+"""beets queries, as the ids of the tracks (or of the releases) they find.
 
 A query is parsed by beets (with the loaded plugins' field types and
 queries) and runs as SQL for ids, in the order of its sort or else the
@@ -31,6 +31,7 @@ from roquette.library.index import chunks, rows
 from roquette.library.order import COLLECTION_ORDER
 
 Item = beets.library.Item
+Album = beets.library.Album
 
 # Items made at once for what has to be matched or sorted in Python.
 SLOW_CHUNK = 500
@@ -70,14 +71,20 @@ class Query:
     sorts_by_albums: bool
 
 
-def parse(library: beets.library.Library, text: str) -> Query:
-    """Parse a query; the plugins must be loaded."""
+def _parsed(
+    library: beets.library.Library, text: str, model: type[Item] | type[Album]
+) -> tuple[dbquery.Query, dbsort.Sort]:
     try:
         # Path queries are relative to the music directory.
         with library.music_dir_context():
-            parsed, sort = beets.library.parse_query_string(text, Item)
+            return beets.library.parse_query_string(text, model)
     except ValueError as error:  # beets' ParsingError
         raise QueryError(str(error)) from error
+
+
+def parse(library: beets.library.Library, text: str) -> Query:
+    """Parse a query; the plugins must be loaded."""
+    parsed, sort = _parsed(library, text, Item)
     where, subvals, slow = _split(parsed)
     order, order_subvals, slow_sort = _order(sort)
     return Query(
@@ -128,6 +135,37 @@ def query_ids(
     if query.slow is None and query.slow_sort is None:
         return found
     return _in_python(library, found, query, stop)
+
+
+def query_releases(
+    library: beets.library.Library,
+    text: str,
+    stop: Callable[[], bool] = lambda: False,
+) -> array[int]:
+    """The ids of the releases (beets albums) that a query of albums finds
+    (`beet ls -a`), by id: a sort in it changes nothing. Blocking, and
+    stopped as `query_ids`."""
+    parsed, _ = _parsed(library, text, Album)
+    where, subvals, slow = _split(parsed)
+    join = Album.relation_join if parsed.field_names & Album.other_db_fields else ""
+    # A release once, however many of its tracks match.
+    sql = (
+        "SELECT id FROM albums WHERE id IN"
+        f" (SELECT albums.id FROM albums {join} WHERE {where or '1'}) ORDER BY id"
+    )
+    with library.transaction():
+        found = array("q", (int(row[0]) for row in rows(library, sql, subvals)))
+    if slow is None:
+        return found
+    matched = array("q")
+    for chunk in chunks(found, SLOW_CHUNK):
+        if stop():
+            raise Stopped
+        with library.music_dir_context():
+            albums = library.albums(dbquery.InQuery("id", chunk))
+            ids = {album.id for album in albums if slow.match(album)}
+        matched.extend(i for i in chunk if i in ids)
+    return matched
 
 
 def _in_python(
