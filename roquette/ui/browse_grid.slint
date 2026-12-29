@@ -1,0 +1,279 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// A cell of the grid (roquette.modules.browse.CellText).
+export struct GridCell {
+    title: string,
+    detail: string,
+    // Empty until it's loaded; `has-cover` is false if there's none.
+    cover: image,
+    has-cover: bool,
+}
+
+// A row of the grid: a shelf's title and how many cells it has, or the
+// cells from index `first` on.
+export struct GridRow {
+    y: length,
+    title: string,
+    total: string,
+    first: int,
+    cells: [GridCell],
+}
+
+component ShelfTitle inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> total;
+
+    height: Theme.shelf-title-height;
+    // Lined up with the covers.
+    padding-left: 12px;
+    padding-top: 10px;
+    spacing: 8px;
+    alignment: start;
+
+    Text {
+        text: root.title;
+        font-size: 1.15rem;
+        font-weight: 600;
+        vertical-alignment: center;
+        color: Palette.foreground;
+    }
+
+    Text {
+        text: root.total;
+        vertical-alignment: center;
+        color: Palette.foreground;
+        opacity: Theme.dim;
+    }
+}
+
+component Cell inherits Rectangle {
+    in property <GridCell> cell;
+    in property <bool> selected;
+    in property <bool> focused;
+    in property <data-transfer> drag-data;
+    callback clicked();
+    callback double-clicked();
+    callback menu(action: string);
+
+    width: Theme.cover-cell-width;
+    height: Theme.cover-cell-height;
+
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: Theme.selection-radius;
+        background: root.selected ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
+        border-width: root.selected && root.focused ? 1px : 0px;
+        border-color: Theme.selection-border;
+    }
+
+    // Opened by a right click, as a row's of the tree (tree_list.slint).
+    menu-area := ContextMenuArea {
+        enabled: false;
+
+        Menu {
+            MenuItem {
+                title: "Open";
+                activated => {
+                    root.menu("open");
+                }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Append to Playlist";
+                activated => {
+                    root.menu("append");
+                }
+            }
+            MenuItem {
+                title: "Play Next";
+                activated => {
+                    root.menu("play-next");
+                }
+            }
+            MenuItem {
+                title: "Replace Playlist";
+                activated => {
+                    root.menu("replace");
+                }
+            }
+        }
+
+        DragArea {
+            data: root.drag-data;
+            allow-copy: true;
+
+            touch := TouchArea {
+                clicked => {
+                    root.clicked();
+                }
+                double-clicked => {
+                    root.double-clicked();
+                }
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        root.clicked();
+                        menu-area.show({ x: self.mouse-x, y: self.mouse-y });
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 2px;
+        alignment: start;
+
+        Rectangle {
+            width: Theme.cover-size;
+            height: Theme.cover-size;
+            background: root.cell.has-cover && root.cell.cover.width > 0 ? transparent : Theme.cover-placeholder;
+
+            // The image is decoded at the size it's shown at, in physical
+            // pixels (see `MainWindow.scale-factor`), so it's drawn without scaling.
+            Image {
+                source: root.cell.cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+            }
+
+            if !root.cell.has-cover: Text {
+                text: "♪";
+                font-size: 48px;
+                color: Palette.foreground;
+                opacity: 0.25;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.cell.title;
+            overflow: elide;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        Text {
+            text: root.cell.detail;
+            overflow: elide;
+            font-size: 0.85rem;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+    }
+}
+
+// Cells with covers in shelves, scrolled together. A plain list of rows,
+// each where the view model says: Slint's ListView jumps with rows that
+// differ in height. The model has only the rows on screen and the next
+// ones (roquette/ui/modules/browse.py), as `scrolled` tells it.
+export component CoverGrid inherits FocusScope {
+    in property <[GridRow]> rows;
+    in property <int> current: -1;
+    // All the rows' height, also those the model doesn't have.
+    in property <length> content-height;
+    in-out property <length> content-y <=> list.content-y;
+
+    out property <int> columns: max(1, floor((list.visible-width - 6px) / Theme.cover-cell-width));
+    out property <length> visible-height: list.visible-height;
+    out property <length> scroll-range: max(0px, root.content-height - list.visible-height);
+
+    callback scrolled();
+    // The size changed: `columns` or `visible-height`.
+    callback resized();
+    callback select(index: int);
+    callback activate(index: int);
+    callback menu(index: int, action: string);
+    // A navigation key: "left", "right", "up", "down", "page-up",
+    // "page-down", "home" or "end".
+    callback navigate(key: string);
+    // With the cell's title and detail, so that it's made again once
+    // they're read.
+    pure callback drag-data(index: int, title: string, detail: string) -> data-transfer;
+
+    changed columns => {
+        root.resized();
+    }
+    changed visible-height => {
+        root.resized();
+    }
+    changed content-y => {
+        root.scrolled();
+    }
+
+    key-pressed(event) => {
+        // Alt+Left goes back.
+        if event.modifiers.alt || event.modifiers.control {
+            return reject;
+        }
+        if event.text == Key.LeftArrow {
+            root.navigate("left");
+        } else if event.text == Key.RightArrow {
+            root.navigate("right");
+        } else if event.text == Key.UpArrow {
+            root.navigate("up");
+        } else if event.text == Key.DownArrow {
+            root.navigate("down");
+        } else if event.text == Key.PageUp {
+            root.navigate("page-up");
+        } else if event.text == Key.PageDown {
+            root.navigate("page-down");
+        } else if event.text == Key.Home {
+            root.navigate("home");
+        } else if event.text == Key.End {
+            root.navigate("end");
+        } else if event.text == Key.Return {
+            root.activate(root.current);
+        } else {
+            return reject;
+        }
+        accept
+    }
+
+    list := ScrollView {
+        content-width: self.visible-width;
+        content-height: root.content-height;
+
+        for row in root.rows: Rectangle {
+            x: 6px;
+            y: row.y;
+            width: row.title != "" ? list.visible-width - 6px : row.cells.length * Theme.cover-cell-width;
+            height: row.title != "" ? Theme.shelf-title-height : Theme.cover-cell-height;
+
+            if row.title != "": ShelfTitle {
+                title: row.title;
+                total: row.total;
+            }
+
+            for cell[column] in row.cells: Cell {
+                property <int> index: row.first + column;
+
+                x: column * Theme.cover-cell-width;
+                y: 0px;
+                cell: cell;
+                selected: self.index == root.current;
+                focused: root.has-focus;
+                drag-data: root.drag-data(self.index, cell.title, cell.detail);
+                clicked => {
+                    root.focus();
+                    root.select(self.index);
+                }
+                double-clicked => {
+                    root.activate(self.index);
+                }
+                menu(action) => {
+                    root.menu(self.index, action);
+                }
+            }
+        }
+    }
+}
