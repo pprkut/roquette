@@ -4,11 +4,13 @@
 """Which version of a recording an entry of the live playlist plays."""
 
 import asyncio
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
 
 from roquette.library.config import read_config
+from roquette.library.index import PlaylistItem
 from roquette.library.service import LibraryService
 from roquette.playback.source import State
 from roquette.queue import m3u
@@ -214,6 +216,32 @@ def test_unpinned_and_picked_meanwhile() -> None:
         live.playlist[0].pinned = True
         await live.settle()
         assert added(live) == [(3, True)]
+
+    run(scenario)
+
+
+def test_unpinned_and_changed_during_the_look_up() -> None:
+    """One picked again keeps its version, and so does one that's about to
+    play."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.versions = VERSIONS
+        live.append([item(3), item(3), item(3)], pinned=True)
+        look_up = library.playlist_items
+
+        async def meanwhile(ids: Sequence[int]) -> list[PlaylistItem]:
+            picked, played, _ = live.playlist
+            picked.pinned = True
+            live.play(played)
+            return await look_up(ids)
+
+        library.playlist_items = meanwhile  # type: ignore[method-assign]
+        live.unpin(live.playlist)
+        await live.settle()
+        assert added(live) == [(3, True), (3, False), (2, False)]
+        assert live.current is live.playlist[1] and len(player.played) == 1
 
     run(scenario)
 

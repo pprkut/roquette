@@ -5,6 +5,7 @@
 service."""
 
 import asyncio
+import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -417,6 +418,45 @@ def test_the_versions_of_a_track(library: Library) -> None:
         )
         assert not tree.is_expanded(second)
         tree.close()
+
+    run(main)
+
+
+def test_versions_deleted_or_without_a_release(library: Library) -> None:
+    hits = library.items["Wish You Were Here (hits)"]
+    single = library.items["Wish You Were Here (single)"]
+
+    def change(sql: str, item_id: int) -> None:
+        connection = sqlite3.connect(library.path)
+        with connection:
+            connection.execute(sql, (item_id,))
+        connection.close()
+
+    change("UPDATE items SET album_id = NULL WHERE id = ?", hits)
+
+    async def main(setup: Setup) -> None:
+        tree = setup.tree()
+        # Deleted, and the index not read again yet.
+        change("DELETE FROM items WHERE id = ?", single)
+        tree.expand(find(tree, "Pink Floyd"))
+        tree.expand(find(tree, "Wish You Were Here"))
+        wish = next(
+            r
+            for r in range(len(tree))
+            if tree.row(r).expandable and tree.kind(r) is Kind.TRACK
+        )
+        assert tree.toggle(wish) == (wish + 1, 3)
+        gone, album, loose = (tree.row(r) for r in range(wish + 1, wish + 4))
+        assert (gone.title, gone.detail, gone.length) == ("", "", "")
+        assert album.title == "Wish You Were Here" and loose.length
+        assert tree.cover(wish + 3) is None
+        assert tree.context(wish + 3) == Context(
+            track=hits, release=None, artist="Pink Floyd"
+        )
+        tree.close()
+        assert setup.collection.release_of(hits) is None
+        # Not in the library.
+        assert setup.collection.release_of(-1) is None
 
     run(main)
 
