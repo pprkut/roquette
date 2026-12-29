@@ -76,6 +76,35 @@ def test_adding_tracks() -> None:
     run(scenario)
 
 
+def test_adding_a_track_whose_best_version_is_gone() -> None:
+    """Deleted, and the library not read again yet."""
+
+    async def scenario(
+        live: LivePlaylist, player: FakePlayer, library: FakeLibrary
+    ) -> None:
+        live.versions = VERSIONS
+        library.gone = {2, 7, 8}
+        actions = PlaylistActions(lambda: library, lambda: live)
+        actions.append([3])
+        await settle(actions, live)
+        assert added(live) == [(1, False)]
+        # A pinned one is that version or none; 7 and 8 are both gone.
+        actions.replace([2, 5, 8, 5], pinned=[True, False, False, False], play=3)
+        await settle(actions, live)
+        assert added(live) == [(5, False), (5, False)]
+        assert live.current is live.playlist[1]
+        actions.replace([5, 3], play=1)
+        await settle(actions, live)
+        assert added(live) == [(5, False), (1, False)]
+        assert live.current is live.playlist[1]
+        # Nothing is left of what's added.
+        actions.append([8])
+        await settle(actions, live)
+        assert len(live.playlist) == 2
+
+    run(scenario)
+
+
 def test_picking_a_version() -> None:
     async def scenario(
         live: LivePlaylist, player: FakePlayer, library: FakeLibrary
