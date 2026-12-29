@@ -30,6 +30,7 @@ class FakeLibrary:
         self.gone: set[int] = set()
         self.asked: list[list[int]] = []
         self.fail = False
+        self.fail_items = False
 
     async def playables(self, ids: Sequence[int]) -> list[Playable]:
         self.asked.append(list(ids))
@@ -50,6 +51,8 @@ class FakeLibrary:
         ]
 
     async def playlist_items(self, ids: Sequence[int]) -> list[PlaylistItem]:
+        if self.fail_items:
+            raise OSError("the database is locked")
         return [item(i) for i in ids if i not in self.gone]
 
 
