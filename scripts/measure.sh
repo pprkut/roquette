@@ -5,7 +5,7 @@
 # Measures roquette's window for each variant: the floor (an empty window
 # with Python, beets, Slint and GStreamer loaded), startup, memory and CPU
 # while idle, CPU, frame rate and memory while scrolling the tree (all of
-# it expanded; the library and ten times the library) and the cover grid
+# it expanded; the library and ten times the library) and Browse's releases
 # (with a cold and a warm thumbnail cache), memory while idle and the
 # frame rate while scrolling with the whole library in the live playlist,
 # and CPU, wake-ups and memory
@@ -28,7 +28,7 @@
 #   TREE_SPEED    scroll speed through the tree (all of it expanded), px/s
 #                 (default 8000; the large one is scrolled SCALE times as
 #                 fast)
-#   COVER_SPEED   scroll speed through the cover grid, px/s (default 2000)
+#   COVER_SPEED   scroll speed through Browse's releases, px/s (default 2000)
 #   PLAYLIST_SPEED scroll speed through the live playlist's pane with the
 #                 whole library in it, px/s (default 8000)
 #   SCROLL_SECS   longest scroll (default 900); roquette is stopped then
@@ -345,7 +345,7 @@ summary=$OUT_DIR/summary.md
         echo "- GL: $(glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ { print $2 }')"
     fi
     echo "- idle: ${IDLE_SECS} s after ${SETTLE_SECS} s settling; startup: median of ${STARTUP_RUNS} runs, from starting python3"
-    echo "- scrolling: the tree expanded at $TREE_SPEED px/s (cold thumbnail cache), ${SCALE}× of it at $((TREE_SPEED * SCALE)) px/s (warm), covers at $COVER_SPEED px/s, the live playlist with the whole library at $PLAYLIST_SPEED px/s"
+    echo "- scrolling: the tree expanded at $TREE_SPEED px/s (cold thumbnail cache), ${SCALE}× of it at $((TREE_SPEED * SCALE)) px/s (warm), Browse's releases at $COVER_SPEED px/s, the live playlist with the whole library at $PLAYLIST_SPEED px/s"
     if [[ -n $PLAY_QUERY ]]; then
         echo "- playing: \`$PLAY_QUERY\` for ${PLAY_SECS} s after ${SETTLE_SECS} s settling, audio sink ${AUDIO_SINK:-autoaudiosink}; GStreamer $(gst-inspect-1.0 --version 2>/dev/null | sed -n 's/^GStreamer //p' | head -1)"
     fi
@@ -435,10 +435,10 @@ for v in "${variants[@]}"; do
     thumbnails=$OUT_DIR/$v-cache
     rm -rf "$thumbnails"
     for cache in cold warm; do
-        log "== $v: scrolling the covers, $cache thumbnail cache"
-        read -r cpu fps fps_min rss peak < <(XDG_CACHE_HOME=$thumbnails scroll "$v" "covers-$cache" --autoscroll covers --autoscroll-speed "$COVER_SPEED")
-        scroll_rows+=("| $v | covers, $cache cache | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
-        notes+=("- $v, covers ($cache): $(<"$OUT_DIR/$v-covers-$cache-scroll.note")")
+        log "== $v: scrolling Browse's releases, $cache thumbnail cache"
+        read -r cpu fps fps_min rss peak < <(XDG_CACHE_HOME=$thumbnails scroll "$v" "browse-$cache" --autoscroll browse --autoscroll-speed "$COVER_SPEED")
+        scroll_rows+=("| $v | Browse, $cache cache | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
+        notes+=("- $v, Browse ($cache): $(<"$OUT_DIR/$v-browse-$cache-scroll.note")")
     done
 done
 

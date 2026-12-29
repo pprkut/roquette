@@ -9,14 +9,12 @@ import { StartupError } from "startup_error.slint";
 import { Playlist, PlaylistPane, PlaylistRow } from "playlist_pane.slint";
 import { PlayState, Transport, TransportBar } from "transport_bar.slint";
 import { Autoscroll } from "autoscroll.slint";
-import { CoverCell, CoverRow, CoversModule, CoversView } from "covers_module.slint";
 import { BrowseModule, BrowseView, GridCell, GridRow, ReleaseTracks } from "browse_module.slint";
 import { TreeModule, TreeRow, TreeView } from "tree_module.slint";
 
 export { Theme, Playlist, PlaylistRow, PlayState, Transport, Autoscroll }
 // The modules' interfaces (roquette/ui/modules/).
 export { TreeRow, TreeModule, GridCell, GridRow, BrowseModule, ReleaseTracks }
-export { CoverCell, CoverRow, CoversModule }
 
 component NavEntry inherits Rectangle {
     in property <string> title;
@@ -208,7 +206,7 @@ export component MainWindow inherits Window {
 
     // Navigation: the modules' titles, the one shown, and its id
     // (roquette.modules.host), which decides the view made below.
-    in property <[string]> modules: ["Tree", "Covers", "Browse"];
+    in property <[string]> modules: ["Tree", "Browse"];
     in property <int> module: 0;
     in property <string> module-id: "tree";
     in property <string> status;
@@ -304,7 +302,6 @@ export component MainWindow inherits Window {
 
                     if root.module-id == "tree": TreeView { }
                     if root.module-id == "browse": BrowseView { }
-                    if root.module-id == "covers": CoversView { }
                 }
 
                 if root.playlist-left: Splitter {

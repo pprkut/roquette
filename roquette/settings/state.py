@@ -31,7 +31,10 @@ FILE_NAME = "state.json"
 
 REPEATS = ("off", "track", "playlist")
 SHUFFLES = ("off", "tracks", "releases")
-MODULES = ("tree", "covers", "browse")
+MODULES = ("tree", "browse")
+
+# What a state saved by an earlier version has, and what it is now.
+_REPLACED = {"module": {"covers": "browse"}}
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +104,8 @@ def from_json(data: Any) -> UiState:
         if field.name not in data:
             continue
         value = data[field.name]
+        if isinstance(value, str):
+            value = _REPLACED.get(field.name, {}).get(value, value)
         if _CHECKS[field.name](value):
             if isinstance(value, int):
                 value = float(value)

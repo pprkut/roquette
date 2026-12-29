@@ -358,7 +358,7 @@ class Tree:
     `shown`.
 
     `rows_loaded` is called with rows shown without their text once it
-    has arrived; `copies` repeats the library, as CoverGrid's `scale`.
+    has arrived; `copies` repeats the library, as Browse's `scale`.
     """
 
     # The depth of a release's row; its media and tracks are within it.

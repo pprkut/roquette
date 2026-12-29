@@ -202,9 +202,9 @@ def test_list_outputs(
 
 
 def test_measuring() -> None:
-    args = parse_args(["--measure", "--autoscroll", "covers", "--scale", "10"])
+    args = parse_args(["--measure", "--autoscroll", "browse", "--scale", "10"])
     assert args.measure
-    assert args.autoscroll == "covers"
+    assert args.autoscroll == "browse"
     assert args.scale == 10
     assert parse_args(["--autoscroll", "playlist"]).autoscroll == "playlist"
 
@@ -216,7 +216,7 @@ def test_measured_runs_leave_the_ui_state(
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     path = tmp_path / "roquette" / state.FILE_NAME
-    state.write(path, state.UiState(module="covers"))
-    assert app.read_ui_state(parse_args([])) == (state.UiState(module="covers"), path)
+    state.write(path, state.UiState(module="browse"))
+    assert app.read_ui_state(parse_args([])) == (state.UiState(module="browse"), path)
     for args in (["--measure"], ["--autoscroll", "tree"]):
         assert app.read_ui_state(parse_args(args)) == (state.UiState(), None)

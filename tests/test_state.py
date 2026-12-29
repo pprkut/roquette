@@ -17,7 +17,7 @@ from roquette.threads import Inbox
 
 def test_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "state" / "state.json"
-    saved = UiState(0.5, "playlist", "releases", "covers", 1000.0, 700.5, 200.0, 300.0)
+    saved = UiState(0.5, "playlist", "releases", "browse", 1000.0, 700.5, 200.0, 300.0)
     state.write(path, saved)
     assert state.read(path) == saved
     # The window's size isn't known until it was shown.
@@ -67,6 +67,11 @@ def test_values_that_cant_be_used(caplog: pytest.LogCaptureFixture) -> None:
         playlist_width=700.0,
     )
     assert state.from_json([1, 2]) == UiState()
+
+
+def test_a_module_there_was() -> None:
+    """Browse has taken the place of Covers."""
+    assert state.from_json({"module": "covers"}) == UiState(module="browse")
 
 
 @pytest.mark.parametrize("content", [b"{", b"\xff\xfe", b"[]"])
