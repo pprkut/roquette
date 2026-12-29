@@ -33,6 +33,7 @@ from roquette.library.index import (
     release_text,
     track_text,
 )
+from roquette.modules.rows import format_length
 from roquette.playback.gain import ReplayGain
 from tests.conftest import ARTIST_IDS, WYWH, Library
 
@@ -564,6 +565,22 @@ def test_values_of_another_type(library: Library) -> None:
     assert (texts[album].title, texts[album].length) == ("A\ufffd", 0.0)
     for text in texts.values():
         recordings.version_detail(text, texts[album], texts.values())
+
+
+def test_an_infinite_length(library: Library) -> None:
+    """The rows can show it."""
+    hey = library.items["Hey You"]
+    connection = sqlite3.connect(library.path)
+    with connection:
+        connection.execute("UPDATE items SET length = 9e999 WHERE id = ?", (hey,))
+    connection.close()
+    reader = open_reader(read_config())
+    try:
+        length = track_text(reader, [hey])[hey].length
+        assert format_length(length) == "0:00"
+        assert recordings.read_version_text(reader._connection(), [hey])[hey][-1] == 0
+    finally:
+        reader._close()
 
 
 def test_versions_a_little_apart() -> None:

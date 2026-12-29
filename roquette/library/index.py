@@ -20,6 +20,7 @@ and another artist of the same name is a third. Releases and singletons
 without ids are credited to `UNKNOWN`.
 """
 
+import math
 import os
 import sqlite3
 from array import array
@@ -520,9 +521,11 @@ def _short(value: Any) -> int:
 
 def _float(value: Any) -> float:
     try:
-        return float(value or 0.0)
+        number = float(value or 0.0)
     except (TypeError, ValueError):
         return 0.0
+    # An infinite length can't be shown.
+    return number if math.isfinite(number) else 0.0
 
 
 def _str(value: Any) -> str:
