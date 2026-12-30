@@ -84,6 +84,15 @@ class Cell(Enum):
 type Key = tuple[Cell, str | int]
 
 
+class Anchor(NamedTuple):
+    """What a grid is scrolled to, however many columns it has: the first
+    cell of a row, or the title above it, and how far into that."""
+
+    cell: Key | None
+    title: bool
+    into: float
+
+
 @dataclass(slots=True)
 class Place:
     """A page as it was left."""
@@ -92,6 +101,9 @@ class Place:
     current: Key | None = None
     # How far it's scrolled down, in logical pixels.
     y: float = 0.0
+    # The columns the grid had then, and what was at the top of the view.
+    columns: int = 0
+    at: "Anchor | None" = None
     # The artist's releases for its recordings, and the other way round,
     # once both were shown.
     beside: "Place | None" = None
@@ -337,8 +349,26 @@ class Browse:
         return True
 
     def _leave(self) -> None:
-        """Keep what's selected on the page shown."""
-        self._open[-1].current = self.key(self.current)
+        """Keep what's selected on the page shown, and what's at the top
+        of the view."""
+        place = self._open[-1]
+        place.current = self.key(self.current)
+        place.columns, place.at = self._columns, None
+        if place.y > 0 and self.grid.cells:
+            cell, title, into = self._at(self.grid, place.y)
+            place.at = Anchor(self.key(cell), title, into)
+
+    @staticmethod
+    def _at(grid: Grid, y: float) -> tuple[int, bool, float]:
+        """The row of the grid at `y`: its first cell, whether it's the
+        title above that, and how far into the row."""
+        row = grid.rows_between(y, y).start
+        # A title has the cell after it.
+        return grid.firsts[row], grid.title(row) is not None, y - grid.tops[row]
+
+    def _y_of(self, cell: int, title: bool, into: float) -> float:
+        """Where that is in the grid shown."""
+        return self.grid.tops[self.grid.row_of(cell) - (1 if title else 0)] + into
 
     # What the page shows
 
@@ -399,12 +429,7 @@ class Browse:
         self._lay_out()
         if y <= 0 or not before.cells:
             return
-        row = before.rows_between(y, y).start
-        title = before.title(row) is not None
-        # A title has the cell after it.
-        cell = before.firsts[row]
-        after = self.grid.row_of(cell) - (1 if title else 0)
-        self.y = self.grid.tops[after] + y - before.tops[row]
+        self.y = self._y_of(*self._at(before, y))
 
     def name(self) -> str:
         """The title of an artist's page, or of the singletons'."""
@@ -532,6 +557,9 @@ class Browse:
         if not links and credited:
             # Credited under another name: all of it is the first one's.
             links.append(Link(detail[:start], credit, next(iter(credited))))
+        if self.page.kind is not Kind.ARTIST:
+            # No artist's page: "" is the unknown one's id, too.
+            return tuple(links)
         return tuple(link for link in links if link.artist != self.page.artist)
 
     def artist_page(self, cell: int, link: int) -> Page | None:
@@ -690,7 +718,14 @@ class Browse:
         self.shelves = self._shelves()
         self._waiting.clear()
         self._lay_out()
-        self.current = self.cell_of(self._open[-1].current)
+        place = self._open[-1]
+        self.current = self.cell_of(place.current)
+        if place.at is not None and place.columns != self._columns:
+            # The view's width changed since it was left.
+            cell = self.cell_of(place.at.cell)
+            if cell >= 0:
+                place.y = self._y_of(cell, place.at.title, place.at.into)
+        place.at = None
 
     def _lay_out(self) -> None:
         self.grid = Grid(

@@ -21,7 +21,7 @@ while (`roquette.modules.host.DROP_AFTER`).
 import asyncio
 import sqlite3
 import sys
-from collections.abc import Callable, Coroutine, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 from typing import Any
 
 import slint
@@ -53,6 +53,10 @@ from roquette.ui.tree_rows import TreeRows
 
 # The decoded covers of releases' pages kept: a few, at 1× and 2×.
 PAGE_COVERS_BYTES = 2 << 20
+
+
+# How long until the library is read again when it can't be.
+RETRY_SECONDS = 2.0
 
 
 def _name(showing: Section | None) -> str:
@@ -347,14 +351,11 @@ class BrowseModule(Module):
         )
 
     async def _load(self, collection: Collection) -> None:
-        try:
-            catalogue = await self.services.library.catalogue(
-                collection.groups.album_ids
-            )
-        except sqlite3.Error as error:
-            print(f"roquette: the library can't be read: {error}", file=sys.stderr)
-            return
-        if collection is not self.collection:
+        catalogue = await self._read(
+            lambda: self.services.library.catalogue(collection.groups.album_ids),
+            lambda: collection is self.collection,
+        )
+        if catalogue is None:
             # It changed again meanwhile.
             return
         self.browse.set_library(collection, catalogue)
@@ -366,6 +367,28 @@ class BrowseModule(Module):
             self.search.cancel()
             self.search.set_text(self.view.query)
 
+    async def _read[T](
+        self, read: Callable[[], Awaitable[T]], wanted: Callable[[], bool]
+    ) -> T | None:
+        """What `read` returns, or None once it isn't `wanted` any more. If
+        the library can't be read, as while an import has it locked, it's
+        tried again."""
+        told = False
+        while wanted():
+            try:
+                found = await read()
+            except sqlite3.Error as error:
+                if not told:
+                    print(
+                        f"roquette: the library can't be read: {error}",
+                        file=sys.stderr,
+                    )
+                told = True
+                await asyncio.sleep(RETRY_SECONDS)
+            else:
+                return found if wanted() else None
+        return None
+
     # The pages
 
     def _show_top(self, kind: Kind) -> None:
@@ -373,22 +396,28 @@ class BrowseModule(Module):
         self._show_page()
         if self.browse.can_go_back:
             # An artist's or a release's, as when it was opened.
-            self._selected()
+            self._opened()
 
     def _show_recordings(self, shown: bool) -> None:
         self.browse.show_recordings(shown)
         self._show_page()
-        self._selected()
+        self._opened()
 
     def _open(self, page: Page | None) -> None:
         if page is not None and self.browse.open(page):
             self._show_page()
-            self._selected()
+            self._opened()
 
     def _back(self) -> None:
         if self.browse.back():
             self._show_page()
-            self._selected()
+            self._opened()
+
+    def _opened(self) -> None:
+        """Another page is shown: its tracks from the first on."""
+        if self.rows is not None:
+            self.rows.view.content_y = 0.0
+        self._selected()
 
     def _open_artist(self, number: int) -> None:
         """The artist `number` of those credited with the page's release."""
@@ -430,8 +459,8 @@ class BrowseModule(Module):
             setattr(self.view, name, slint.ListModel(choices))
 
     def _show_status(self) -> None:
-        self.view.failed = bool(self._error)
         top = self.browse.page == self.browse.top
+        self.view.failed = top and bool(self._error)
         self.view.status = (top and self._error) or self.browse.summary()
 
     def _show_grid(self) -> None:
@@ -475,7 +504,8 @@ class BrowseModule(Module):
     def _failed(self, text: str, message: str) -> None:
         """The query doesn't parse (yet): the last results stay."""
         self._error = message
-        self._show_status()
+        if self.browse.page == self.browse.top:
+            self._show_status()
 
     def _sort_selected(self, number: int) -> None:
         sorts = self.browse.sorts
@@ -490,6 +520,8 @@ class BrowseModule(Module):
         if 0 <= number < len(types):
             self.browse.show_only(types[number])
             self.view.type_shown = _name(types[number])
+            # Without the one shown before, if it had no releases left.
+            self._offer("types", [_name(t) for t in self.browse.types()])
             self.browse.y = 0.0
             self._show_status()
             self._show_grid()
@@ -640,12 +672,11 @@ class BrowseModule(Module):
             self._show_details(page, found)
 
     async def _read_recordings(self, page: Page, collection: Collection) -> None:
-        try:
-            titles = await self.services.library.artist_tracks(page.artist)
-        except sqlite3.Error as error:
-            print(f"roquette: the library can't be read: {error}", file=sys.stderr)
-            return
-        if page != self._tracks_of or collection is not self.collection:
+        titles = await self._read(
+            lambda: self.services.library.artist_tracks(page.artist),
+            lambda: page == self._tracks_of and collection is self.collection,
+        )
+        if titles is None:
             # Another page meanwhile, or read again.
             return
         shown = recordings_outline(collection, page.artist, titles)
@@ -667,12 +698,12 @@ class BrowseModule(Module):
         self.rows.show(tracks)
 
     async def _read_details(self, page: Page) -> None:
-        try:
-            found = await self.services.library.release_details([page.release])
-        except sqlite3.Error as error:
-            print(f"roquette: the library can't be read: {error}", file=sys.stderr)
-            return
-        self._show_details(page, found)
+        found = await self._read(
+            lambda: self.services.library.release_details([page.release]),
+            lambda: page == self._tracks_of,
+        )
+        if found is not None:
+            self._show_details(page, found)
 
     def _show_details(self, page: Page, found: dict[int, ReleaseDetails]) -> None:
         details = found.get(page.release)

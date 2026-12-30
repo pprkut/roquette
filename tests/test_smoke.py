@@ -782,6 +782,16 @@ def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
         # The artist's name below the cover of The Wall.
         xdotool("mousemove", "390", "298", "click", "1")
         shows("artist Pink Floyd")
+        # From the recordings to the filter: what's typed is its text.
+        xdotool("mousemove", "490", "90", "click", "1")
+        shows("recordings")
+        xdotool("key", "ctrl+f")
+        shows("releases")
+        xdotool("key", "ctrl+a")
+        xdotool("type", "--delay", "50", "hits")
+        time.sleep(0.5)
+        xdotool("key", "--delay", "50", "Down", "Return")
+        shows("tracks Hits")
     finally:
         process.terminate()
         process.wait(timeout=20)

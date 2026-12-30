@@ -15,9 +15,11 @@ import pytest
 from PIL import Image
 
 from roquette.library.index import ReleaseText
+from roquette.library.releases import section
 from roquette.modules.browse import Kind
 from roquette.modules.host import Context
 from roquette.ui.modules import DraggedTracks
+from roquette.ui.modules import browse as browse_ui
 from roquette.ui.modules.browse import BrowseModule, GridModel
 from tests.conftest import Library
 from tests.test_browse import remove
@@ -326,26 +328,130 @@ def test_an_artists_recordings(library: Library) -> None:
     run(main)
 
 
-def test_recordings_that_cant_be_read(
-    library: Library, capsys: pytest.CaptureFixture[str]
-) -> None:
-    async def fail(*args: Any) -> Any:
-        raise sqlite3.OperationalError("database is locked")
+def locked(service: Any, name: str, times: int = 2) -> None:
+    """The service's `name` fails that often, then does what it did."""
+    read, left = getattr(service, name), [times]
 
+    async def fail(*args: Any) -> Any:
+        if left[0]:
+            left[0] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return await read(*args)
+
+    setattr(service, name, fail)
+
+
+LOCKED = "roquette: the library can't be read: database is locked\n"
+
+
+def test_a_locked_library_is_read_again(
+    library: Library,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(browse_ui, "RETRY_SECONDS", 0.01)
+
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        service = cast(Any, setup.service)
+        v = module.view
+        # The first time: the module has no library until it's read.
+        module.close()
+        module = BrowseModule(setup.services, setup.ui)
+        locked(service, "catalogue")
+        module.collection_changed(setup.collection)
+        module.shown()
+        await until(lambda: not module._tasks)
+        assert v.status == "5 artists"
+        # Said once each time.
+        assert capsys.readouterr().err == LOCKED
+        await open_cell(module, "Pink Floyd")
+        locked(service, "artist_tracks")
+        v.show_recordings(True)
+        await until(lambda: not module._tasks)
+        assert v.status == "8 recordings"
+        module._back()
+        service.release_details_now = lambda ids: None
+        await open_cell(module, "The Beatles")
+        locked(service, "release_details")
+        await open_cell(module, "Abbey Road")
+        await until(lambda: not module._tasks)
+        assert v.title == "Abbey Road"
+        assert capsys.readouterr().err == 2 * LOCKED
+        # Not once the page is left, or the library changed.
+        module._back()
+        locked(service, "release_details", 1_000_000)
+        await open_cell(module, "Abbey Road")
+        module._back()
+        await until(lambda: not module._tasks)
+        locked(service, "catalogue", 1)
+        module.collection_changed(setup.collection)
+        module.collection_changed(await setup.service.collection())
+        await until(lambda: not module._tasks)
+        module.close()
+
+    run(main)
+
+
+def test_an_artist_without_recordings(library: Library) -> None:
     async def nothing(*args: Any) -> dict[int, str]:
         return {}
 
     async def main(setup: Setup, module: BrowseModule) -> None:
-        service = cast(Any, setup.service)
+        cast(Any, setup.service).artist_tracks = nothing
         await open_cell(module, "Pink Floyd")
-        service.artist_tracks = fail
         module.view.show_recordings(True)
         await until(lambda: not module._tasks)
-        assert "database is locked" in capsys.readouterr().err
-        service.artist_tracks = nothing
-        module._show_page()
-        await until(lambda: not module._tasks)
         assert module.view.status == "0 recordings"
+
+    run(main)
+
+
+def test_a_filter_that_fails_behind_a_page(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        v = module.view
+        await open_cell(module, "Pink Floyd")
+        v.show_recordings(True)
+        await until(lambda: not module._tasks)
+        module._failed("x", "no such query")
+        assert (v.status, v.failed) == ("8 recordings", False)
+        # Its page says so.
+        module._back()
+        assert (v.status, v.failed) == ("no such query", True)
+
+    run(main)
+
+
+def test_a_type_without_releases_left(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        v = module.view
+        module._show_top(Kind.RELEASES)
+        # Its last release was deleted.
+        module.browse.show_only(section(["ep"]))
+        module._show_page()
+        assert list(v.types) == ["All Types", "Album", "Single", "EP", "Compilation"]
+        module._type_selected(1)
+        assert list(v.types) == ["All Types", "Album", "Single", "Compilation"]
+        module._type_selected(3)
+        assert (v.type_shown, cells(module)) == ("Compilation", ["Hits"])
+
+    run(main)
+
+
+def test_tracks_are_shown_from_the_first(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        await open_cell(module, "The Beatles")
+        await open_cell(module, "Abbey Road")
+        module._show_top(Kind.RELEASES)
+        await open_cell(module, "The Wall")
+        assert module.rows is not None
+        module.rows.view.content_y = -300.0
+        # The library changed: it stays there.
+        module.collection_changed(setup.collection)
+        await until(lambda: not module._tasks)
+        assert module.rows.view.content_y == -300.0
+        module._show_top(Kind.ARTISTS)
+        assert module.view.title == "Abbey Road"
+        assert module.rows.view.content_y == 0.0
 
     run(main)
 
@@ -435,9 +541,7 @@ def test_the_filter(library: Library) -> None:
     run(main)
 
 
-def test_a_library_that_cant_be_read(
-    library: Library, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_library_that_cant_be_searched(library: Library) -> None:
     async def fail(*args: Any) -> Any:
         raise sqlite3.OperationalError("database is locked")
 
@@ -449,21 +553,8 @@ def test_a_library_that_cant_be_read(
         assert module.view.status == (
             "the library can't be searched: database is locked"
         )
-        module._search("")
-        await module.search.wait()
-        service.release_details_now = lambda ids: None
-        service.release_details = fail
-        await open_cell(module, "The Beatles")
-        await open_cell(module, "Abbey Road")
-        await until(lambda: not module._tasks)
-        assert (module.view.title, lines(module)) == ("", [])
-        service.catalogue = fail
-        module.collection_changed(setup.collection)
-        await until(lambda: not module._tasks)
 
     run(main)
-    message = "roquette: the library can't be read: database is locked\n"
-    assert capsys.readouterr().err == 2 * message
 
 
 def test_details_from_the_reader(library: Library) -> None:
