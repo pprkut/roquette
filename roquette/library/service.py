@@ -71,6 +71,12 @@ from roquette.threads import Inbox
 FINISH_WRITES = 2.0
 
 
+READ_ONLY = (
+    "roquette doesn't write to this beets library;"
+    " set roquette.library.writable in the beets config to allow it"
+)
+
+
 class ReadOnlyError(LibraryError):
     pass
 
@@ -484,10 +490,7 @@ class LibraryService:
 
     def _written_by(self) -> Worker[WriteLibrary]:
         if self._writer is None:
-            raise ReadOnlyError(
-                "roquette doesn't write to this beets library;"
-                " set roquette.library.writable in the beets config to allow it"
-            )
+            raise ReadOnlyError(READ_ONLY)
         return self._writer
 
     def store(

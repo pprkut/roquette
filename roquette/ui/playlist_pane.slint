@@ -95,7 +95,7 @@ export global Playlist {
     // hide the versions.
     callback navigate(key: string, page: int, shift: bool);
     // "remove" the selection, "move-up" or "move-down" it a row, or
-    // "clear" the playlist.
+    // "clear" the playlist, "save" it in the Playlists module.
     callback edit(action: string);
     // What dragging a row carries; with what's in the row and its title,
     // so that it's made again when they change.
@@ -654,6 +654,13 @@ export component PlaylistPane inherits FocusScope {
                         enabled: Playlist.can-show;
                         activated => {
                             Playlist.show-playing();
+                        }
+                    }
+                    MenuItem {
+                        title: "Save Playlist…";
+                        enabled: Playlist.rows.length > 0;
+                        activated => {
+                            Playlist.edit("save");
                         }
                     }
                     MenuItem {

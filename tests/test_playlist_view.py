@@ -155,6 +155,12 @@ def test_selecting_removing_and_moving() -> None:
         assert pane_of(view).selected_indices() == [2]
         v.navigate("select-all", 10, False)
         assert pane_of(view).selected_indices() == [0, 1, 2, 3]
+        # Only the window can show where it's saved.
+        v.edit("save")
+        asked: list[bool] = []
+        view.on_save = lambda: asked.append(True)
+        v.edit("save")
+        assert asked == [True]
         v.edit("clear")
         assert ids(live) == [] and v.current == -1
         v.edit("remove")

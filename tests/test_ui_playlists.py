@@ -1,0 +1,386 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""The Playlists module's UI code on the test library, through the library
+service, with a stand-in for the Slint window."""
+
+import asyncio
+import sqlite3
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
+from roquette.modules.host import Context
+from roquette.playlists.files import SavedPlaylist
+from roquette.ui import reading
+from roquette.ui.modules.playlists import PlaylistsModule, create
+from tests.conftest import Library
+from tests.test_playlists import WRITABLE, add_config, enable
+from tests.test_ui_modules import Setup, beets_library, dragged, until
+from tests.test_ui_modules import run as run_setup
+
+SMART = """smartplaylist:
+  playlists:
+    - {name: Floyd.m3u, query: 'title:hey , title:flesh'}
+    - {name: Broken.m3u, query: 'year:abc'}
+    - {name: None.m3u, query: 'title:nothing'}
+"""
+
+
+def write(directory: Path, name: str, *tracks: str) -> Path:
+    directory.mkdir(exist_ok=True)
+    path = directory / name
+    lines = ["#EXTM3U"]
+    for track in tracks:
+        pinned = track.startswith("*")
+        lines.append("#ROQUETTE:" + ("pinned" if pinned else "unpinned"))
+        lines.append(f"{track.lstrip('*')}.flac")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def lists(library: Library, beets_dir: Path) -> Path:
+    """The directory of two playlists, with a config for it."""
+    enable(beets_dir, "playlist, smartplaylist")
+    add_config(beets_dir, WRITABLE + "playlist:\n  playlist_dir: lists\n" + SMART)
+    directory = beets_dir / "lists"
+    write(directory, "Evening.m3u", "Xtal", "*Hey You", "Xtal", "gone")
+    write(directory, "Morning.m3u", "Something")
+    return directory
+
+
+type Test = Callable[[Setup, PlaylistsModule], Awaitable[None]]
+
+
+def run(test: Test) -> None:
+    async def main(setup: Setup) -> None:
+        module = create(setup.services, setup.ui)
+        module.collection_changed(setup.collection)
+        module.shown()
+        await settled(module)
+        await test(setup, module)
+        module.close()
+
+    run_setup(main)
+
+
+async def settled(module: PlaylistsModule) -> None:
+    await until(lambda: not module._tasks)
+
+
+def titles(module: PlaylistsModule) -> list[str]:
+    return list(module.view.playlists)
+
+
+def tracks(module: PlaylistsModule) -> list[str]:
+    rows = module.rows
+    if rows.tree is None:
+        assert rows.model.row_count() == 0
+        return []
+    return [rows.tree.row(n).title for n in range(len(rows.tree))]
+
+
+def test_the_playlists_and_their_tracks(library: Library, lists: Path) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        assert (v.tab, titles(module), v.current) == (
+            "saved",
+            ["Evening", "Morning"],
+            -1,
+        )
+        assert (v.title, v.message, v.can_save) == ("", "", True)
+        v.select(0)
+        assert (v.current, v.title, v.status) == (0, "Evening", "")
+        await settled(module)
+        assert tracks(module) == ["Xtal", "Hey You", "Xtal"]
+        assert v.status == "3 tracks · 5:36 · 1 file not in the library"
+        v.navigate("down", 10)
+        await settled(module)
+        assert (v.current, tracks(module)) == (1, ["Something"])
+        # The queries of a smart one run now.
+        v.show_tab("smart")
+        assert (v.tab, v.current, v.title) == ("smart", -1, "")
+        assert titles(module) == ["Floyd", "Broken", "None"]
+        assert tracks(module) == []
+        v.select(0)
+        await settled(module)
+        assert tracks(module) == ["In the Flesh?", "Hey You"]
+        v.select(1)
+        await settled(module)
+        assert v.failed and "abc" in v.status
+        assert tracks(module) == []
+        # Nothing to add.
+        v.activate(1)
+        v.select(2)
+        await settled(module)
+        assert (v.failed, v.status, tracks(module)) == (False, "0 tracks", [])
+        v.add("append")
+        assert setup.actions.calls == []
+        # Each tab keeps its own.
+        v.show_tab("saved")
+        await settled(module)
+        assert (v.current, v.title, tracks(module)) == (1, "Morning", ["Something"])
+        # Only the latest one selected is shown.
+        v.select(0)
+        v.select(1)
+        v.select(0)
+        await settled(module)
+        assert (v.title, len(tracks(module))) == ("Evening", 3)
+
+    run(test)
+
+
+def test_what_a_playlist_adds(library: Library, lists: Path) -> None:
+    items = library.items
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, calls = module.view, setup.actions.calls
+        # Before it's read, too.
+        v.activate(0)
+        await settled(module)
+        ids = [items["Xtal"], items["Hey You"], items["Xtal"]]
+        pinned = [False, True, False]
+        assert calls == [("append-if-stopped", ids, pinned, 0)]
+        for action in ("append", "play-next", "replace"):
+            v.add(action)
+            v.menu(0, action)
+        assert [name for name, *_ in calls[1:]] == [
+            *["append"] * 2,
+            *["play_next"] * 2,
+            *["replace"] * 2,
+        ]
+        assert all(call[1:3] == (ids, pinned) for call in calls)
+        # All of a saved one's, what a search would add of a smart one's.
+        assert setup.actions.every == [True] * 7
+        found, text = dragged(v.drag_data(0, "Evening"))
+        assert found == (tuple(ids), tuple(pinned), True)
+        assert text == "Evening"
+        # One that isn't selected has nothing yet; one that isn't there.
+        assert dragged(v.drag_data(1, "Morning")) == (None, "Morning")
+        assert dragged(v.drag_data(9, "")) == (None, None)
+        v.show_tab("smart")
+        v.menu(0, "play-next")
+        # Another one is selected before it's read.
+        v.select(2)
+        await settled(module)
+        assert calls[-1][:2] == (
+            "play_next",
+            [items["In the Flesh?"], items["Hey You"]],
+        )
+        assert not setup.actions.every[-1]
+        # None of these is there to save over.
+        v.menu(0, "save")
+        assert v.replacing == ""
+
+    run(test)
+
+
+def test_the_tracks_rows(library: Library, lists: Path) -> None:
+    items = library.items
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        view = module.rows.view
+        module.view.select(0)
+        await settled(module)
+        # A track that's there twice is two rows.
+        view.select(2)
+        assert view.current == 2
+        assert setup.selected[-1] == Context(track=items["Xtal"], artist="Aphex Twin")
+        view.activate(1)
+        assert setup.actions.calls[-1] == (
+            "append-if-stopped",
+            [items["Hey You"]],
+            True,
+            0,
+        )
+        view.rate(1, 9)
+        module.rated([items["Hey You"]])
+        assert module.rows.tree is not None
+        assert module.rows.tree.row(1).rating == 9
+        # The library changed, and the file: the row selected stays.
+        write(lists, "Evening.m3u", "*Hey You", "Xtal", "Something", "Xtal")
+        module.collection_changed(await setup.service.collection())
+        await settled(module)
+        # The new one's text is read on the reader.
+        titles = ["Hey You", "Xtal", "Something", "Xtal"]
+        await until(lambda: tracks(module) == titles)
+        assert view.current == 3
+        assert view.held
+
+    run(test)
+
+
+def test_the_files_are_watched(library: Library, lists: Path) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        v.select(1)
+        await settled(module)
+        write(lists, "Another.m3u")
+        await until(lambda: titles(module) == ["Another", "Evening", "Morning"])
+        assert v.current == 2
+        write(lists, "Morning.m3u", "Something", "Come Together")
+        await until(lambda: tracks(module) == ["Something", "Come Together"])
+        # The one shown is gone.
+        (lists / "Morning.m3u").unlink()
+        await until(lambda: titles(module) == ["Another", "Evening"])
+        await settled(module)
+        assert (v.current, v.title, tracks(module)) == (-1, "", [])
+        # Not while another module is shown, but then when it's shown again.
+        module.hidden()
+        assert module._watch is None
+        module.drop_caches()
+        write(lists, "Morning.m3u")
+        module.shown()
+        await settled(module)
+        assert titles(module) == ["Another", "Evening", "Morning"]
+
+    run(test)
+
+
+def test_saving_the_live_playlist(library: Library, lists: Path) -> None:
+    writable = beets_library(library)
+    paths = [
+        writable.get_item(library.items[name]).path  # type: ignore[union-attr]
+        for name in ("Hey You", "Something")
+    ]
+    writable._close()
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, live = module.view, setup.actions.live
+        v.save("Mine")
+        assert (v.notice, v.notice_failed) == ("The live playlist is empty", True)
+        live.extend([(paths[0], True), (paths[1], False)])
+        v.show_tab("smart")
+        module.save_live()
+        assert (v.tab, v.naming) == ("saved", True)
+        v.save("Mine")
+        await settled(module)
+        assert (v.notice, v.notice_failed) == ("Saved “Mine”", False)
+        assert (v.title, v.current, tracks(module)) == (
+            "Mine",
+            1,
+            ["Hey You", "Something"],
+        )
+        v.save("a/b")
+        await settled(module)
+        assert v.notice_failed and "a/b" in v.notice
+        # Over one that's there only once it's confirmed.
+        before = (lists / "Evening.m3u").read_bytes()
+        v.save("Evening")
+        await settled(module)
+        assert (v.replacing, v.notice) == ("Evening", "")
+        v.replace(False)
+        assert v.replacing == ""
+        v.replace(True)
+        await settled(module)
+        assert (lists / "Evening.m3u").read_bytes() == before
+        v.menu(0, "save")
+        assert v.replacing == "Evening"
+        # Not if another playlist is selected meanwhile.
+        v.select(1)
+        assert v.replacing == ""
+        v.menu(0, "save")
+        live.append((b"/one\ntwo.flac", False))
+        v.replace(True)
+        await settled(module)
+        assert v.notice_failed and "without 1 of its 3 files" in v.notice
+        assert (v.title, tracks(module)) == ("Evening", ["Hey You", "Something"])
+
+    run(test)
+
+
+def test_a_library_that_is_only_read(library: Library, beets_dir: Path) -> None:
+    add_config(beets_dir, "playlist:\n  playlist_dir: lists\n")
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        assert not v.can_save
+        assert v.message == f"There are no playlists in {beets_dir / 'lists'}."
+        module.save_live()
+        assert not v.naming
+        assert v.notice_failed and "writable" in v.notice
+        setup.actions.live.append((b"/one.flac", False))
+        v.save("Mine")
+        assert v.notice_failed and "writable" in v.notice
+        v.show_tab("smart")
+        assert "smartplaylist.playlists" in v.message
+        # There's nothing to scroll or select.
+        module.prepare_autoscroll()
+        v.navigate("down", 10)
+        assert (v.current, module.measurements()) == (-1, "")
+
+    run(test)
+
+
+def test_without_a_directory(library: Library, beets_dir: Path) -> None:
+    add_config(beets_dir, WRITABLE)
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        assert not module.view.can_save
+        assert "playlist.playlist_dir" in module.view.message
+        module.save_live()
+        assert not module.view.naming
+        assert module.view.notice == ""
+
+    run(test)
+
+
+def test_what_cannot_be_read(
+    library: Library, lists: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(reading, "RETRY_SECONDS", 0.001)
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, service = module.view, cast(Any, setup.service)
+        (lists / "Morning.m3u").chmod(0)
+        gone = SavedPlaylist("Gone", lists / "Gone.m3u")
+        module.playlists.show_saved(gone)
+        module._read_selected()
+        await settled(module)
+        assert v.failed and "Gone.m3u" in v.status
+        # Adding it does nothing.
+        v.add("append")
+        await settled(module)
+        assert setup.actions.calls == []
+        # Read again while the database is locked.
+        saved_playlist, failures = service.saved_playlist, [1, 2]
+
+        async def locked(*args: Any) -> Any:
+            if failures:
+                failures.pop()
+                raise sqlite3.OperationalError("database is locked")
+            return await saved_playlist(*args)
+
+        service.saved_playlist = locked
+        v.select(0)
+        await settled(module)
+        assert (failures, len(tracks(module))) == ([], 3)
+        # The directory became a file.
+        for path in lists.iterdir():
+            path.unlink()
+        lists.rmdir()
+        lists.touch()
+        module.collection_changed(setup.collection)
+        await settled(module)
+        assert titles(module) == []
+        assert "can't be read" in v.message
+
+    run(test)
+
+
+def test_closed_while_reading(library: Library, lists: Path) -> None:
+    async def main(setup: Setup) -> None:
+        module = create(setup.services, setup.ui)
+        # Nothing to read, nor to add, yet.
+        module.view.select(0)
+        module.view.add("append")
+        module.collection_changed(setup.collection)
+        module.prepare_autoscroll()
+        module.close()
+        await asyncio.sleep(0)
+        assert module.measurements() == ""
+
+    run_setup(main)

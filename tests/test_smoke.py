@@ -27,6 +27,7 @@ from typing import Any
 import pytest
 
 from roquette import __version__
+from tests.conftest import RELEASES, SINGLETONS
 from tests.playable import playable_library
 
 pytestmark = [
@@ -46,7 +47,18 @@ SCALE = 50
 
 @pytest.fixture(scope="module")
 def beets_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return playable_library(tmp_path_factory.mktemp("playable"))
+    directory = playable_library(tmp_path_factory.mktemp("playable"))
+    with (directory / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("playlist:\n  playlist_dir: lists\n")
+    lists = directory / "lists"
+    lists.mkdir()
+    # Everything, for the module to scroll through.
+    names = [name for release in RELEASES for name, *_ in release.tracks]
+    names += [name for name, _ in SINGLETONS]
+    (lists / "All.m3u").write_text(
+        "".join(f"{name}.flac\n" for name in names), encoding="utf-8"
+    )
+    return directory
 
 
 def environment(beets_dir: Path, home: Path, renderer: str) -> dict[str, str]:
@@ -90,7 +102,7 @@ def problems(stderr: str) -> list[str]:
 
 
 @pytest.mark.parametrize("renderer", ["software", "femtovg"])
-@pytest.mark.parametrize("module", ["tree", "browse"])
+@pytest.mark.parametrize("module", ["tree", "browse", "playlists"])
 def test_start_play_and_scroll(
     beets_dir: Path, tmp_path: Path, renderer: str, module: str
 ) -> None:
@@ -406,6 +418,85 @@ def test_rating_and_counting(tmp_path: Path) -> None:
     assert problems(output.read_text()) == []
 
 
+def test_saving_the_playlist(tmp_path: Path) -> None:
+    """The live playlist saved from its menu, under the name typed, and
+    over the same one again once that's confirmed."""
+    if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
+        pytest.skip("needs xdotool and X11")
+    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
+    if active.returncode == 0:
+        pytest.skip("a window manager runs: not a display of its own")
+    beets_dir = playable_library(tmp_path / "playable")
+    with (beets_dir / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("roquette:\n  library:\n    writable: yes\n")
+        config.write("playlist:\n  playlist_dir: lists\n")
+    output = tmp_path / "output"
+    environ = environment(beets_dir, tmp_path, "software")
+    environ.pop("WAYLAND_DISPLAY", None)
+    with output.open("w") as file:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                SAY_STARTED,
+                "--play",
+                "title:hey",
+                "--audio-sink",
+                "fakesink sync=true",
+            ],
+            cwd=REPOSITORY,
+            env=environ,
+            stdout=file,
+            stderr=subprocess.STDOUT,
+        )
+
+    def wait_until(true: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 30
+        while not true():
+            assert process.poll() is None, output.read_text()
+            assert time.monotonic() < deadline, output.read_text()
+            time.sleep(0.05)
+
+    def click(x: int, y: int, button: str = "1") -> None:
+        xdotool("mousemove", str(x), str(y))
+        time.sleep(0.2)
+        xdotool("click", button)
+        time.sleep(0.5)
+
+    saved = beets_dir / "lists" / "Mine.m3u"
+    text = "#EXTM3U\n#ROQUETTE:unpinned\nHey You.flac\n"
+
+    def save() -> None:
+        # Below the last row; "Save Playlist…" is the menu's second entry.
+        click(170, 400, "3")
+        click(210, 400 + 52)
+        xdotool("type", "--delay", "50", "Mine")
+        xdotool("key", "Return")
+
+    try:
+        wait_until(lambda: "started" in output.read_text())
+        window = xdotool("search", "--onlyvisible", "--name", "^Roquette$").split()[0]
+        xdotool("windowfocus", "--sync", window)
+        shell = xdotool("getwindowgeometry", "--shell", window)
+        size = dict(p.split("=") for p in shell.split())
+        width, height = int(size["WIDTH"]), int(size["HEIGHT"])
+        save()
+        wait_until(saved.is_file)
+        assert saved.read_text() == text
+        saved.write_text("")
+        save()
+        time.sleep(0.5)
+        assert saved.read_text() == ""
+        # "Replace", at the bottom right of the module: beside "Cancel",
+        # left of the navigation, above the transport bar.
+        click(width - 163 - 6 - 100, height - 64 - 22)
+        wait_until(lambda: saved.read_text() == text)
+    finally:
+        process.terminate()
+        process.wait(timeout=20)
+    assert problems(output.read_text()) == []
+
+
 def test_picking_a_version(tmp_path: Path) -> None:
     """The versions of a track shown below it, and one picked, which is
     saved, or played from its menu; not while it plays. And the menu below
@@ -480,8 +571,8 @@ def test_picking_a_version(tmp_path: Path) -> None:
         time.sleep(1)
         assert output.read_text().count("started") == 1
         assert f"item={single} pinned" in saved.read_text()
-        # Below the rows, the second and last item is Clear Playlist.
-        choose(170, 26 + 5 * 42, 52)
+        # Below the rows, the third and last item is Clear Playlist.
+        choose(170, 26 + 5 * 42, 84)
         deadline = time.monotonic() + 30
         while "item=" in saved.read_text():
             assert time.monotonic() < deadline

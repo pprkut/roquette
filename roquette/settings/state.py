@@ -31,7 +31,7 @@ FILE_NAME = "state.json"
 
 REPEATS = ("off", "track", "playlist")
 SHUFFLES = ("off", "tracks", "releases")
-MODULES = ("tree", "browse")
+MODULES = ("tree", "browse", "playlists")
 
 # What a state saved by an earlier version has, and what it is now.
 _REPLACED = {"module": {"covers": "browse"}}
