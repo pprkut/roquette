@@ -128,8 +128,9 @@ component TreeItem inherits Rectangle {
     // The row is hovered, the other half of a tall one's too.
     in property <bool> hovered;
     in property <data-transfer> drag-data;
-    // Tracks have their quality and their rating.
+    // Tracks have their rating, and their quality.
     in property <bool> track-details;
+    in property <bool> track-quality;
     in property <bool> can-rate;
     callback rated(rating: int);
     callback clicked();
@@ -193,7 +194,8 @@ component TreeItem inherits Rectangle {
                 entry: root.entry;
             }
 
-            if root.entry.kind == 3: Text {
+            // An artist's recordings have none.
+            if root.entry.kind == 3 && (!root.details || root.track-quality): Text {
                 width: 22px;
                 text: root.entry.number;
                 horizontal-alignment: right;
@@ -223,7 +225,7 @@ component TreeItem inherits Rectangle {
             }
 
             // Not in a narrow window: the title needs the room.
-            if root.details && root.wide: Text {
+            if root.details && root.track-quality && root.wide: Text {
                 width: 160px;
                 text: root.entry.quality;
                 overflow: elide;
@@ -370,9 +372,10 @@ export component TreeList inherits FocusScope {
     // The view's row: a release's top half.
     in property <int> current: -1;
     in property <int> reveal;
-    // Tracks have their quality and their rating, which can be changed
-    // with `can-rate`.
+    // Tracks have their rating, which can be changed with `can-rate`;
+    // and with `track-quality` their quality, for one release's.
     in property <bool> track-details;
+    in property <bool> track-quality;
     in property <bool> can-rate;
     // The row hovered: a release's top half.
     property <int> hovered: -1;
@@ -452,6 +455,7 @@ export component TreeList inherits FocusScope {
             hovered: self.top == root.hovered;
             focused: root.has-focus;
             track-details: root.track-details;
+            track-quality: root.track-quality;
             can-rate: root.can-rate;
             rated(rating) => {
                 root.rate(i, rating);

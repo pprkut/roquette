@@ -45,6 +45,26 @@ own.
 - **Singletons** are one cell at the end of the artist's page, which
   opens a page with only their tracks.
 
+### An artist's recordings
+
+Beside the releases, as on MusicBrainz: the *Recordings* tab of an
+artist's page. It has every track credited to the artist by MusicBrainz
+id (`mb_artistids`), also those on releases of others and compilations,
+by title. Tracks without artist ids count as their album artists'.
+
+- **A recording is there once**, as its best version, with all versions
+  within it, as in the tree. Adding it adds the recording, not pinned.
+- **Its disambiguation** (`trackdisambig`: "live, 2014-06-14: …") follows
+  the title, unless the title says it already: recordings often have the
+  same title.
+- **The rating, but no quality**: the versions can differ in it, and they
+  say so where they do.
+- **The tabs aren't steps of *Back***: it goes to the page the artist was
+  opened from, from either. Each is as it was left when it's shown again.
+- **Various Artists have no such tab**: they're credited with releases.
+- **It's read when it's shown**, with one query over the tracks; the index
+  has only the artists of releases, and the start doesn't get slower.
+
 ### Sections
 
 As on MusicBrainz' pages of artists: a release is with those of exactly

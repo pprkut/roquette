@@ -9,7 +9,8 @@ A click (or Return) opens a cell's page, one on an artist's name below
 a release's cover that artist's; a cell's context menu
 appends, plays next or replaces, and a cell dragged to the playlist is
 appended, as the tree's rows. A release's tracks are the tree's rows too
-(`roquette.ui.tree_rows`), in the global `ReleaseTracks`.
+(`roquette.ui.tree_rows`), in the global `ReleaseTracks`, and so are an
+artist's recordings.
 
 The grid's view has the rows on screen and the next ones, no others:
 it's told of them as it scrolls. Their covers come from a cache that is
@@ -40,7 +41,12 @@ from roquette.modules.browse import (
     singletons_header,
 )
 from roquette.modules.host import Context, Module, Services
-from roquette.modules.tracklist import Tracklist, release_outline
+from roquette.modules.tracklist import (
+    Recordings,
+    Tracklist,
+    recordings_outline,
+    release_outline,
+)
 from roquette.ui.covers import ReleaseCovers
 from roquette.ui.models import LazyModel, RowData
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
@@ -265,6 +271,7 @@ class BrowseModule(Module):
         v.rows = self.model
         self.browse.set_columns(v.columns)
         v.show_top = lambda page: self._show_top(Kind(page))
+        v.show_recordings = self._show_recordings
         v.back = self._back
         v.search = self._search
         v.sort_selected = self._sort_selected
@@ -369,6 +376,11 @@ class BrowseModule(Module):
             # An artist's or a release's, as when it was opened.
             self._selected()
 
+    def _show_recordings(self, shown: bool) -> None:
+        self.browse.show_recordings(shown)
+        self._show_page()
+        self._selected()
+
     def _open(self, page: Page | None) -> None:
         if page is not None and self.browse.open(page):
             self._show_page()
@@ -396,8 +408,9 @@ class BrowseModule(Module):
         browse, v = self.browse, self.view
         page = browse.page
         v.can_go_back = browse.can_go_back
-        if page.kind is Kind.ARTIST:
+        if page.kind in (Kind.ARTIST, Kind.RECORDINGS):
             v.title = browse.name()
+            v.has_recordings = browse.has_recordings
         sort = browse.sort
         if sort is not None:
             self._offer("sorts", [s.value for s in browse.sorts])
@@ -488,7 +501,7 @@ class BrowseModule(Module):
         self.model.cells_loaded(cells)
 
     def _scrolled(self) -> None:
-        if self.browse.page.kind is Kind.TRACKS:
+        if self.browse.page.kind in (Kind.TRACKS, Kind.RECORDINGS):
             return
         self.browse.y = max(0.0, -self.view.content_y)
         if not self._dropped:
@@ -587,6 +600,13 @@ class BrowseModule(Module):
     def _show_tracks(self) -> None:
         """The tracks of the page and what's above them, if it has any."""
         page, collection = self.browse.page, self.collection
+        if page.kind is Kind.RECORDINGS and collection is not None:
+            self._details = None
+            if page != self._tracks_of and self.rows is not None:
+                self.rows.clear()
+            self._tracks_of = page
+            self._spawn(self._read_recordings(page, collection))
+            return
         if page.kind is not Kind.TRACKS or collection is None:
             self._tracks_of = None
             self._details = None
@@ -619,6 +639,33 @@ class BrowseModule(Module):
             self._spawn(self._read_details(page))
         else:
             self._show_details(page, found)
+
+    async def _read_recordings(self, page: Page, collection: Collection) -> None:
+        try:
+            titles = await self.services.library.artist_tracks(page.artist)
+        except sqlite3.Error as error:
+            print(f"roquette: the library can't be read: {error}", file=sys.stderr)
+            return
+        if page != self._tracks_of or collection is not self.collection:
+            # Another page meanwhile, or read again.
+            return
+        shown = recordings_outline(collection, page.artist, titles)
+        count = len(shown) if shown is not None else 0
+        self.view.status = f"{count:,} recording{'' if count == 1 else 's'}"
+        if self.rows is None:
+            self.rows = ReleaseRows(self.services, self.ui, self.browse)
+        if shown is None:
+            self.rows.clear()
+            return
+        name, tracks = self.browse.name(), self.rows.tree
+        if isinstance(tracks, Recordings):
+            tracks.titles = titles
+            tracks.show_again(shown, name)
+        else:
+            library, loaded = self.services.library, self.rows.model.rows_loaded
+            tracks = Recordings(shown, library, loaded, name)
+            tracks.titles = titles
+        self.rows.show(tracks)
 
     async def _read_details(self, page: Page) -> None:
         try:

@@ -288,6 +288,70 @@ def test_rating_a_track(library: Library, beets_dir: Path) -> None:
     run(main)
 
 
+def test_an_artists_recordings(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        v = module.view
+        await open_cell(module, "Pink Floyd")
+        assert v.has_recordings
+        module._select(1)
+        v.show_recordings(True)
+        assert (v.page, v.title, v.current) == ("recordings", "Pink Floyd", -1)
+        await until(lambda: not module._tasks)
+        assert v.status == "8 recordings"
+        assert module.rows is not None
+        rows = module.rows
+        row = rows.model.row_data(0)
+        assert row is not None and row["title"] == "Echoes (live)"
+        assert setup.selected[-1] == Context(artist="Pink Floyd")
+        rows._select(2)
+        # The library changed: it's read again, what's selected stays.
+        module.collection_changed(await setup.service.collection())
+        await until(lambda: not module._tasks)
+        assert rows.tree is not None and rows.tree.current == 2
+        # The releases again, as they were left; one step back from both.
+        v.show_recordings(False)
+        assert (v.page, v.current) == ("artist", 1)
+        assert rows.model.row_count() == 0
+        v.show_recordings(False)
+        v.show_recordings(True)
+        # Left before it's read.
+        module._back()
+        assert (v.page, v.can_go_back) == ("artists", False)
+        await until(lambda: not module._tasks)
+        assert (v.status, rows.model.row_count()) == ("5 artists", 0)
+        # Not of all artists.
+        v.show_recordings(True)
+        assert v.page == "artists"
+        await open_cell(module, "Various Artists")
+        assert not v.has_recordings
+
+    run(main)
+
+
+def test_recordings_that_cant_be_read(
+    library: Library, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def fail(*args: Any) -> Any:
+        raise sqlite3.OperationalError("database is locked")
+
+    async def nothing(*args: Any) -> dict[int, str]:
+        return {}
+
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        service = cast(Any, setup.service)
+        await open_cell(module, "Pink Floyd")
+        service.artist_tracks = fail
+        module.view.show_recordings(True)
+        await until(lambda: not module._tasks)
+        assert "database is locked" in capsys.readouterr().err
+        service.artist_tracks = nothing
+        module._show_page()
+        await until(lambda: not module._tasks)
+        assert module.view.status == "0 recordings"
+
+    run(main)
+
+
 def test_scrolling_and_navigating(library: Library) -> None:
     async def main(setup: Setup, module: BrowseModule) -> None:
         v, browse = module.view, module.browse

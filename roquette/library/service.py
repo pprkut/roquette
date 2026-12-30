@@ -307,6 +307,16 @@ class LibraryService:
         wanted = list(album_ids)
         return await self._reader.run(lambda library: load_catalogue(library, wanted))
 
+    async def artist_tracks(self, artist: str) -> dict[int, str]:
+        """The titles of the tracks credited to an artist, by id
+        (`recordings.read_artist_tracks`)."""
+
+        def read(library: beets.library.Library) -> dict[int, str]:
+            with library.transaction():
+                return recordings.read_artist_tracks(library._connection(), artist)
+
+        return await self._reader.run(read)
+
     async def track_text(self, ids: Iterable[int]) -> dict[int, TrackText]:
         wanted = list(ids)
         return await self._reader.run(lambda library: track_text(library, wanted))

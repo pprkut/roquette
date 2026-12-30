@@ -6,15 +6,21 @@ Browse: the rows the tree has within a release (`roquette.modules.tree`),
 without the rows around them. Its media, if it has more than one, are
 expanded at first; a track with other versions has them within it.
 Unlike the tree's, the tracks have their quality and their rating.
+
+An artist's recordings (`Recordings`) are such a list too: each once, as
+its best version, with all of them within it.
 """
 
 from array import array
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import replace
 from typing import Any, Protocol
 
+from roquette.library.grouping import fold
 from roquette.library.recordings import track_quality
 from roquette.library.service import Collection
 from roquette.library.statistics import TrackStatistics
+from roquette.modules.host import Context
 from roquette.modules.rows import BLOCK, RowText
 from roquette.modules.tree import (
     _VERSION,
@@ -72,6 +78,41 @@ def release_outline(
         array("q", [album_id]),
         array("I", [0, len(positions)]),
         array("I", [by_artist.artists[place]]),
+        array("I", [0, 1]),
+        [None],
+        max(map(len, collection.versions.values()), default=1),
+    )
+
+
+def recordings_outline(
+    collection: Collection, artist: str, titles: Mapping[int, str]
+) -> Outline | None:
+    """The recordings of the tracks `titles` (their titles by id), by
+    title, for the page of the artist with the MusicBrainz id `artist`;
+    None if there are none in the collection."""
+    credits = collection.index.credits
+    if artist not in credits.mbids:
+        return None
+    best: dict[int, str] = {}
+    for item_id, title in titles.items():
+        versions = collection.versions.get(item_id)
+        first = versions[0] if versions else item_id
+        best.setdefault(first, titles.get(first, title))
+    ids = collection.index.tracks.ids
+    places = {i: p for p, i in enumerate(ids) if i in best}
+    positions = array(
+        "I", (places[i] for i in sorted(places, key=lambda i: (fold(best[i]), i)))
+    )
+    if not positions:
+        return None
+    # As singletons: they aren't one release's.
+    return Outline(
+        collection,
+        positions,
+        array("I", [collection.groups.of_track(positions[0])]),
+        array("q", [0]),
+        array("I", [0, len(positions)]),
+        array("I", [credits.mbids.index(artist)]),
         array("I", [0, 1]),
         [None],
         max(map(len, collection.versions.values()), default=1),
@@ -164,3 +205,23 @@ class Tracklist(Tree):
 
     def _shown_artist(self, group: int) -> str:
         return self._albumartist
+
+
+class Recordings(Tracklist):
+    # By id, as `recordings_outline` has them: more than the track's title.
+    titles: Mapping[int, str] = {}
+
+    def row(self, row: int) -> TreeRowText:
+        text = super().row(row)
+        track = self.track_id(row)
+        if track is None or not text.title:
+            return text
+        return text._replace(title=self.titles.get(track, text.title))
+
+    def context(self, row: int) -> Context:
+        """A track's is on its own release."""
+        context = super().context(row)
+        if context.track is None:
+            return context
+        release = self.outline.collection.release_of(context.track)
+        return replace(context, release=release)
