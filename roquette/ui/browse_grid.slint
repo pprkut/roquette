@@ -31,6 +31,8 @@ export struct GridRow {
     cells: [GridCell],
 }
 
+// A title with a line to the end of the row, and space above it: where one
+// shelf ends and the next begins.
 component ShelfTitle inherits HorizontalLayout {
     in property <string> title;
     in property <string> total;
@@ -38,23 +40,33 @@ component ShelfTitle inherits HorizontalLayout {
     height: Theme.shelf-title-height;
     // Lined up with the covers.
     padding-left: 12px;
-    padding-top: 10px;
-    spacing: 8px;
-    alignment: start;
+    padding-right: 12px;
+    padding-top: 22px;
+    spacing: 10px;
 
     Text {
         text: root.title;
-        font-size: 1.15rem;
-        font-weight: 600;
+        font-size: 1.4rem;
+        font-weight: 700;
         vertical-alignment: center;
         color: Palette.foreground;
     }
 
     Text {
         text: root.total;
+        font-size: 1.1rem;
         vertical-alignment: center;
         color: Palette.foreground;
         opacity: Theme.dim;
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+
+        Rectangle {
+            height: 2px;
+            background: Palette.foreground.with-alpha(0.25);
+        }
     }
 }
 

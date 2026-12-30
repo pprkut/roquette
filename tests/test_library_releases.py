@@ -17,7 +17,6 @@ from roquette.library.database import ReadLibrary, open_reader
 from roquette.library.query import QueryError, Stopped, query_releases
 from roquette.library.releases import (
     ReleaseDetails,
-    Section,
     load_catalogue,
     section,
 )
@@ -44,25 +43,45 @@ def change(library: Library, name: tuple[str, str], **values: Any) -> int:
 
 
 @pytest.mark.parametrize(
-    ("types", "expected"),
+    ("types", "title"),
     [
-        (["album"], Section.ALBUMS),
-        (["EP"], Section.EPS),
-        (["single"], Section.SINGLES),
-        (["album", "live"], Section.LIVE),
-        (["ep", "live"], Section.LIVE),
-        (["album", "live", "compilation"], Section.COMPILATIONS),
-        (["album", "compilation", "soundtrack"], Section.SOUNDTRACKS),
-        (["album", "remix"], Section.REMIXES),
-        (["album", "dj-mix"], Section.REMIXES),
-        (["album", "demo"], Section.ALBUMS),
-        (["album", "audiobook"], Section.OTHER),
-        (["broadcast"], Section.OTHER),
-        ([], Section.OTHER),
+        (["album"], "Album"),
+        (["EP"], "EP"),
+        # In any order, as beets has them.
+        (["live", "album"], "Album + Live"),
+        (["single", "soundtrack"], "Single + Soundtrack"),
+        (["live", "album", "compilation"], "Album + Compilation + Live"),
+        (["dj-mix", "album"], "Album + DJ-mix"),
+        (["album", "mixtape/street", "demo"], "Album + Mixtape/Street + Demo"),
+        (["broadcast", "audio drama"], "Broadcast + Audio drama"),
+        # From before beets had `albumtypes`.
+        (["compilation"], "Compilation"),
+        # Not MusicBrainz'.
+        (["bootleg", "album", "live"], "Album + Live + Bootleg"),
+        ([], "Unspecified Type"),
+        ([" "], "Unspecified Type"),
     ],
 )
-def test_the_section_of_a_release(types: list[str], expected: Section) -> None:
-    assert section(types) is expected
+def test_the_section_of_a_release(types: list[str], title: str) -> None:
+    assert section(types).title == title
+
+
+def test_the_order_of_the_sections() -> None:
+    ordered = [
+        ["album"],
+        ["album", "compilation"],
+        ["album", "live"],
+        ["album", "demo"],
+        ["album", "compilation", "soundtrack"],
+        ["single"],
+        ["single", "remix"],
+        ["ep"],
+        ["broadcast"],
+        ["other"],
+        ["compilation"],
+    ]
+    sections = [section(types) for types in ordered]
+    assert sorted(reversed(sections)) == sections
 
 
 def test_the_catalogue(library: Library) -> None:
@@ -72,11 +91,11 @@ def test_the_catalogue(library: Library) -> None:
     hits = change(library, ("Hits", "compilation"), added=200.0, album="ábba hits")
     reader = open_reader(read_config())
     found = load_catalogue(reader, [wall, abbey, 9999, hits])
-    assert list(found.sections) == [
-        Section.ALBUMS,
-        Section.ALBUMS,
-        Section.OTHER,
-        Section.COMPILATIONS,
+    assert [found.kinds[place].title for place in found.sections] == [
+        "Album",
+        "Album",
+        "Unspecified Type",
+        "Compilation",
     ]
     assert list(found.covers) == [1, 0, 0, 1]
     by_title = dict(zip([wall, abbey, 0, hits], found.by_title, strict=True))

@@ -40,7 +40,7 @@ from typing import NamedTuple
 
 from roquette.library.grouping import ArtistGroups
 from roquette.library.index import ReleaseText
-from roquette.library.releases import Catalogue, ReleaseDetails, Section
+from roquette.library.releases import ALBUM, Catalogue, ReleaseDetails, Section, section
 from roquette.library.service import Collection
 from roquette.modules.grid import Grid
 from roquette.modules.host import Context
@@ -107,17 +107,6 @@ SORTS: dict[Kind, tuple[Sort, ...]] = {
     Kind.RELEASES: (Sort.ARTIST, Sort.TITLE, Sort.NEWEST, Sort.OLDEST, Sort.ADDED),
     Kind.ARTIST: (Sort.NEWEST, Sort.OLDEST, Sort.TITLE, Sort.ADDED),
     Kind.TRACKS: (),
-}
-
-SECTIONS = {
-    Section.ALBUMS: "Albums",
-    Section.EPS: "EPs",
-    Section.SINGLES: "Singles",
-    Section.LIVE: "Live",
-    Section.COMPILATIONS: "Compilations",
-    Section.SOUNDTRACKS: "Soundtracks",
-    Section.REMIXES: "Remixes",
-    Section.OTHER: "Other",
 }
 
 
@@ -346,7 +335,7 @@ class Browse:
 
     def show_only(self, showing: Grouping | Section) -> None:
         """How the page of all releases shows them."""
-        if showing is not self.showing:
+        if showing != self.showing:
             self._leave()
             self.showing = showing
             if self.page.kind is Kind.RELEASES:
@@ -355,15 +344,16 @@ class Browse:
     def groupings(self) -> list[Grouping | Section]:
         """What `show_only` takes: the sections that there are releases in
         (or that's shown now)."""
-        there: set[int] = set()
+        there: set[Section] = set()
         if self._collection is not None:
             # The singletons are groups too, without a release.
             ids = self._collection.groups.album_ids
-            sections = self._catalogue.sections
-            there.update(s for i, s in zip(ids, sections, strict=False) if i)
+            kinds, places = self._catalogue.kinds, self._catalogue.sections
+            used = {s for i, s in zip(ids, places, strict=False) if i}
+            there.update(kinds[s] for s in used)
         if isinstance(self.showing, Section):
             there.add(self.showing)
-        return [*Grouping, *(s for s in Section if s in there)]
+        return [*Grouping, *sorted(there)]
 
     def filter(self, found: Found | None) -> None:
         """Only what a query found, on the top pages; None for all."""
@@ -662,9 +652,10 @@ class Browse:
             return 0
         # The newest first.
         found = 0
+        catalogue = self._catalogue
         for group in self._artists.of_artist(ref)[0]:
-            if self._catalogue.covers[group]:
-                if self._catalogue.sections[group] == Section.ALBUMS:
+            if catalogue.covers[group]:
+                if catalogue.kinds[catalogue.sections[group]] == ALBUM:
                     return self._album_id(group)
                 found = found or self._album_id(group)
         return found
@@ -707,12 +698,13 @@ class Browse:
 
     def _sections(self, releases: array[int], copies: int = 1) -> list[Shelf]:
         """The releases in a shelf for each section there is."""
-        found = {s: Shelf(title, Cell.RELEASE) for s, title in SECTIONS.items()}
+        kinds, places = self._catalogue.kinds, self._catalogue.sections
+        found = [Shelf(kind.title, Cell.RELEASE) for kind in kinds]
         for group in releases:
-            found[Section(self._catalogue.sections[group])].refs.append(group)
+            found[places[group]].refs.append(group)
         return [
             Shelf(shelf.title, shelf.cell, shelf.refs * copies)
-            for shelf in found.values()
+            for shelf in found
             if shelf.refs
         ]
 
@@ -748,8 +740,9 @@ class Browse:
             found = self.found.releases
             groups = array("I", (g for g in groups if self._album_id(g) in found))
         if isinstance(self.showing, Section):
-            sections, wanted = self._catalogue.sections, self.showing
-            groups = array("I", (g for g in groups if sections[g] == wanted))
+            kinds, places = self._catalogue.kinds, self._catalogue.sections
+            wanted = kinds.index(self.showing) if self.showing in kinds else -1
+            groups = array("I", (g for g in groups if places[g] == wanted))
         return self._sorted(groups, self._sorts[Kind.RELEASES])
 
     def _sorted(self, groups: array[int], sort: Sort) -> array[int]:
@@ -787,10 +780,6 @@ class Header(NamedTuple):
     lines: tuple[str, ...]
 
 
-# Types not written as other words are.
-_TYPES = {"ep": "EP", "dj-mix": "DJ mix"}
-
-
 def release_header(details: ReleaseDetails, credited: dict[str, str]) -> Header:
     """`credited` as `Browse.credited` has them."""
     # The unknown artist's page, by the name the release has for it.
@@ -801,7 +790,7 @@ def release_header(details: ReleaseDetails, credited: dict[str, str]) -> Header:
         date = original
     elif original and original != date and not date.startswith(f"{original}-"):
         date = f"{date} (first released {original})"
-    types = ", ".join(_TYPES.get(t.lower(), t.capitalize()) for t in details.types)
+    types = section(details.types).title if details.types else ""
     added = ""
     if details.added:
         added = f"Added {datetime.fromtimestamp(details.added):%Y-%m-%d}"

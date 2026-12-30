@@ -16,7 +16,6 @@ import sqlite3
 from array import array
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from enum import IntEnum
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -33,56 +32,81 @@ from roquette.library.index import (
 )
 from roquette.library.recordings import LOSSLESS, sampling
 
+# MusicBrainz' types of release groups, in its order. beets has them in
+# lower case, and in `albumtypes` in any order.
+_PRIMARY = ("Album", "Single", "EP", "Broadcast", "Other")
+_SECONDARY = (
+    "Compilation",
+    "Soundtrack",
+    "Spokenword",
+    "Interview",
+    "Audiobook",
+    "Live",
+    "Remix",
+    "DJ-mix",
+    "Mixtape/Street",
+    "Demo",
+    "Audio drama",
+    "Field recording",
+)
+_PRIMARY_PLACES = {name.lower(): n for n, name in enumerate(_PRIMARY)}
+_SECONDARY_PLACES = {name.lower(): n for n, name in enumerate(_SECONDARY)}
 
-class Section(IntEnum):
-    """Where Browse shows a release, in this order."""
 
-    ALBUMS = 0
-    EPS = 1
-    SINGLES = 2
-    LIVE = 3
-    COMPILATIONS = 4
-    SOUNDTRACKS = 5
-    REMIXES = 6
-    OTHER = 7
+@dataclass(frozen=True, order=True, slots=True)
+class Section:
+    """Where Browse shows a release: with those of exactly the same types,
+    as on MusicBrainz' pages of artists. They're in its order too: by the
+    primary type, then those with fewer secondary types first. Without a
+    primary type they're last, not first."""
 
+    primary: int
+    extra: int
+    secondary: tuple[int, ...]
+    # The names: the primary type's, then the secondary ones'.
+    types: tuple[str, ...]
 
-# A release is in the section of the first of these types that it has:
-# MusicBrainz' secondary types, then the primary ones, in beets'
-# `albumtypes`. A live EP is under Live, a compilation of remixes under
-# Compilations. Types that aren't here ("demo") say nothing.
-_SECTIONS = {
-    "soundtrack": Section.SOUNDTRACKS,
-    "compilation": Section.COMPILATIONS,
-    "live": Section.LIVE,
-    "remix": Section.REMIXES,
-    "dj-mix": Section.REMIXES,
-    "mixtape/street": Section.REMIXES,
-    "audiobook": Section.OTHER,
-    "audio drama": Section.OTHER,
-    "spokenword": Section.OTHER,
-    "interview": Section.OTHER,
-    "field recording": Section.OTHER,
-    "album": Section.ALBUMS,
-    "ep": Section.EPS,
-    "single": Section.SINGLES,
-}
+    @property
+    def title(self) -> str:
+        return " + ".join(self.types) or "Unspecified Type"
 
 
 def section(types: Iterable[str]) -> Section:
-    """The section of a release of these types; Other if they're none of
-    those known, or there are none."""
-    has = {t.strip().lower() for t in types}
-    return next((s for t, s in _SECTIONS.items() if t in has), Section.OTHER)
+    """The section of a release of these types. One MusicBrainz doesn't
+    have counts as a secondary type, after its own."""
+    primary = len(_PRIMARY)
+    secondary: set[tuple[int, str]] = set()
+    for name in {t.strip().lower() for t in types} - {""}:
+        if name in _PRIMARY_PLACES:
+            primary = min(primary, _PRIMARY_PLACES[name])
+        elif name in _SECONDARY_PLACES:
+            place = _SECONDARY_PLACES[name]
+            secondary.add((place, _SECONDARY[place]))
+        else:
+            secondary.add((len(_SECONDARY), name.capitalize()))
+    ordered = sorted(secondary)
+    return Section(
+        primary,
+        len(ordered),
+        tuple(place for place, _ in ordered),
+        (*_PRIMARY[primary : primary + 1], *(name for _, name in ordered)),
+    )
+
+
+ALBUM = section(["album"])
+UNSPECIFIED = section([])
 
 
 @dataclass(frozen=True, slots=True)
 class Catalogue:
     """Of the releases it was read for, in their order. One that's no
-    longer in the library is in Other, without a cover, and first in all
+    longer in the library has no types and no cover, and is first in all
     orders."""
 
-    sections: array[int] = field(default_factory=lambda: array("B"))
+    # The sections there are, in their order, and each release's place in
+    # them.
+    kinds: tuple[Section, ...] = ()
+    sections: array[int] = field(default_factory=lambda: array("H"))
     # 1 for a release with a cover, as beets has it.
     covers: array[int] = field(default_factory=lambda: array("B"))
     # Its place by title; by when it was added, the newest first; and by
@@ -124,8 +148,11 @@ def load_catalogue(
     by_title = {album_id: n for n, (_, album_id) in enumerate(sorted(titles))}
     by_added = {album_id: n for n, (_, album_id) in enumerate(sorted(added))}
     by_age = {row[-1]: n for n, row in enumerate(sorted(dates))}
+    kinds = sorted({sections.get(i, UNSPECIFIED) for i in album_ids})
+    places = {kind: n for n, kind in enumerate(kinds)}
     return Catalogue(
-        array("B", (sections.get(i, Section.OTHER) for i in album_ids)),
+        tuple(kinds),
+        array("H", (places[sections.get(i, UNSPECIFIED)] for i in album_ids)),
         array("B", (i in covers for i in album_ids)),
         array("I", (by_title.get(i, 0) for i in album_ids)),
         array("I", (by_added.get(i, 0) for i in album_ids)),
