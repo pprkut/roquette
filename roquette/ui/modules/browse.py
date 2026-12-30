@@ -182,6 +182,7 @@ class ReleaseRows(TreeRows):
     def __init__(self, services: Services, ui: ModuleUi, browse: Browse) -> None:
         super().__init__(services, ui, ui.window.ReleaseTracks)
         self._browse = browse
+        self.hidden = False
         self.view.can_rate = services.library.writable
         self.view.rate = lambda row, rating: self._rate(
             self.model.tree_row(row), rating
@@ -200,21 +201,34 @@ class ReleaseRows(TreeRows):
             for row in self.tree.rated(ids):
                 self.model.row_changed(row)
 
-    def show(self, tracks: Tracklist, y: float | None = None) -> None:
+    def show_again(self) -> None:
+        """The library changed: the view stays where it is, whether that
+        shows the row selected or not."""
+        self.view.held = True
+        self.model.update_rows()
+        self._show_current()
+        self._selected(again=False)
+
+    def show(self, tracks: Tracklist, y: float) -> None:
         """Scrolled down to `y`, whether that shows the row selected or
-        not; None: as the view is, or to the row selected."""
+        not."""
         if self.tree is not None and self.tree is not tracks:
             self.tree.close()
         self.set_tree(tracks)
         self._show()
-        self.view.held = y is not None
-        if y is not None:
-            self.view.content_y = -y
+        self.view.held = True
+        self.view.content_y = -y
 
     def left(self) -> TracksLeft | None:
         if not isinstance(self.tree, Tracklist):
             return None
         return self.tree.left(max(0.0, -self.view.content_y))
+
+    def _selected(self, *, again: bool = True) -> None:
+        # What's read while another module is shown isn't the user's
+        # selection.
+        if not self.hidden:
+            super()._selected(again=again)
 
     def _select(self, row: int) -> None:
         self.view.held = False
@@ -285,6 +299,8 @@ class BrowseModule(Module):
         # The filter's error, shown instead of how much the page has.
         self._error = ""
         self._tasks: set[asyncio.Task[None]] = set()
+        # The one reading an artist's recordings.
+        self._reading: asyncio.Task[None] | None = None
         # Hidden, with the covers the rows waited for cancelled; and with
         # nothing kept: the model has no rows until it's shown again.
         self._hidden = self._dropped = False
@@ -322,6 +338,8 @@ class BrowseModule(Module):
         self._spawn(self._load(collection))
 
     def shown(self) -> None:
+        if self.rows is not None:
+            self.rows.hidden = False
         if self._dropped:
             self._show_page()
         elif self._hidden:
@@ -332,6 +350,8 @@ class BrowseModule(Module):
         # Covers that were waiting to load aren't shown any more; the
         # rows ask for them again when they're shown.
         self._hidden = True
+        if self.rows is not None:
+            self.rows.hidden = True
         self.model.covers.cancel()
 
     def drop_caches(self) -> None:
@@ -673,7 +693,11 @@ class BrowseModule(Module):
             if (self._arrived or page != self._tracks_of) and self.rows is not None:
                 self.rows.clear()
             self._tracks_of = page
-            self._spawn(self._read_recordings(page, collection))
+            # Only the last one is shown: the page may be left and opened
+            # again before it's read.
+            if self._reading is not None:
+                self._reading.cancel()
+            self._reading = self._spawn(self._read_recordings(page, collection))
             return
         if page.kind is not Kind.TRACKS or collection is None:
             self._tracks_of = None
@@ -689,11 +713,12 @@ class BrowseModule(Module):
         artist = collection.index.artists[collection.groups.artists[shown.groups[0]]]
         if self.rows is None:
             self.rows = ReleaseRows(self.services, self.ui, self.browse)
+            self.rows.hidden = self._hidden
         tracks = self.rows.tree
         again = page == self._tracks_of and not self._arrived
         if again and isinstance(tracks, Tracklist):
             tracks.show_again(shown, artist)
-            self.rows.show(tracks)
+            self.rows.show_again()
         else:
             library, loaded = self.services.library, self.rows.model.rows_loaded
             self._show_header(Header("", (), ()))
@@ -723,6 +748,7 @@ class BrowseModule(Module):
         self.view.status = f"{count:,} recording{'' if count == 1 else 's'}"
         if self.rows is None:
             self.rows = ReleaseRows(self.services, self.ui, self.browse)
+            self.rows.hidden = self._hidden
         if shown is None:
             self.rows.clear()
             return
@@ -730,7 +756,7 @@ class BrowseModule(Module):
         if isinstance(tracks, Recordings):
             tracks.titles = titles
             tracks.show_again(shown, name)
-            self.rows.show(tracks)
+            self.rows.show_again()
         else:
             library, loaded = self.services.library, self.rows.model.rows_loaded
             tracks = Recordings(shown, library, loaded, name)
@@ -784,7 +810,8 @@ class BrowseModule(Module):
         if self._tracks_of is not None and self._tracks_of.release == album_id:
             self._show_page_cover()
 
-    def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> None:
+    def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.get_running_loop().create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
