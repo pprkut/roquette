@@ -1,0 +1,422 @@
+# SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+# SPDX-License-Identifier: MIT
+
+"""The Playlists module: beets' playlists beside the tracks of the one
+selected (`roquette.modules.playlists`), in `playlists_module.slint`.
+
+A playlist is read when it's selected: a saved one's file, a smart
+one's queries; and again when the library changes, or the file does
+while the module is shown. A double click (or Return) on a playlist adds
+its tracks and plays them if nothing plays; the context menu and the
+buttons above its tracks append, play next or replace, and it can be
+dragged to the live playlist, as the rows of its tracks
+(`roquette.ui.tracklist_rows`, in the global `PlaylistTracks`).
+
+The live playlist is saved under a name, or over one of the saved ones,
+which is asked about first.
+"""
+
+import asyncio
+import contextlib
+from collections.abc import Callable, Coroutine, Sequence
+from typing import Any
+
+import slint
+
+from roquette.library import LibraryError
+from roquette.library.query import QueryError, Stopped
+from roquette.library.service import READ_ONLY, Collection
+from roquette.modules.host import Module, Services
+from roquette.modules.playlists import (
+    Playlist,
+    Playlists,
+    PlaylistTracks,
+    Tab,
+    playlist_outline,
+    summary,
+)
+from roquette.playlists.config import without_suffix
+from roquette.playlists.contents import Contents
+from roquette.playlists.files import PlaylistExists, SavedPlaylist, Written
+from roquette.playlists.watch import PlaylistsWatch
+from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
+from roquette.ui.reading import read_until
+from roquette.ui.tracklist_rows import TracklistRows
+
+
+def create(services: Services, ui: ModuleUi) -> "PlaylistsModule":
+    return PlaylistsModule(services, ui)
+
+
+class PlaylistsModule(Module):
+    def __init__(self, services: Services, ui: ModuleUi) -> None:
+        super().__init__(services)
+        self.ui = ui
+        self.view: Any = ui.window.PlaylistsModule
+        self.playlists = Playlists(services.library.settings.playlists)
+        self.rows = TracklistRows(services, ui, ui.window.PlaylistTracks)
+        self.collection: Collection | None = None
+        # The playlist whose tracks are shown, once they're read.
+        self._shown: Playlist | None = None
+        self._contents: Contents | None = None
+        # Counts the reads of a tab's selected playlist, and of the list of
+        # the saved ones: only the latest one's result counts.
+        self._reads = self._lists = 0
+        # Why the saved playlists can't be listed.
+        self._error = ""
+        self._watch: PlaylistsWatch | None = None
+        self._hidden = False
+        # The name to save over, once that's confirmed.
+        self._replacing = ""
+        self._titles: list[str] | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+
+        v = self.view
+        v.can_save = (
+            services.library.writable and self.playlists.config.directory is not None
+        )
+        v.show_tab = lambda tab: self._show_tab(Tab(tab))
+        v.select = self._select
+        v.navigate = self._navigate
+        v.activate = self._activate
+        v.menu = self._menu
+        v.drag_data = self._drag_data
+        v.add = lambda action: self._add(self.playlists.selected, action)
+        v.save = self._save
+        v.replace = self._replace
+        self._show_list()
+
+    # The host's
+
+    def collection_changed(self, collection: Collection) -> None:
+        """The tracks show their text from before until they're read again."""
+        self.collection = collection
+        self._reload()
+
+    def shown(self) -> None:
+        self.rows.hidden = False
+        if self._hidden:
+            # The files may have changed meanwhile.
+            self._hidden = False
+            self._reload()
+
+    def hidden(self) -> None:
+        self._hidden = self.rows.hidden = True
+        self._stop_watching()
+
+    def drop_caches(self) -> None:
+        self.rows.drop_rows()
+
+    def rated(self, ids: Sequence[int]) -> None:
+        self.rows.rated(ids)
+
+    def close(self) -> None:
+        self._stop_watching()
+        for task in self._tasks:
+            task.cancel()
+        self.rows.close_rows()
+
+    def prepare_autoscroll(self) -> None:
+        """The autoscroll measurement scrolls through the first playlist."""
+
+        async def select_first() -> None:
+            self._lists += 1
+            await self._list(self._lists)
+            self._select(0)
+
+        self._spawn(select_first())
+
+    def measurements(self) -> str:
+        tracks = self.rows.tree
+        if tracks is None:
+            return ""
+        return f"playlist rows read: {tracks.reads} ({tracks.empty} empty) of " + str(
+            len(tracks)
+        )
+
+    def save_live(self) -> None:
+        """Ask for the name to save the live playlist under."""
+        self._show_tab(Tab.SAVED)
+        if self.view.can_save:
+            self.view.naming = True
+        elif not self.services.library.writable:
+            self._notice(READ_ONLY, failed=True)
+        # Else the list says that there's no directory for playlists.
+
+    # The lists
+
+    def _reload(self) -> None:
+        """List the saved playlists again, and read the one selected."""
+        self._lists += 1
+        self._spawn(self._list(self._lists))
+        self._read_selected(again=True)
+
+    async def _list(self, number: int) -> None:
+        def wanted() -> bool:
+            return number == self._lists
+
+        self._start_watching()
+        error = ""
+        found: list[SavedPlaylist] | None = []
+        try:
+            found = await read_until(self.services.library.playlists, wanted)
+        except LibraryError as problem:
+            error = str(problem)
+        if found is None or not wanted():
+            return
+        self._error = error
+        before = self.playlists.selected
+        self.playlists.set_saved(found)
+        self._show_list()
+        if before is not None and self.playlists.selected is None:
+            # It's gone.
+            self._read_selected()
+
+    def _start_watching(self) -> None:
+        directory = self.playlists.config.directory
+        if self._watch is None and directory is not None and not self._hidden:
+            # There may be no directory yet.
+            with contextlib.suppress(OSError):
+                self._watch = PlaylistsWatch(directory, self._reload)
+
+    def _stop_watching(self) -> None:
+        if self._watch is not None:
+            self._watch.close()
+            self._watch = None
+
+    def _show_list(self) -> None:
+        playlists, v = self.playlists, self.view
+        titles = [playlist.title for playlist in playlists.shown]
+        # A new model scrolls the list to the top.
+        if titles != self._titles:
+            self._titles = titles
+            v.playlists = slint.ListModel(titles)
+        v.tab = playlists.tab.value
+        v.current = playlists.current
+        saved = playlists.tab is Tab.SAVED
+        v.message = (saved and self._error) or playlists.message()
+
+    def _show_tab(self, tab: Tab) -> None:
+        if tab is self.playlists.tab:
+            return
+        self.playlists.tab = tab
+        self._replace(False)
+        self._show_list()
+        self._read_selected()
+
+    def _select(self, place: int) -> None:
+        before = self.playlists.selected
+        self.playlists.select(place)
+        self._selection_changed(before)
+
+    def _navigate(self, key: str, page: int) -> None:
+        before = self.playlists.selected
+        self.playlists.navigate(key, page)
+        self._selection_changed(before)
+
+    def _selection_changed(self, before: Playlist | None) -> None:
+        self.view.current = self.playlists.current
+        if not self.playlists.is_selected(before):
+            self._replace(False)
+            self._notice("")
+            self._read_selected()
+
+    # The playlist selected
+
+    def _read_selected(self, *, again: bool = False) -> None:
+        """Show the tracks of the playlist selected, once they're read; the
+        ones there stay until then if it's the same playlist `again`."""
+        self._reads += 1
+        playlist = self.playlists.selected
+        if not again or not self.playlists.is_selected(self._shown):
+            self._show_nothing(playlist)
+        if playlist is not None and self.collection is not None:
+            self._spawn(self._show(playlist, self._reads))
+
+    def _show_nothing(self, playlist: Playlist | None, error: str = "") -> None:
+        self._shown = self._contents = None
+        self.rows.clear()
+        self.view.title = playlist.title if playlist is not None else ""
+        self.view.status = error
+        self.view.failed = bool(error)
+
+    async def _show(self, playlist: Playlist, number: int) -> None:
+        def wanted() -> bool:
+            return number == self._reads
+
+        try:
+            contents = await self._read(playlist, wanted)
+        except (LibraryError, QueryError) as error:
+            if wanted():
+                self._show_nothing(playlist, str(error))
+            return
+        collection = self.collection
+        if contents is None or collection is None or not wanted():
+            return
+        outlined = playlist_outline(collection, contents, self.ui.scale)
+        self.view.title = playlist.title
+        self.view.status = summary(outlined[0] if outlined else None, contents)
+        self.view.failed = False
+        tracks = self.rows.tree
+        if outlined is None:
+            self.rows.clear()
+        elif self._shown is not None and isinstance(tracks, PlaylistTracks):
+            # The same playlist, or others would have been cleared.
+            tracks.show_playlist_again(*outlined)
+            self.rows._show_again()
+        else:
+            library, loaded = self.services.library, self.rows.model.rows_loaded
+            self.rows.show(PlaylistTracks(*outlined, library, loaded), 0.0)
+        self._shown, self._contents = playlist, contents
+
+    async def _read(
+        self, playlist: Playlist, wanted: Callable[[], bool]
+    ) -> Contents | None:
+        """The tracks of a playlist; None once it isn't `wanted` any more.
+        Raises `LibraryError` and `QueryError`."""
+        library = self.services.library
+
+        async def read() -> Contents:
+            collection = self.collection
+            assert collection is not None
+            if isinstance(playlist, SavedPlaylist):
+                return await library.saved_playlist(playlist.path, collection)
+            return await library.smart_playlist(
+                playlist, collection, lambda: not wanted()
+            )
+
+        try:
+            return await read_until(read, wanted)
+        except Stopped:
+            return None
+
+    # To the live playlist
+
+    def _activate(self, place: int) -> None:
+        """Add the playlist's tracks and play them if nothing plays."""
+        self._select(place)
+        self._add(self.playlists.selected, "activate")
+
+    def _menu(self, place: int, action: str) -> None:
+        self._select(place)
+        selected = self.playlists.selected
+        if action != "save":
+            self._add(selected, action)
+        elif isinstance(selected, SavedPlaylist):
+            # With its suffix: there may be another one with its name.
+            self._ask(selected.path.name)
+
+    def _add(self, playlist: Playlist | None, action: str) -> None:
+        if playlist is None or self.collection is None:
+            return
+        if playlist == self._shown and self._contents is not None:
+            self._add_contents(playlist, self._contents, action)
+        else:
+            self._spawn(self._add_read(playlist, action))
+
+    async def _add_read(self, playlist: Playlist, action: str) -> None:
+        """Another playlist may be selected before it's read."""
+        try:
+            contents = await self._read(playlist, lambda: True)
+        except (LibraryError, QueryError):
+            # Shown instead of its tracks.
+            return
+        if contents is not None:
+            self._add_contents(playlist, contents, action)
+
+    def _add_contents(
+        self, playlist: Playlist, contents: Contents, action: str
+    ) -> None:
+        ids, pinned, _ = contents
+        if not ids:
+            return
+        actions = self.services.actions
+        # A saved one as it was.
+        every = isinstance(playlist, SavedPlaylist)
+        if action == "play-next":
+            actions.play_next(ids, pinned=pinned, every=every)
+        elif action == "replace":
+            actions.replace(ids, pinned=pinned, every=every)
+        elif action == "append":
+            actions.append(ids, pinned=pinned, every=every)
+        else:
+            actions.append(ids, pinned=pinned, play=0, if_stopped=True, every=every)
+
+    def _drag_data(self, place: int, title: str) -> slint.DataTransfer:
+        """What dragging the playlist carries, made for every one shown;
+        pressing it selected it, so it has been read when it's dropped."""
+        data = slint.DataTransfer()
+        shown = self.playlists.shown
+        if 0 <= place < len(shown):
+            playlist = shown[place]
+            data.user_data = DraggedLater(lambda: self._dragged(playlist))
+            data.plain_text = title
+        return data
+
+    def _dragged(self, playlist: Playlist) -> DraggedTracks | None:
+        contents = self._contents
+        if contents is None or playlist != self._shown or not contents.ids:
+            return None
+        every = isinstance(playlist, SavedPlaylist)
+        return DraggedTracks(tuple(contents.ids), tuple(contents.pinned), every)
+
+    # Saving the live playlist
+
+    def _save(self, name: str) -> None:
+        self._write(name, replace=False)
+
+    def _ask(self, name: str) -> None:
+        """Whether to save over the playlist there is."""
+        self._notice("")
+        self._replacing = name
+        self.view.replacing = without_suffix(name)
+
+    def _replace(self, confirmed: bool) -> None:
+        name, self._replacing = self._replacing, ""
+        self.view.replacing = ""
+        if confirmed and name:
+            self._write(name, replace=True)
+
+    def _write(self, name: str, *, replace: bool) -> None:
+        files = self.services.actions.files()
+        if not files:
+            self._notice("The live playlist is empty", failed=True)
+            return
+        try:
+            # On its way from here on: closing waits for it.
+            written = self.services.library.save_playlist(name, files, replace=replace)
+        except LibraryError as error:
+            self._notice(str(error), failed=True)
+            return
+        self._spawn(self._saved(name, len(files), written))
+
+    async def _saved(
+        self, name: str, count: int, written: asyncio.Future[Written]
+    ) -> None:
+        try:
+            path, left_out = await written
+        except PlaylistExists:
+            self._ask(name)
+            return
+        except LibraryError as error:
+            self._notice(str(error), failed=True)
+            return
+        title = without_suffix(path.name)
+        notice = f"Saved “{title}”"
+        if left_out:
+            # Their names have line breaks.
+            notice += f", without {left_out} of its {count} files: an M3U file"
+            notice += " can't have their names"
+        self._notice(notice, failed=bool(left_out))
+        self.view.save_name = ""
+        self.playlists.show_saved(SavedPlaylist(title, path))
+        self._reload()
+
+    def _notice(self, text: str, *, failed: bool = False) -> None:
+        self.view.notice = text
+        self.view.notice_failed = failed
+
+    def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.get_running_loop().create_task(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)

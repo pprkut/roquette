@@ -28,7 +28,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--module",
-        choices=["tree", "browse"],
+        choices=["tree", "browse", "playlists"],
         help="the module shown first (default: the one shown last time)",
     )
     parser.add_argument(
@@ -151,7 +151,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     measuring.add_argument(
         "--autoscroll",
-        choices=["tree", "browse", "playlist"],
+        choices=["tree", "browse", "playlists", "playlist"],
         help="scroll the module, or the live playlist's pane, from top to"
         " bottom, then quit (the UI state isn't read or kept)",
     )

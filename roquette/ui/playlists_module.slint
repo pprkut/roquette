@@ -1,0 +1,462 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AutoscrollTimer } from "autoscroll.slint";
+import { AddButtons, Tab } from "controls.slint";
+import { Splitter } from "splitter.slint";
+import { TreeList, TreeRow } from "tree_list.slint";
+
+// The Playlists module's interface to roquette/ui/modules/playlists.py.
+export global PlaylistsModule {
+    // "saved" or "smart".
+    in property <string> tab: "saved";
+    callback show-tab(tab: string);
+
+    // The titles of the tab's playlists, the one selected, and why there
+    // are none.
+    in property <[string]> playlists;
+    in property <int> current: -1;
+    in property <string> message;
+    in-out property <length> list-width: 220px;
+    callback select(index: int);
+    callback activate(index: int);
+    // "up", "down", "page-up", "page-down", "home", "end".
+    callback navigate(key: string, page: int);
+    // "append", "play-next", "replace", or "save": the live playlist
+    // over the saved one.
+    callback menu(index: int, action: string);
+    pure callback drag-data(index: int, title: string) -> data-transfer;
+
+    // The playlist selected, and how much it has, or why it can't be read
+    // (`failed`).
+    in property <string> title;
+    in property <string> status;
+    in property <bool> failed;
+    // "append", "play-next" or "replace": all of its tracks.
+    callback add(action: string);
+
+    // Saving the live playlist: whether it can be, the name typed, whether
+    // the field for it is to have the focus.
+    in property <bool> can-save;
+    in-out property <string> save-name;
+    in-out property <bool> naming;
+    callback save(name: string);
+    // The playlist to be saved over, once that's confirmed.
+    in property <string> replacing;
+    callback replace(confirmed: bool);
+    // What came of it.
+    in property <string> notice;
+    in property <bool> notice-failed;
+}
+
+// The tracks of the playlist selected: the tree's rows (tree_module.slint).
+export global PlaylistTracks {
+    in property <bool> can-rate;
+    callback rate(row: int, rating: int);
+    in property <[TreeRow]> rows;
+    in property <int> current: -1;
+    in property <int> reveal;
+    in-out property <length> content-y;
+    in property <bool> held;
+    callback select(row: int);
+    callback toggle(row: int);
+    callback activate(row: int);
+    callback navigate(key: string, page: int);
+    callback menu(row: int, action: string);
+    pure callback drag-data(row: int, title: string, detail: string) -> data-transfer;
+}
+
+component PlaylistItem inherits Rectangle {
+    in property <string> title;
+    in property <bool> selected;
+    in property <bool> focused;
+    in property <bool> saved;
+    in property <data-transfer> drag-data;
+    callback pressed();
+    callback activated();
+    callback menu(action: string);
+
+    height: Theme.row-height;
+
+    Rectangle {
+        x: 2px;
+        width: parent.width - 4px;
+        border-radius: Theme.selection-radius;
+        background: root.selected ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
+        border-width: root.selected && root.focused ? 1px : 0px;
+        border-color: Theme.selection-border;
+    }
+
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text: root.title;
+        overflow: elide;
+        vertical-alignment: center;
+        color: Palette.foreground;
+    }
+
+    // Disabled, and opened with `show`, as the tree's (tree_list.slint).
+    menu-area := ContextMenuArea {
+        enabled: false;
+
+        Menu {
+            MenuItem {
+                title: "Append to Playlist";
+                activated => {
+                    root.menu("append");
+                }
+            }
+            MenuItem {
+                title: "Play Next";
+                activated => {
+                    root.menu("play-next");
+                }
+            }
+            MenuItem {
+                title: "Replace Playlist";
+                activated => {
+                    root.menu("replace");
+                }
+            }
+            if root.saved: MenuSeparator { }
+            if root.saved: MenuItem {
+                title: "Save the Live Playlist Here…";
+                enabled: PlaylistsModule.can-save;
+                activated => {
+                    root.menu("save");
+                }
+            }
+        }
+
+        DragArea {
+            data: root.drag-data;
+            allow-copy: true;
+
+            touch := TouchArea {
+                double-clicked => {
+                    root.activated();
+                }
+                // Selected when it's pressed: its tracks are read by the
+                // time it has been dragged somewhere.
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        root.pressed();
+                        if event.button == PointerEventButton.right {
+                            menu-area.show({ x: self.mouse-x, y: self.mouse-y });
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The titles of the tab's playlists.
+component PlaylistList inherits FocusScope {
+    accessible-role: AccessibleRole.list;
+
+    function show-current() {
+        if PlaylistsModule.current < 0 {
+            return;
+        }
+        let top = PlaylistsModule.current * Theme.row-height;
+        if top < -list.content-y {
+            list.content-y = -top;
+        } else if top + Theme.row-height > -list.content-y + list.visible-height {
+            list.content-y = -(top + Theme.row-height - list.visible-height);
+        }
+    }
+
+    property <int> current: PlaylistsModule.current;
+    changed current => {
+        self.show-current();
+    }
+
+    key-pressed(event) => {
+        let page = floor(list.visible-height / Theme.row-height);
+        if event.text == Key.UpArrow {
+            PlaylistsModule.navigate("up", page);
+        } else if event.text == Key.DownArrow {
+            PlaylistsModule.navigate("down", page);
+        } else if event.text == Key.PageUp {
+            PlaylistsModule.navigate("page-up", page);
+        } else if event.text == Key.PageDown {
+            PlaylistsModule.navigate("page-down", page);
+        } else if event.text == Key.Home {
+            PlaylistsModule.navigate("home", page);
+        } else if event.text == Key.End {
+            PlaylistsModule.navigate("end", page);
+        } else if event.text == Key.Return {
+            PlaylistsModule.activate(PlaylistsModule.current);
+        } else {
+            return reject;
+        }
+        accept
+    }
+
+    list := ListView {
+        for title[i] in PlaylistsModule.playlists: PlaylistItem {
+            title: title;
+            selected: i == PlaylistsModule.current;
+            focused: root.has-focus;
+            saved: PlaylistsModule.tab == "saved";
+            drag-data: PlaylistsModule.drag-data(i, title);
+            pressed => {
+                root.focus();
+                PlaylistsModule.select(i);
+            }
+            activated => {
+                PlaylistsModule.activate(i);
+            }
+            menu(action) => {
+                PlaylistsModule.menu(i, action);
+            }
+        }
+    }
+
+    if PlaylistsModule.message != "": Text {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        text: PlaylistsModule.message;
+        wrap: word-wrap;
+        color: Palette.foreground;
+        opacity: Theme.dim;
+    }
+}
+
+// Beets' playlists, and the tracks of the one selected.
+export component PlaylistsView inherits Rectangle {
+    function take-name() {
+        if PlaylistsModule.naming && PlaylistsModule.can-save {
+            name.focus();
+        }
+        PlaylistsModule.naming = false;
+    }
+
+    property <bool> naming: PlaylistsModule.naming;
+    changed naming => {
+        if self.naming {
+            self.take-name();
+        }
+    }
+    init => {
+        if PlaylistsModule.naming && PlaylistsModule.can-save {
+            name.focus();
+        } else {
+            list.focus();
+        }
+        PlaylistsModule.naming = false;
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 6px;
+            spacing: 6px;
+
+            Tab {
+                title: "Saved";
+                selected: PlaylistsModule.tab == "saved";
+                clicked => {
+                    PlaylistsModule.show-tab("saved");
+                    list.focus();
+                }
+            }
+
+            Tab {
+                title: "Smart";
+                selected: PlaylistsModule.tab == "smart";
+                clicked => {
+                    PlaylistsModule.show-tab("smart");
+                    list.focus();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            // Escape leaves the field, and what was typed in it.
+            FocusScope {
+                visible: PlaylistsModule.tab == "saved" && PlaylistsModule.can-save;
+                width: 260px;
+
+                capture-key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        PlaylistsModule.save-name = "";
+                        list.focus();
+                        return accept;
+                    }
+                    reject
+                }
+
+                name := LineEdit {
+                    width: 100%;
+                    enabled: PlaylistsModule.tab == "saved";
+                    placeholder-text: "Save the live playlist as…";
+                    text <=> PlaylistsModule.save-name;
+                    accepted(text) => {
+                        PlaylistsModule.save(text);
+                    }
+                }
+            }
+
+            Button {
+                visible: PlaylistsModule.tab == "saved" && PlaylistsModule.can-save;
+                text: "Save";
+                enabled: self.visible && PlaylistsModule.save-name != "";
+                clicked => {
+                    PlaylistsModule.save(PlaylistsModule.save-name);
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.separator;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            list := PlaylistList {
+                width: PlaylistsModule.list-width;
+            }
+
+            Splitter {
+                width: 6px;
+                size <=> PlaylistsModule.list-width;
+                max-size: 400px;
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                if PlaylistsModule.title != "": VerticalLayout {
+                    vertical-stretch: 0;
+                    padding: 12px;
+                    padding-top: 6px;
+                    spacing: 4px;
+
+                    Text {
+                        text: PlaylistsModule.title;
+                        overflow: elide;
+                        font-size: 1.5rem;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: PlaylistsModule.status;
+                        wrap: word-wrap;
+                        font-size: 0.85rem;
+                        color: PlaylistsModule.failed ? #d0453a : Palette.foreground;
+                        opacity: PlaylistsModule.failed ? 1 : Theme.dim;
+                    }
+
+                    AddButtons {
+                        add(action) => {
+                            PlaylistsModule.add(action);
+                        }
+                    }
+                }
+
+                if PlaylistsModule.title != "": Rectangle {
+                    height: 1px;
+                    background: Theme.separator;
+                }
+
+                tracks := TreeList {
+                    vertical-stretch: 1;
+                    rows: PlaylistTracks.rows;
+                    current: PlaylistTracks.current;
+                    reveal: PlaylistTracks.reveal;
+                    content-y <=> PlaylistTracks.content-y;
+                    held: PlaylistTracks.held;
+                    track-details: true;
+                    can-rate: PlaylistTracks.can-rate;
+                    rate(row, rating) => {
+                        PlaylistTracks.rate(row, rating);
+                    }
+                    select(row) => {
+                        PlaylistTracks.select(row);
+                    }
+                    toggle(row) => {
+                        PlaylistTracks.toggle(row);
+                    }
+                    activate(row) => {
+                        PlaylistTracks.activate(row);
+                    }
+                    navigate(key, page) => {
+                        PlaylistTracks.navigate(key, page);
+                    }
+                    menu(row, action) => {
+                        PlaylistTracks.menu(row, action);
+                    }
+                    drag-data(row, title, detail) => {
+                        return PlaylistTracks.drag-data(row, title, detail);
+                    }
+                }
+            }
+        }
+
+        // What came of saving, or whether to save over a playlist: below
+        // the lists, which stay where they are as it comes and goes.
+        if PlaylistsModule.replacing != "" || PlaylistsModule.notice != "": Rectangle {
+            height: 1px;
+            background: Theme.separator;
+        }
+
+        if PlaylistsModule.replacing != "": HorizontalLayout {
+            padding: 6px;
+            padding-left: 12px;
+            spacing: 6px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "Save the live playlist over “" + PlaylistsModule.replacing + "”?";
+                overflow: elide;
+                vertical-alignment: center;
+                color: Palette.foreground;
+            }
+
+            Button {
+                text: "Replace";
+                clicked => {
+                    PlaylistsModule.replace(true);
+                    list.focus();
+                }
+            }
+
+            Button {
+                text: "Cancel";
+                clicked => {
+                    PlaylistsModule.replace(false);
+                    list.focus();
+                }
+            }
+        }
+
+        if PlaylistsModule.replacing == "" && PlaylistsModule.notice != "": VerticalLayout {
+            padding: 6px;
+            padding-left: 12px;
+
+            Text {
+                text: PlaylistsModule.notice;
+                wrap: word-wrap;
+                font-size: 0.85rem;
+                color: PlaylistsModule.notice-failed ? #d0453a : Palette.foreground;
+                opacity: PlaylistsModule.notice-failed ? 1 : Theme.dim;
+            }
+        }
+    }
+
+    AutoscrollTimer {
+        scroll-range: tracks.scroll-range;
+        content-y <=> tracks.content-y;
+    }
+}

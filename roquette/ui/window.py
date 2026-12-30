@@ -176,6 +176,7 @@ class MainWindow:
         self.transport.on_changed = self.mpris.changed
 
         self.playlist = PlaylistView(w, self.actions, inbox, options.thumbnails)
+        self.playlist.on_save = self._save_playlist
 
         # The live playlist's file and the UI state's are written on it.
         self._state_thread = StateThread()
@@ -400,6 +401,14 @@ class MainWindow:
 
     def _module_selected(self, index: int) -> None:
         self.show_module(self.host.ids[index])
+
+    def _save_playlist(self) -> None:
+        """The Playlists module asks for the name to save the live
+        playlist under."""
+        self.show_module("playlists")
+        save = getattr(self.host.shown, "save_live", None)
+        if save is not None:
+            save()
 
     def _about_opened(self) -> None:
         self.window.about_details = about.details(gstreamer=self.engine is not None)

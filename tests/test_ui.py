@@ -149,6 +149,8 @@ def stub_window() -> SimpleNamespace:
             query="", columns=1, visible_height=0.0, content_y=0.0
         ),
         ReleaseTracks=SimpleNamespace(reveal=0),
+        PlaylistsModule=SimpleNamespace(naming=False, save_name="", notice=""),
+        PlaylistTracks=SimpleNamespace(reveal=0, content_y=0.0),
         Transport=SimpleNamespace(),
         Playlist=SimpleNamespace(reveal=0, centre=0),
         Autoscroll=SimpleNamespace(),
@@ -679,6 +681,12 @@ def test_the_window_with_the_library_and_the_engine(
                 (xtal, False),
                 (best, False),
             ]
+            # Saved from the pane's menu, in the Playlists module, which
+            # says that there's no directory for them.
+            window.playlist.view.edit("save")
+            assert window.host.current == "playlists"
+            assert window.window.module_id == "playlists"
+            assert "playlist_dir" in window.window.PlaylistsModule.message
             finished: list[bool] = []
             window.on_autoscroll_finished = lambda: finished.append(True)
             window.start_autoscroll("browse", 4000.0)

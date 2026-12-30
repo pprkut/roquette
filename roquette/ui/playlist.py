@@ -90,6 +90,8 @@ class PlaylistView:
         self._state = State.STOPPED
         # The recordings' versions the pane has.
         self._versions: Versions | None = None
+        # Asks for a name to save the playlist under (the Playlists module).
+        self.on_save: Callable[[], None] | None = None
         # What the menu was opened on: an entry, and the version (its
         # track's id) if it was a version's row.
         self._menu: tuple[Entry, int | None] | None = None
@@ -364,6 +366,9 @@ class PlaylistView:
                 live.remove(entries)
         elif action == "clear":
             live.clear()
+        elif action == "save":
+            if self.on_save is not None:
+                self.on_save()
         else:
             # "move-up" or "move-down".
             moved = pane.moved(-1 if action == "move-up" else 1)
