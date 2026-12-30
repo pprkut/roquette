@@ -33,7 +33,10 @@ dragged onto it, where they're dropped. Browse shows the artists and the release
 grids of covers, filtered with a beets query of releases and sorted by name, date
 or when they were added; a click (or Return) opens an artist's page (as does one on
 the name below a release's cover), with the releases in sections by type or all
-of the artist's recordings, or a release's, with its details and its tracks, and Alt+Left (or Backspace) goes back. The playlist is grouped by release, each
+of the artist's recordings, or a release's, with its details and its tracks, and Alt+Left (or Backspace) goes back. Playlists has beets' playlists: those saved, and the
+smart ones, whose queries run when they're shown. A double click (or Return) adds a
+playlist's tracks as it does in the Tree, and "Save Playlist…" in the playlist's
+context menu saves it as one of them. The playlist is grouped by release, each
 with its cover, and shows the tracks' ratings and how often they were played: a
 double click (or Return) plays a track, Delete removes the tracks selected (click,
 Ctrl+click, Shift+click, Shift and the arrow keys, Ctrl+A), dragging moves them
@@ -148,7 +151,27 @@ Of the config's plugins, Roquette loads only those listed in
 ``playlist`` and ``smartplaylist``) that the config enables; the rest are
 ``beet``'s business. Add ``roquette`` to ``plugins:``: it declares the types of the ratings and
 play statistics Roquette keeps in beets, so that ``beet ls play_count:10..``
-works, and runs queries on them in SQL. If ``beet`` often writes to the library
+works, and runs queries on them in SQL.
+
+The playlists are those of beets' plugins, set up as their documentation says;
+Roquette shows them whether the plugins are enabled or not::
+
+    playlist:
+      playlist_dir: ~/Music/Playlists
+      auto: yes
+    smartplaylist:
+      playlist_dir: ~/Music/Smart Playlists
+      playlists:
+        - name: Favourites.m3u
+          query: 'fmps_rating:0.9.. artist+'
+
+Playlists are saved in ``playlist.playlist_dir``, only if ``writable`` is set (see
+above), with paths as the ``playlist`` plugin expects them: ``beet ls
+playlist:name`` finds their tracks, and with the plugin's ``auto`` beets changes the
+paths when it moves files. The smart playlists' queries run in Roquette, on the
+library as it is: the files ``beet splupdate`` makes aren't needed.
+
+If ``beet`` often writes to the library
 while Roquette plays, switching the database to SQLite's WAL journal
 (``sqlite3 library.db 'PRAGMA journal_mode=WAL'``) keeps Roquette's reads from
 waiting for it; that changes the file for every program using it, so it's your
