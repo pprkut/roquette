@@ -217,6 +217,42 @@ def test_finds_the_releases_beets_finds(library: Library, text: str) -> None:
         assert list(found) == sorted({a.id for a in reader.albums(text) if a.id})
 
 
+def test_releases_in_a_query_s_order(library: Library) -> None:
+    change(library, ("The Wall", "album"), mood="b")
+    change(library, ("Abbey Road", "album"), mood="a")
+    reader = open_reader(read_config())
+    names = {album_id: name for name, album_id in library.albums.items()}
+    order = [library.albums[n] for n in reversed(library.albums)]
+
+    def found(text: str) -> list[str]:
+        ids = query_releases(reader, text, order=order)
+        return [names[i][0] for i in ids]
+
+    # Where the query has no sort, in the order given.
+    assert found("") == [name for name, _ in reversed(library.albums)]
+    # Its sort's order otherwise, and the one given for the same year.
+    assert found("albumartist:pink floyd year-") == [
+        "Ambient Floyd",
+        "The Wall",
+        "Wish You Were Here",
+        "Wish You Were Here",
+    ]
+    first = query_releases(reader, "year:1975 year+", order=order)[0]
+    assert first == library.albums[("Wish You Were Here", "single")]
+    # Matched in Python, and sorted by a flexible attribute.
+    assert found("mood::. mood+") == ["Abbey Road", "The Wall"]
+    assert found("mood::. mood-") == ["The Wall", "Abbey Road"]
+    # Two parts; a release not in the order given comes last.
+    order.remove(library.albums[("The Wall", "album")])
+    assert found("floyd albumartist+ year+") == [
+        "Ambient Floyd",
+        "Wish You Were Here",
+        "Wish You Were Here",
+        "The Wall",
+    ]
+    assert found("albumartist:pink floyd")[-1] == "The Wall"
+
+
 def test_queries_for_releases_stop_and_fail(reader: ReadLibrary) -> None:
     with pytest.raises(QueryError):
         query_releases(reader, "year:abc")
