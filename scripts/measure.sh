@@ -29,6 +29,9 @@
 #                 (default 8000; the large one is scrolled SCALE times as
 #                 fast)
 #   COVER_SPEED   scroll speed through Browse's releases, px/s (default 2000)
+#   COVER_SETTLE_SECS wait after that scroll before the last sample (default
+#                 10): covers are still being loaded, and the memory for it
+#                 is given back once they all are
 #   PLAYLIST_SPEED scroll speed through the live playlist's pane with the
 #                 whole library in it, px/s (default 8000)
 #   SCROLL_SECS   longest scroll (default 900); roquette is stopped then
@@ -57,6 +60,7 @@ IDLE_SECS=${IDLE_SECS:-30}
 SCALE=${SCALE:-10}
 TREE_SPEED=${TREE_SPEED:-8000}
 COVER_SPEED=${COVER_SPEED:-2000}
+COVER_SETTLE_SECS=${COVER_SETTLE_SECS:-10}
 PLAYLIST_SPEED=${PLAYLIST_SPEED:-8000}
 SCROLL_SECS=${SCROLL_SECS:-900}
 PLAY_QUERY=${PLAY_QUERY:-}
@@ -65,6 +69,10 @@ AUDIO_SINK=${AUDIO_SINK:-}
 SCENARIOS=${SCENARIOS:-startup idle scroll playlist playing}
 OUT_DIR=${OUT_DIR:-build/measure/$(date +%Y%m%d-%H%M%S)}
 export XDG_STATE_HOME=$OUT_DIR/state
+# The runs with a thumbnail cache of their own (XDG_CACHE_HOME) keep using
+# the desktop's shader cache: Mesa compiling the shaders again leaves about
+# 12 MiB behind, which the idle runs don't have.
+export MESA_SHADER_CACHE_DIR=${MESA_SHADER_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}
 
 variants=("$@")
 if [[ ${#variants[@]} -eq 0 ]]; then
@@ -436,7 +444,7 @@ for v in "${variants[@]}"; do
     rm -rf "$thumbnails"
     for cache in cold warm; do
         log "== $v: scrolling Browse's releases, $cache thumbnail cache"
-        read -r cpu fps fps_min rss peak < <(XDG_CACHE_HOME=$thumbnails scroll "$v" "browse-$cache" --autoscroll browse --autoscroll-speed "$COVER_SPEED")
+        read -r cpu fps fps_min rss peak < <(XDG_CACHE_HOME=$thumbnails scroll "$v" "browse-$cache" --autoscroll browse --autoscroll-speed "$COVER_SPEED" --autoscroll-settle "$COVER_SETTLE_SECS")
         scroll_rows+=("| $v | Browse, $cache cache | $cpu | $fps / $fps_min | $(mib "$peak") | $(mib "$rss") |")
         notes+=("- $v, Browse ($cache): $(<"$OUT_DIR/$v-browse-$cache-scroll.note")")
     done
