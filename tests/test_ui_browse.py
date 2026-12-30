@@ -437,6 +437,39 @@ def test_a_type_without_releases_left(library: Library) -> None:
     run(main)
 
 
+def test_recordings_are_as_they_were_left(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        v = module.view
+        await open_cell(module, "Pink Floyd")
+        v.show_recordings(True)
+        # Left before they're read: nothing to keep.
+        v.show_recordings(False)
+        v.show_recordings(True)
+        await until(lambda: not module._tasks)
+        rows = module.rows
+        assert rows is not None and rows.tree is not None
+        assert (rows.tree.current, rows.view.content_y) == (-1, 0.0)
+        # "Wish You Were Here" with its versions, and the last of them.
+        rows._toggle(7)
+        rows._select(10)
+        assert not rows.view.held
+        rows.view.content_y = -50.0
+        count = len(rows.tree)
+        v.show_recordings(False)
+        v.show_recordings(True)
+        # The library changes before they're read.
+        module.collection_changed(await setup.service.collection())
+        await until(lambda: not module._tasks)
+        assert (len(rows.tree), rows.tree.current) == (count, 10)
+        assert (rows.view.content_y, rows.view.held) == (-50.0, True)
+        assert setup.selected[-1] is not None and setup.selected[-1].track
+        # A key shows the row it selects.
+        rows._navigate("up", 10)
+        assert not rows.view.held
+
+    run(main)
+
+
 def test_tracks_are_shown_from_the_first(library: Library) -> None:
     async def main(setup: Setup, module: BrowseModule) -> None:
         await open_cell(module, "The Beatles")
@@ -449,8 +482,16 @@ def test_tracks_are_shown_from_the_first(library: Library) -> None:
         module.collection_changed(setup.collection)
         await until(lambda: not module._tasks)
         assert module.rows.view.content_y == -300.0
+        # Another page: from the first. The first page again: as it was.
         module._show_top(Kind.ARTISTS)
         assert module.view.title == "Abbey Road"
+        assert module.rows.view.content_y == 0.0
+        module._show_top(Kind.RELEASES)
+        assert module.view.title == "The Wall"
+        assert module.rows.view.content_y == -300.0
+        # Opened again, it's from the first.
+        module._back()
+        await open_cell(module, "The Wall")
         assert module.rows.view.content_y == 0.0
 
     run(main)

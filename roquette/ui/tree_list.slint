@@ -380,6 +380,9 @@ export component TreeList inherits FocusScope {
     // The row hovered: a release's top half.
     property <int> hovered: -1;
 
+    // The view stays where it is when `current` or `reveal` changes.
+    in property <bool> held;
+
     // For the autoscroll measurement.
     in-out property <length> content-y <=> list.content-y;
     out property <length> scroll-range: max(0px, list.content-height - list.visible-height);
@@ -396,7 +399,7 @@ export component TreeList inherits FocusScope {
 
     // Keep the selected row in view, both halves of a tall one's.
     function show-current() {
-        if root.current < 0 {
+        if root.current < 0 || root.held {
             return;
         }
         let top = root.current * Theme.row-height;

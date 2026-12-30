@@ -47,6 +47,7 @@ from roquette.library.service import Collection
 from roquette.modules.grid import Grid
 from roquette.modules.host import Context
 from roquette.modules.rows import Ahead, Load, ReadNow, RowText, format_length
+from roquette.modules.tracklist import TracksLeft
 
 
 class Kind(Enum):
@@ -104,6 +105,8 @@ class Place:
     # The columns the grid had then, and what was at the top of the view.
     columns: int = 0
     at: "Anchor | None" = None
+    # Of a page of tracks, which has no grid.
+    tracks: TracksLeft | None = None
     # The artist's releases for its recordings, and the other way round,
     # once both were shown.
     beside: "Place | None" = None
@@ -289,6 +292,15 @@ class Browse:
     @y.setter
     def y(self, y: float) -> None:
         self._open[-1].y = y
+
+    @property
+    def tracks(self) -> TracksLeft | None:
+        """How the page's tracks were when it was left."""
+        return self._open[-1].tracks
+
+    @tracks.setter
+    def tracks(self, tracks: TracksLeft) -> None:
+        self._open[-1].tracks = tracks
 
     @property
     def can_go_back(self) -> bool:

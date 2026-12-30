@@ -68,7 +68,9 @@ by title. Tracks without artist ids count as their album artists'.
 - **The rating, but no quality**: the versions can differ in it, and they
   say so where they do.
 - **The tabs aren't steps of *Back***: it goes to the page the artist was
-  opened from, from either. Each is as it was left when it's shown again.
+  opened from, from either. Each is as it was left when it's shown again:
+  scrolled to the same place, with the same row selected and expanded. So
+  is a release's page that's open on the other top page.
 - **Various Artists have no such tab**: they're credited with releases.
 - **It's read when it's shown**, with one query over the tracks; the index
   has only the artists of releases, and the start doesn't get slower.
