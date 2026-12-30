@@ -46,7 +46,7 @@ from roquette.library.releases import ALBUM, Catalogue, ReleaseDetails, Section,
 from roquette.library.service import Collection
 from roquette.modules.grid import Grid
 from roquette.modules.host import Context
-from roquette.modules.rows import Ahead, Load, ReadNow, RowText, format_length
+from roquette.modules.rows import Ahead, Load, ReadNow, RowText, counted, format_length
 from roquette.modules.tracklist import TracksLeft
 
 
@@ -185,10 +185,6 @@ class Tracks(NamedTuple):
 
     ids: list[int]
     pinned: bool | tuple[bool, ...]
-
-
-def _counted(count: int, what: str) -> str:
-    return f"{count:,} {what}{'' if count == 1 else 's'}"
 
 
 class Browse:
@@ -462,7 +458,7 @@ class Browse:
         if not self.grid.cells and self.found is not None:
             return "Nothing found"
         what = "artist" if kind is Kind.ARTISTS else "release"
-        return _counted(self.grid.cells, what)
+        return counted(self.grid.cells, what)
 
     def credited(self, album_id: int) -> dict[str, str]:
         """The artists credited with a release, by MusicBrainz id: their
@@ -535,7 +531,7 @@ class Browse:
             )
         if kind is Cell.SINGLETONS:
             count = len(self._artists.of_artist(ref)[1])
-            return CellText("Singletons", _counted(count, "track"), 0, None, True)
+            return CellText("Singletons", counted(count, "track"), 0, None, True)
         if text is None:
             return CellText("", "", album_id, None, read)
         # Its own year, as in the tree.
@@ -694,9 +690,9 @@ class Browse:
         releases, singletons = self._artists.of_artist(place)
         counts = []
         if releases:
-            counts.append(_counted(len(releases), "release"))
+            counts.append(counted(len(releases), "release"))
         if singletons:
-            counts.append(_counted(len(singletons), "singleton"))
+            counts.append(counted(len(singletons), "singleton"))
         return " · ".join(counts)
 
     def _album_id(self, group: int) -> int:
@@ -862,7 +858,7 @@ def release_header(details: ReleaseDetails, credited: dict[str, str]) -> Header:
     lines = (
         (date, types, details.disambig),
         (
-            _counted(details.tracks, "track"),
+            counted(details.tracks, "track"),
             format_length(details.length),
             " + ".join(details.media),
         ),
@@ -885,7 +881,7 @@ def singletons_header(collection: Collection, artist: str) -> Header:
     place = collection.artists.artists.index(number)
     singletons = collection.artists.of_artist(place)[1]
     length = format_length(sum(tracks.lengths[p] for p in singletons))
-    line = f"{_counted(len(singletons), 'track')} · {length}"
+    line = f"{counted(len(singletons), 'track')} · {length}"
     return Header("Singletons", ((artist, credits.names[number]),), (line,))
 
 

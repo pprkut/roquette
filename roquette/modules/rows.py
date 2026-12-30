@@ -50,6 +50,10 @@ def format_length(seconds: float) -> str:
     return f"{minutes}:{secs:02}"
 
 
+def counted(count: int, what: str) -> str:
+    return f"{count:,} {what}{'' if count == 1 else 's'}"
+
+
 def split_length(length: str) -> tuple[str, str]:
     """A length up to its last colon, and the seconds after it: the views
     line them up there ("length.slint")."""
