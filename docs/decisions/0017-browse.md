@@ -45,14 +45,21 @@ own.
 
 ### Sections
 
-A release is in the section of the first of these that's among its
-`albumtypes` (or its `albumtype`): soundtracks, compilations, live,
-remixes (with DJ mixes and mixtapes), other (audiobooks, spoken word,
-interviews and the like), albums, EPs, singles. MusicBrainz' secondary
-types come first, as they say more: a live album is under Live, not under
-Albums. Types that aren't known say nothing; a release with only those is
-under Other. The sections are shown in another order: albums, EPs,
-singles, live, compilations, soundtracks, remixes, other.
+As on MusicBrainz' pages of artists: a release is with those of exactly
+the same `albumtypes` (or its `albumtype`), under all of them: *Album*,
+*Album + Live*, *Album + Compilation + Soundtrack*. The sections are in
+MusicBrainz' order: by the primary type (album, single, EP, broadcast,
+other), and within it those with no secondary type first, then those
+with one, two and so on. beets has the types in any order; they're shown
+in MusicBrainz'. Two things differ from its pages: releases without a
+primary type are last, not first, and official releases aren't kept apart
+from the others. A type MusicBrainz doesn't have is shown after its own.
+
+At first each release was in one section by the first type of a list that
+it had, soundtracks and compilations before albums. That hid the others.
+
+Each section starts with its title in large type and a line to the end of
+the row, with space above.
 
 All releases can also be shown in one grid, or only those of one section.
 
@@ -102,7 +109,7 @@ credit opens the first one's.
 - **The view model places the rows** (`roquette/modules/grid.py`). Slint's
   ListView guesses where rows it hasn't made are from the average height
   of the others (`docs/decisions/0010-tree-covers.md`), so a list with
-  both titles (42 px) and covers (222 px) jumps while it's scrolled.
+  both titles (60 px) and covers (222 px) jumps while it's scrolled.
   Halving the covers' rows as the tree does its releases' would put each
   cover into two images. Browse's view is a plain ScrollView of the
   height the view model says, and its model has only the rows on screen
@@ -118,7 +125,7 @@ credit opens the first one's.
 The index has no titles, types, covers or dates of when releases were
 added. Browse reads a **catalogue** of them when it's first shown: for
 each release its section, whether it has a cover, and its place by title,
-by age and by when it was added; 14 bytes a release. It costs the start
+by age and by when it was added; 15 bytes a release. It costs the start
 nothing while the Tree is shown. The text of the cells is read by id for those
 on screen, as the tree's, and a release's details when its page is
 opened.

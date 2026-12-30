@@ -130,16 +130,16 @@ def test_the_pages(library: Library) -> None:
         module._show_top(Kind.RELEASES)
         assert (v.page, v.top) == ("releases", "releases")
         assert rows(module)[:3] == [
-            "Albums",
+            "Album",
             ["Ambient Floyd", "Abbey Road", "The Wall"],
             ["Wish You Were Here"],
         ]
         assert list(v.groupings) == [
             "Grouped by Type",
             "All Types",
-            "Albums",
-            "Singles",
-            "Compilations",
+            "Album",
+            "Single",
+            "Compilation",
         ]
 
     run(main)
@@ -261,7 +261,7 @@ def test_scrolling_and_navigating(library: Library) -> None:
         assert v.content_height == 3 * 42 + 4 * 222
         # The rows on screen and those within a row's height.
         assert rows(module) == [
-            "Albums",
+            "Album",
             ["Ambient Floyd", "Abbey Road", "The Wall"],
             ["Wish You Were Here"],
         ]

@@ -9,7 +9,7 @@ import beets.library
 import pytest
 
 from roquette.library.index import ReleaseText
-from roquette.library.releases import ReleaseDetails, Section
+from roquette.library.releases import ALBUM, ReleaseDetails, section
 from roquette.modules.browse import (
     Browse,
     Found,
@@ -45,6 +45,9 @@ async def make(setup: Setup, *, now: bool = True, scale: int = 1) -> Browse:
     )
     browse.set_library(collection, await service.catalogue(collection.groups.album_ids))
     return browse
+
+
+SINGLE = section(["single"])
 
 
 def run(main: Callable[[Setup, Browse], Awaitable[None]]) -> None:
@@ -125,9 +128,9 @@ def test_all_releases_in_sections(library: Library) -> None:
         browse.show_top(Kind.RELEASES)
         # By artist, each release once, an artist's newest first.
         assert shelves(browse) == {
-            "Albums": ["Ambient Floyd", "Abbey Road", "The Wall", "Wish You Were Here"],
-            "Singles": ["Wish You Were Here"],
-            "Compilations": ["Hits"],
+            "Album": ["Ambient Floyd", "Abbey Road", "The Wall", "Wish You Were Here"],
+            "Single": ["Wish You Were Here"],
+            "Compilation": ["Hits"],
         }
         assert browse.summary() == "6 releases"
         cell = browse.cell(0)
@@ -151,11 +154,11 @@ def test_all_releases_in_sections(library: Library) -> None:
         assert browse.groupings() == [
             Grouping.SECTIONS,
             Grouping.TOGETHER,
-            Section.ALBUMS,
-            Section.SINGLES,
-            Section.COMPILATIONS,
+            ALBUM,
+            SINGLE,
+            section(["compilation"]),
         ]
-        browse.show_only(Section.SINGLES)
+        browse.show_only(SINGLE)
         assert shelves(browse) == {"": ["Wish You Were Here"]}
         browse.show_only(Grouping.TOGETHER)
         assert shelves(browse) == {
@@ -246,8 +249,8 @@ def test_an_artists_page(library: Library) -> None:
         assert browse.name() == "Pink Floyd"
         assert browse.summary() == "4 releases · 1 singleton"
         assert shelves(browse) == {
-            "Albums": ["Ambient Floyd", "The Wall", "Wish You Were Here"],
-            "Singles": ["Wish You Were Here"],
+            "Album": ["Ambient Floyd", "The Wall", "Wish You Were Here"],
+            "Single": ["Wish You Were Here"],
             "Singletons": ["Singletons"],
         }
         # Its artist where it isn't only this one.
@@ -401,10 +404,10 @@ def test_the_rows_of_the_grid(library: Library) -> None:
         browse.open(Page(Kind.ARTIST, FLOYD))
         rows = [browse.row(row) for row in range(len(browse.grid))]
         assert [(row.y, row.title, row.total, row.first) for row in rows] == [
-            (0, "Albums", 3, 0),
+            (0, "Album", 3, 0),
             (30, "", 0, 0),
             (130, "", 0, 2),
-            (230, "Singles", 1, 0),
+            (230, "Single", 1, 0),
             (260, "", 0, 3),
             (360, "Singletons", 1, 0),
             (390, "", 0, 4),
@@ -437,7 +440,7 @@ def test_the_columns_change(library: Library) -> None:
         assert browse.y == 235.0
         browse.set_columns(2)
         assert browse.y == 135.0
-        # To the title "Singles".
+        # To the title "Single".
         browse.y = 230.0
         browse.set_columns(1)
         assert browse.grid.title(browse.grid.rows_between(browse.y, 999).start) == 1
@@ -557,7 +560,7 @@ def test_a_releases_header() -> None:
     assert header.title == "The Wall"
     assert header.artists == ((FLOYD, "Pink Floyd"),)
     assert header.lines == (
-        "1994 (first released 1979-11-30) · Album, Live · remaster",
+        "1994 (first released 1979-11-30) · Album + Live · remaster",
         "26 tracks · 1:21:03 · CD · FLAC 16 bit / 44.1 kHz, MP3 320 kbit/s",
         "Harvest SHDW 411 · GB · 077774603621",
         "Rock, Art Rock",

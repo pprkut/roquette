@@ -30,7 +30,6 @@ from roquette.library.releases import ReleaseDetails, Section
 from roquette.library.search import Search
 from roquette.library.service import Collection
 from roquette.modules.browse import (
-    SECTIONS,
     Browse,
     Found,
     Grouping,
@@ -52,7 +51,7 @@ PAGE_COVERS_BYTES = 2 << 20
 
 
 def _name(showing: Grouping | Section) -> str:
-    return showing.value if isinstance(showing, Grouping) else SECTIONS[showing]
+    return showing.value if isinstance(showing, Grouping) else showing.title
 
 
 def create(services: Services, ui: ModuleUi) -> "BrowseModule":

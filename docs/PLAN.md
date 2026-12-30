@@ -238,8 +238,7 @@ Modules are loaded when first shown, and only the visible one gets updates.
 Planned modules:
 
 - **Browse**: emby-like: grids of artists and releases with covers,
-  sections by `albumtype` (albums, EPs, singles, live, compilations,
-  soundtracks, remixes), a page for each artist and each release, with
+  sections by `albumtypes`, grouped as MusicBrainz does, a page for each artist and each release, with
   its tracks and details.
 - **Tree**: the 2017 collection browser, done properly.
 - **Playlists**: the M3U playlists in beets' `playlist_dir` and the
@@ -655,7 +654,7 @@ ReplayGain, within the budgets, including the 8-hour run.
   Covers; the budgets are still to be measured with FemtoVG on the
   desktop, see `docs/decisions/0017-browse.md`)* The emby-like browser: album artist and release
   grids with covers (freedesktop thumbnails, bounded cache; the "after
-  browsing" budget is the done-criterion), `albumtype` sections, sorting
+  browsing" budget is the done-criterion), `albumtypes` sections, sorting
   and filtering, a release page with tracklist, disc titles and details,
   a track's versions within it as in the tree (M11).
 - **M13 — Playlists module.** M3U playlists in beets' `playlist_dir`
