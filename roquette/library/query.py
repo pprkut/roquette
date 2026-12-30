@@ -18,7 +18,7 @@ all exist at once; the roquette plugin's fields run in SQL
 """
 
 from array import array
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -141,11 +141,14 @@ def query_releases(
     library: beets.library.Library,
     text: str,
     stop: Callable[[], bool] = lambda: False,
+    order: Sequence[int] | None = None,
 ) -> array[int]:
     """The ids of the releases (beets albums) that a query of albums finds
-    (`beet ls -a`), by id: a sort in it changes nothing. Blocking, and
+    (`beet ls -a`), by id: a sort in it changes nothing. With `order`,
+    ids of releases, they're in the order of the query's sort, and in
+    that of `order` where it has none or leaves it open. Blocking, and
     stopped as `query_ids`."""
-    parsed, _ = _parsed(library, text, Album)
+    parsed, sort = _parsed(library, text, Album)
     where, subvals, slow = _split(parsed)
     join = Album.relation_join if parsed.field_names & Album.other_db_fields else ""
     # A release once, however many of its tracks match.
@@ -155,17 +158,29 @@ def query_releases(
     )
     with library.transaction():
         found = array("q", (int(row[0]) for row in rows(library, sql, subvals)))
-    if slow is None:
+    parts = sort.sorts if isinstance(sort, dbsort.MultipleSort) else [sort]
+    sorts = _field_sorts(parts) if order is not None else []
+    if order is not None:
+        places = {album_id: place for place, album_id in enumerate(order)}
+        last = len(places)
+        found = array("q", sorted(found, key=lambda i: places.get(i, last)))
+    if slow is None and not sorts:
         return found
     matched = array("q")
+    keys: list[dict[int, Any]] = [{} for _ in sorts]
     for chunk in chunks(found, SLOW_CHUNK):
         if stop():
             raise Stopped
         with library.music_dir_context():
             albums = library.albums(dbquery.InQuery("id", chunk))
-            ids = {album.id for album in albums if slow.match(album)}
+            ids = set()
+            for album in albums:
+                if album.id is not None and (slow is None or slow.match(album)):
+                    ids.add(album.id)
+                    for part, part_keys in zip(sorts, keys, strict=True):
+                        part_keys[album.id] = _sort_key(part, album)
         matched.extend(i for i in chunk if i in ids)
-    return matched
+    return _sorted(matched, sorts, keys)
 
 
 def _in_python(
@@ -192,14 +207,23 @@ def _in_python(
             for part, part_keys in zip(sorts or (), keys, strict=True):
                 part_keys[item_id] = _sort_key(part, item)
         del items
-    if sorts:
-        # Stable sorts, the last part first: the collection's order
-        # breaks ties.
-        order = matched.tolist()
-        for part, part_keys in zip(reversed(sorts), reversed(keys), strict=True):
-            order.sort(key=part_keys.__getitem__, reverse=not part.ascending)
-        matched = array("q", order)
-    return matched
+    return _sorted(matched, sorts or (), keys)
+
+
+def _sorted(
+    ids: array[int],
+    sorts: Sequence[dbsort.FieldSort],
+    keys: Sequence[Mapping[int, Any]],
+) -> array[int]:
+    """The ids by the parts of a sort, each with its keys; the order they
+    are in breaks ties."""
+    if not sorts:
+        return ids
+    # Stable sorts, the last part first.
+    order = ids.tolist()
+    for part, part_keys in zip(reversed(sorts), reversed(keys), strict=True):
+        order.sort(key=part_keys.__getitem__, reverse=not part.ascending)
+    return array("q", order)
 
 
 def _split(
@@ -279,7 +303,7 @@ def _field_sorts(parts: Sequence[dbsort.Sort]) -> list[dbsort.FieldSort]:
     return [part for part in parts if isinstance(part, dbsort.FieldSort)]
 
 
-def _sort_key(part: dbsort.FieldSort, item: beets.library.Item) -> tuple[int, Any]:
+def _sort_key(part: dbsort.FieldSort, item: Item | Album) -> tuple[int, Any]:
     """beets' key of a sort (`FieldSort.sort`), comparable across types."""
     if isinstance(part, dbsort.SmartArtistSort):
         value: Any = item.get(f"{part.field_name}_sort") or item.get(part.field_name)
