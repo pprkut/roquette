@@ -1,0 +1,32 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// A length, with the colon at the same distance from the right in all
+// rows: the digits aren't all as wide as each other. In two parts
+// (roquette.modules.rows.split_length), both empty for none.
+export component Length inherits HorizontalLayout {
+    // Up to the last colon, and the seconds after it.
+    in property <string> length;
+    in property <string> seconds;
+
+    horizontal-stretch: 0;
+
+    Text {
+        text: root.length;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        color: Palette.foreground;
+        opacity: Theme.dim;
+    }
+
+    Text {
+        width: root.seconds == "" ? 0px : 20px;
+        text: root.seconds;
+        vertical-alignment: center;
+        color: Palette.foreground;
+        opacity: Theme.dim;
+    }
+}

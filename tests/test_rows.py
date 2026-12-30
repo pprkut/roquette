@@ -9,7 +9,15 @@ from typing import Any
 import pytest
 
 from roquette.library.index import ReleaseText, TrackText
-from roquette.modules.rows import BLOCK, Ahead, Load, ReadNow, RowText, format_length
+from roquette.modules.rows import (
+    BLOCK,
+    Ahead,
+    Load,
+    ReadNow,
+    RowText,
+    format_length,
+    split_length,
+)
 
 TRACKS = {
     1: TrackText("Speak to Me", "Pink Floyd", "Dark Side", "Pink Floyd", 1, 1, 67),
@@ -86,6 +94,13 @@ def test_format_length() -> None:
     assert format_length(0) == "0:00"
     assert format_length(67.4) == "1:07"
     assert format_length(3723) == "1:02:03"
+
+
+def test_split_length() -> None:
+    assert split_length("1:07") == ("1:", "07")
+    assert split_length("1:02:03") == ("1:02:", "03")
+    # None: a header, or not read yet.
+    assert split_length("") == ("", "")
 
 
 def test_cells_are_read_when_shown() -> None:

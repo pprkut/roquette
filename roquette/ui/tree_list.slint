@@ -4,6 +4,7 @@
 import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CoverBox } from "cover_box.slint";
+import { Length } from "length.slint";
 
 // A row of the tree (roquette.modules.tree.TreeRowText).
 export struct TreeRow {
@@ -22,7 +23,9 @@ export struct TreeRow {
     // artist where it isn't the artist it's under, what's different about
     // a version.
     detail: string,
+    // A length up to its last colon, and the seconds after it.
     length: string,
+    seconds: string,
     // The cover of a release, or of the one a version is on, once it's
     // loaded; whether there's one to show
     // (or to wait for) rather than the placeholder.
@@ -201,13 +204,10 @@ component TreeItem inherits Rectangle {
                 opacity: Theme.dim;
             }
 
-            if root.entry.kind == 3 || root.entry.kind == 5: Text {
-                width: 44px;
-                text: root.entry.length;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-                color: Palette.foreground;
-                opacity: Theme.dim;
+            if root.entry.kind == 3 || root.entry.kind == 5: Length {
+                width: 56px;
+                length: root.entry.length;
+                seconds: root.entry.seconds;
             }
         }
     }

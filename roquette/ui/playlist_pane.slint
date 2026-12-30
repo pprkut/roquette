@@ -5,6 +5,7 @@ import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Ratings, Stars } from "stars.slint";
 import { CoverBox } from "cover_box.slint";
+import { Length } from "length.slint";
 import { Icon, Icons } from "icons.slint";
 import { AutoscrollTimer } from "autoscroll.slint";
 
@@ -19,7 +20,9 @@ export struct PlaylistRow {
     detail: string,
     // A track's number in its group.
     number: string,
+    // A length up to its last colon, and the seconds after it.
     length: string,
+    seconds: string,
     // In half stars, 0 if it isn't rated.
     rating: int,
     // roquette.queue.pane.Marker: 0 none, 1 playing, 2 paused, 3 the
@@ -163,10 +166,9 @@ component PlaylistVersion inherits Rectangle {
                     color: Palette.foreground;
                 }
 
-                Text {
-                    text: root.entry.length;
-                    color: Palette.foreground;
-                    opacity: Theme.dim;
+                Length {
+                    length: root.entry.length;
+                    seconds: root.entry.seconds;
                 }
             }
 
@@ -318,10 +320,9 @@ component PlaylistEntry inherits Rectangle {
                 }
 
                 // Empty for a header.
-                length := Text {
-                    text: root.entry.length;
-                    color: Palette.foreground;
-                    opacity: Theme.dim;
+                length := Length {
+                    length: root.entry.length;
+                    seconds: root.entry.seconds;
                 }
             }
 

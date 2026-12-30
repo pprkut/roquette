@@ -50,6 +50,13 @@ def format_length(seconds: float) -> str:
     return f"{minutes}:{secs:02}"
 
 
+def split_length(length: str) -> tuple[str, str]:
+    """A length up to its last colon, and the seconds after it: the views
+    line them up there ("length.slint")."""
+    before, colon, seconds = length.rpartition(":")
+    return before + colon, seconds
+
+
 class RowText[T]:
     def __init__(
         self,
