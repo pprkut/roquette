@@ -282,30 +282,43 @@ for 15 s into a fakesink.
 | tree 10×, fps median / min | 50 / 48 | 60 / 56 | |
 | Covers / Browse, cold: fps median / min (CPU %) | 60 / 60 (129) | 60 / 60 (119) | 60 |
 | Covers / Browse, warm: fps median / min (CPU %) | 60 / 60 (56) | 60 / 60 (102) | 60 |
-| cold: RSS after, settled, MiB | 275.8 | 280.0 | idle + 42 |
-| warm: RSS after, settled, MiB | 261.6 | 267.2 | idle + 42 |
+| cold: RSS after, MiB | (275.8) | 266.7 | idle + 42 |
+| warm: RSS after, MiB | 261.6 | 266.0 | idle + 42 |
 
 - **Idle is within its budget**, by 2 MiB, and the library is loaded 6 ms
   within its own.
-- **After browsing is over its budget** of 264.8 MiB: by 15 MiB with a cold
-  thumbnail cache and by 2 with a warm one. M11 was 10 over with a cold
-  one (of 265.5), and within it with a warm one.
-- **The cold figure is from a run of its own**, with 30 s after the scroll
-  (`--autoscroll-settle 30`). After the script's 3 s it was 343.7 MiB:
-  covers were still being loaded, and the loader gives memory back once
-  it has nothing left to do. It took about 5 s to settle.
+- **After browsing is 1 to 2 MiB over its budget** of 264.8 MiB, with a
+  cold thumbnail cache and with a warm one. Of the 43 to 44 MiB above idle
+  32 are the cover cache's, and about 6 library code that's loaded once
+  it's used. Little of the rest is memory that was freed but not given
+  back.
+- **These two figures are from a second run** (94b5fb6 with `measure.sh` as
+  changed below), with idle at 222.9 MiB. The first run had 343.7 with a
+  cold cache, for two reasons that aren't Browse's:
+  - The last sample was taken 3 s after the scroll, while covers were still
+    being loaded; the loader gives memory back once it has nothing left to
+    do. The script waits 10 s now.
+  - The cold run's empty `XDG_CACHE_HOME` hid Mesa's shader cache as well.
+    Compiling the shaders again leaves about 12 MiB behind, in an idle
+    window just the same (232.5 against 220.9 MiB). The script leaves the
+    shader cache where it is now. M11's cold figure has the same error, so
+    it doesn't compare. Users have the 12 MiB when the shader cache is empty,
+    as at the very first start.
+- **The speeds are the first run's.** In the second the machine was slower:
+  ten times the tree at 39 / 33 fps, and as slow with the script as it was
+  before. Speeds of runs at different times compare only roughly, M11's
+  with M12's too.
 - **Covers are 320 px now** at scale 2, from the 512 px thumbnails; M11's
-  were 256 px, scaled up. They're sharper, but take longer to make: 415
-  and 298 were loaded during the two cold scrolls, against 671 in M11, so
-  more of the cells scrolled past are still without theirs. The cache's
+  were 256 px, scaled up. They're sharper, but take longer to make: 195
+  to 415 were loaded during the cold scrolls, against 671 in M11, so more of
+  the cells scrolled past are still without theirs. The cache's
   32 MiB hold 113 of them instead of 175.
 
 ## Consequences and open issues
 
-- **"After browsing" is over its budget** with FemtoVG, see above. What
-  uses the memory beyond the cache's 32 MiB isn't known yet.
-- **`just measure` waits too briefly** after the cold scroll for M12's
-  covers: 3 s, where about 5 are needed.
+- **"After browsing" is 1 to 2 MiB over its budget** with FemtoVG, see
+  above, with nothing large to take out. A cover cache of 30 MiB instead of
+  32 would keep it.
 - **Every module to come adds to idle** in the same way (M13 and phase
   5). Slint has a `ComponentContainer`, which might show a module's UI
   compiled when it's first opened. It's experimental in 1.19 and wasn't

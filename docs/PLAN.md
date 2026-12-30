@@ -651,8 +651,8 @@ ReplayGain, within the budgets, including the 8-hour run.
 - **M12 — Browse module.** *(done: pages for artists and releases, one
   for each on top of them; the filter is a beets query of albums; a
   release's tracks are the tree's rows; it takes the place of S1's
-  Covers; on the desktop "after browsing" is over its budget, by
-  15 MiB with a cold cache and 2 with a warm one, see
+  Covers; on the desktop "after browsing" is over its budget by 1 to
+  2 MiB, see
   `docs/decisions/0017-browse.md`)* The emby-like browser: album artist and release
   grids with covers (freedesktop thumbnails, bounded cache; the "after
   browsing" budget is the done-criterion), `albumtypes` sections, sorting
