@@ -767,6 +767,13 @@ def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
         # The tab "Releases".
         xdotool("mousemove", "517", "20", "click", "1")
         shows("releases")
+        # "Artists" has its page still, and its keys.
+        xdotool("mousemove", "441", "20", "click", "1")
+        shows("artist Pink Floyd")
+        xdotool("key", "BackSpace")
+        shows("artists")
+        xdotool("mousemove", "517", "20", "click", "1")
+        shows("releases")
         # The artist's name below the cover of The Wall.
         xdotool("mousemove", "390", "358", "click", "1")
         shows("artist Pink Floyd")

@@ -344,6 +344,9 @@ class BrowseModule(Module):
     def _show_top(self, kind: Kind) -> None:
         self.browse.show_top(kind)
         self._show_page()
+        if self.browse.can_go_back:
+            # An artist's or a release's, as when it was opened.
+            self._selected()
 
     def _open(self, page: Page | None) -> None:
         if page is not None and self.browse.open(page):
