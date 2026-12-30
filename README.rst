@@ -31,7 +31,7 @@ on a row adds its tracks to the playlist and plays them if nothing plays; the
 context menu appends, plays next or replaces the playlist, and rows can be
 dragged onto it, where they're dropped. Browse shows the artists and the releases as
 grids of covers, filtered with a beets query of releases and sorted by name, date
-or when they were added; a double click (or Return) opens an artist's page, with
+or when they were added; a click (or Return) opens an artist's page, with
 the releases in sections by type, or a release's, with its details and its
 tracks, and Alt+Left (or Backspace) goes back. The playlist is grouped by release, each
 with its cover, and shows the tracks' ratings and how often they were played: a

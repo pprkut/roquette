@@ -62,7 +62,7 @@ def cells(module: BrowseModule) -> list[str]:
 
 
 async def open_cell(module: BrowseModule, title: str) -> None:
-    """Double-clicked, which selects it first."""
+    """Clicked, which selects it first."""
     shown = [module.model.row_data(n) for n in range(module.model.row_count())]
     cell = next(
         row["first"] + n

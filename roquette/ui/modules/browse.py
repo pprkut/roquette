@@ -5,7 +5,7 @@
 covers, and a page for each (`roquette.modules.browse`), in
 `browse_module.slint`.
 
-A double-click (or Return) opens a cell's page; its context menu
+A click (or Return) opens a cell's page; its context menu
 appends, plays next or replaces, and a cell dragged to the playlist is
 appended, as the tree's rows. A release's tracks are the tree's rows too
 (`roquette.ui.tree_rows`), in the global `ReleaseTracks`.
@@ -509,8 +509,8 @@ class BrowseModule(Module):
             self._selected()
 
     def _activate(self, cell: int) -> None:
-        # Once the click is over: Slint also tells of it as one that
-        # selects, which would be a cell of the new page.
+        # Once the click is over: opening the page takes away the cell
+        # that is telling of it.
         page = self.browse.page_of(cell)
         asyncio.get_running_loop().call_soon(self._open, page)
 

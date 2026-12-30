@@ -738,13 +738,24 @@ def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
         # Four cells a row: Pink Floyd is the last in the first.
         xdotool("key", "--delay", "50", "Down", "Right", "Right", "Right", "Return")
         shows("artist Pink Floyd")
-        # The second: a double-click opens it, and selects nothing on it.
-        xdotool("mousemove", "620", "250")
-        xdotool("click", "--repeat", "2", "--delay", "60", "1")
+        # The second: a click opens it.
+        xdotool("mousemove", "620", "250", "click", "1")
         shows("tracks The Wall 0")
         # Left is a key of the tracks', but not with Alt.
         xdotool("key", "--delay", "50", "Down", "alt+Left")
         shows("artist Pink Floyd")
+        xdotool("key", "BackSpace")
+        shows("artists")
+        # A right click only selects; Escape closes the menu.
+        xdotool("mousemove", "620", "250", "click", "3")
+        time.sleep(0.3)
+        xdotool("key", "Escape")
+        time.sleep(0.3)
+        # The second click of a double-click opens nothing on the new page.
+        xdotool("click", "--repeat", "2", "--delay", "150", "1")
+        shows("artist Aphex Twin")
+        time.sleep(0.5)
+        assert output.read_text().count("page: ") == len(pages)
         xdotool("key", "BackSpace")
         shows("artists")
         # To the filter, and from there to the grid.
