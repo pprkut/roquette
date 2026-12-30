@@ -317,8 +317,8 @@ for 15 s into a fakesink.
 ## Consequences and open issues
 
 - **"After browsing" is 1 to 2 MiB over its budget** with FemtoVG, see
-  above, with nothing large to take out. A cover cache of 30 MiB instead of
-  32 would keep it.
+  above, with nothing large to take out. Accepted as it is (2026-12-30):
+  a cover cache of 30 MiB instead of 32 would keep it, for 7 covers fewer.
 - **Every module to come adds to idle** in the same way (M13 and phase
   5). Slint has a `ComponentContainer`, which might show a module's UI
   compiled when it's first opened. It's experimental in 1.19 and wasn't
