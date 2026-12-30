@@ -20,7 +20,7 @@ from roquette.modules.browse import Kind
 from roquette.modules.host import Context
 from roquette.ui.modules import DraggedTracks
 from roquette.ui.modules import browse as browse_ui
-from roquette.ui.modules.browse import BrowseModule, GridModel
+from roquette.ui.modules.browse import BrowseModule, GridModel, ReleaseRows
 from tests.conftest import Library
 from tests.test_browse import remove
 from tests.test_library_releases import change
@@ -466,6 +466,93 @@ def test_recordings_are_as_they_were_left(library: Library) -> None:
         # A key shows the row it selects.
         rows._navigate("up", 10)
         assert not rows.view.held
+
+    run(main)
+
+
+async def scrolled_off(module: BrowseModule) -> ReleaseRows:
+    """An artist's recordings, scrolled away from the row selected."""
+    await open_cell(module, "Pink Floyd")
+    module.view.show_recordings(True)
+    await until(lambda: not module._tasks)
+    rows = module.rows
+    assert rows is not None
+    rows._select(1)
+    rows.view.content_y = -150.0
+    return rows
+
+
+def test_recordings_read_twice_are_shown_once(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        v = module.view
+        rows = await scrolled_off(module)
+        for shown in (False, True, False, True):
+            v.show_recordings(shown)
+        await until(lambda: not module._tasks)
+        assert (rows.view.content_y, rows.view.held) == (-150.0, True)
+
+    run(main)
+
+
+def test_the_view_stays_when_the_library_changes(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        rows = await scrolled_off(module)
+        # Slint's list goes to the top if all its rows are removed.
+        removed: list[tuple[int, int]] = []
+        cast(Any, rows.model).notify_row_removed = lambda s, c: removed.append((s, c))
+        module.collection_changed(await setup.service.collection())
+        await until(lambda: not module._tasks)
+        assert (rows.view.content_y, rows.view.held) == (-150.0, True)
+        assert removed == []
+        # Without one of the recordings, and with it again.
+        read = setup.service.artist_tracks
+        for name, count in [("The Thin Ice", 7), ("", 8)]:
+
+            async def without(artist: str, name: str = name) -> dict[int, str]:
+                found = await read(artist)
+                return {i: title for i, title in found.items() if title != name}
+
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(setup.service, "artist_tracks", without)
+                module.collection_changed(await setup.service.collection())
+                await until(lambda: not module._tasks)
+            assert rows.model.row_count() == count
+        assert removed == [(7, 1)]
+        module._back()
+        await open_cell(module, "Pink Floyd")
+        await open_cell(module, "The Wall")
+        rows._select(1)
+        rows.view.content_y = -100.0
+        module.collection_changed(await setup.service.collection())
+        await until(lambda: not module._tasks)
+        assert (rows.view.content_y, rows.view.held) == (-100.0, True)
+
+    run(main)
+
+
+def test_nothing_is_selected_while_hidden(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        v = module.view
+        rows = await scrolled_off(module)
+        v.show_recordings(False)
+        v.show_recordings(True)
+        module.hidden()
+        told = len(setup.selected)
+        await until(lambda: not module._tasks)
+        assert rows.tree is not None and rows.tree.current == 1
+        assert len(setup.selected) == told
+        module.shown()
+        rows._select(2)
+        assert len(setup.selected) == told + 1
+        # The first list, made while it's hidden.
+        module._back()
+        module.rows = None
+        await open_cell(module, "Pink Floyd")
+        v.show_recordings(True)
+        module.hidden()
+        told = len(setup.selected)
+        await until(lambda: not module._tasks)
+        assert len(setup.selected) == told
 
     run(main)
 

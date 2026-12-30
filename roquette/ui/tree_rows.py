@@ -64,6 +64,17 @@ class TreeModel(LazyModel):
         self.rows = ViewRows(self.tree.kinds)
         self.reset(len(self.rows))
 
+    def update_rows(self) -> None:
+        """All the tree's rows may have changed, but it's the same list:
+        unlike with `reset_rows`, the view stays where it is (Slint's
+        ListView goes to the top once all its rows are removed)."""
+        assert self.tree is not None
+        self.rows = ViewRows(self.tree.kinds)
+        before, count = self._count, len(self.rows)
+        self.rows_changed(min(before, count), count - before)
+        for row in range(min(before, count)):
+            self.notify_row_changed(row)
+
     def tree_changed(self, changes: Iterable[tuple[int, int]]) -> None:
         """The tree's rows from `start` on were inserted (`count`), or
         removed (if negative), in turn: the view's are."""
