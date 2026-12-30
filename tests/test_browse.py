@@ -314,6 +314,46 @@ def test_going_back(library: Library) -> None:
     run(main)
 
 
+def test_the_pages_open_on_each_top_page(library: Library) -> None:
+    wall = library.albums["The Wall", "album"]
+
+    async def main(setup: Setup, browse: Browse) -> None:
+        browse.y = 120.0
+        browse.open(Page(Kind.ARTIST, FLOYD))
+        browse.select(1)
+        browse.y = 40.0
+        browse.show_top(Kind.RELEASES)
+        assert (browse.page, browse.can_go_back) == (Page(Kind.RELEASES), False)
+        browse.open(Page(Kind.TRACKS, FLOYD, wall))
+        # Each as it was left.
+        browse.show_top(Kind.ARTISTS)
+        assert (browse.page, browse.top) == (
+            Page(Kind.ARTIST, FLOYD),
+            Page(Kind.ARTISTS),
+        )
+        assert (browse.current, browse.y) == (1, 40.0)
+        browse.show_top(Kind.RELEASES)
+        assert browse.page == Page(Kind.TRACKS, FLOYD, wall)
+        # A release that's gone is closed there too.
+        browse.show_top(Kind.ARTISTS)
+        remove(library, ("The Wall", "album"))
+        collection = await setup.service.collection()
+        catalogue = await setup.service.catalogue(collection.groups.album_ids)
+        browse.set_library(collection, catalogue)
+        assert browse.page == Page(Kind.ARTIST, FLOYD)
+        browse.show_top(Kind.RELEASES)
+        assert browse.page == Page(Kind.RELEASES)
+        # The tab of the one shown: all artists, then from the start.
+        browse.show_top(Kind.ARTISTS)
+        browse.show_top(Kind.ARTISTS)
+        assert (browse.page, browse.y) == (Page(Kind.ARTISTS), 120.0)
+        assert not browse.can_go_back
+        browse.show_top(Kind.ARTISTS)
+        assert browse.y == 0.0
+
+    run(main)
+
+
 def test_a_release_of_two_artists(library: Library) -> None:
     async def main(setup: Setup, browse: Browse) -> None:
         ambient = library.albums["Ambient Floyd", "album"]

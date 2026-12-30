@@ -22,7 +22,8 @@ the artist's newest album, or of its newest release that has one.
 A page opened from another is on top of it: going back shows the one
 below as it was left, with its selection and where it was scrolled to.
 Pages are known by the ids of what they show, so they stay when the
-library changes, unless that's gone.
+library changes, unless that's gone. Each top page has its own: the one
+that was open on it is there again when it's switched back to.
 
 The cells are numbers (of groups, of artists) until the view asks for a
 row; their text is read by id for the ones around it, as the tree's
@@ -212,9 +213,10 @@ class Browse:
         self._sorts = {kind: sorts[0] for kind, sorts in SORTS.items() if sorts}
         self.showing: Grouping | Section = Grouping.SECTIONS
         self.found: Found | None = None
-        # The top pages as they were left, and the pages open.
-        self._tops = {k: Place(Page(k)) for k in (Kind.ARTISTS, Kind.RELEASES)}
-        self._open = [self._tops[Kind.ARTISTS]]
+        # Each top page with the pages open on it, as they were left; and
+        # those of the one shown.
+        self._tops = {k: [Place(Page(k))] for k in (Kind.ARTISTS, Kind.RELEASES)}
+        self._open = self._tops[Kind.ARTISTS]
         self.shelves: list[Shelf] = []
         self.grid = Grid()
         self.current = -1
@@ -239,11 +241,8 @@ class Browse:
         artists = collection.artists.artists
         self._places = {mbids[number]: place for place, number in enumerate(artists)}
         self.releases.refresh()
-        self._open = [
-            place
-            for place in self._open
-            if place is self._open[0] or self._exists(place.page)
-        ]
+        for places in self._tops.values():
+            places[1:] = [p for p in places[1:] if self._exists(p.page)]
         self._show()
 
     def _exists(self, page: Page) -> bool:
@@ -282,13 +281,17 @@ class Browse:
         return len(self._open) > 1
 
     def show_top(self, kind: Kind) -> None:
-        """All artists or all releases, as they were left; again, from
-        the start."""
+        """All artists or all releases, with the page that was open on
+        them; if they're shown already, without it; and again, from the
+        start."""
         if self.page.kind is kind:
-            self._tops[kind].y = 0.0
+            self.y = 0.0
             return
         self._leave()
-        self._open = [self._tops[kind]]
+        if self._open is self._tops[kind]:
+            del self._open[1:]
+        else:
+            self._open = self._tops[kind]
         self._show()
 
     def open(self, page: Page) -> bool:

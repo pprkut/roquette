@@ -371,6 +371,14 @@ export component BrowseView inherits FocusScope {
         filter.focus();
     }
 
+    function show-top(page: string) {
+        BrowseModule.show-top(page);
+        // The tracks' page has the focus, or takes it when it's made.
+        if !root.on-tracks {
+            grid.focus();
+        }
+    }
+
     function to-grid() {
         grid.focus();
         if BrowseModule.current < 0 {
@@ -421,8 +429,7 @@ export component BrowseView inherits FocusScope {
                 title: "Artists";
                 selected: BrowseModule.top == "artists";
                 clicked => {
-                    BrowseModule.show-top("artists");
-                    grid.focus();
+                    root.show-top("artists");
                 }
             }
 
@@ -430,8 +437,7 @@ export component BrowseView inherits FocusScope {
                 title: "Releases";
                 selected: BrowseModule.top == "releases";
                 clicked => {
-                    BrowseModule.show-top("releases");
-                    grid.focus();
+                    root.show-top("releases");
                 }
             }
 

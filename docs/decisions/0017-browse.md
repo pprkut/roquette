@@ -29,8 +29,10 @@ own.
 - **Two top pages, Artists and Releases**, and on top of them an artist's
   page and a release's. *Back* (Alt+Left, Backspace) shows the page below
   as it was left: scrolled to the same place, with the same cell
-  selected. Each top page keeps its place while the other is shown; a
-  click on the tab of the one shown goes to its start.
+  selected. Each top page keeps its place while the other is shown, with
+  the pages open on top of it: switching to Releases and back shows the
+  artist that was open. A click on the tab of the one shown closes those,
+  and another goes to its start.
 - **Pages are known by ids** (an artist's MusicBrainz id, a release's
   beets id), so they stay when the library changes. A page of something
   that's gone is closed.
