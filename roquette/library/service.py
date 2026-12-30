@@ -26,6 +26,7 @@ import sys
 from array import array
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import beets.library
@@ -60,6 +61,9 @@ from roquette.library.statistics import TrackStatistics, read_statistics
 from roquette.library.watch import DatabaseWatch
 from roquette.library.workers import Worker
 from roquette.library.writes import WriteLibrary, store_fields
+from roquette.playlists import files as playlist_files
+from roquette.playlists.config import SmartPlaylist
+from roquette.playlists.contents import Contents, saved_contents, smart_contents
 from roquette.threads import Inbox
 
 # Quitting waits this long for the writes on their way: `beet` may hold
@@ -289,11 +293,11 @@ class LibraryService:
             lambda library: query_releases(library, text, stop), stop
         )
 
-    async def _query(
+    async def _query[T](
         self,
-        job: Callable[[beets.library.Library], array[int]],
+        job: Callable[[beets.library.Library], T],
         stop: Callable[[], bool],
-    ) -> array[int]:
+    ) -> T:
         try:
             return await self._reader.run(job, stop)
         except sqlite3.OperationalError:
@@ -437,7 +441,54 @@ class LibraryService:
         database yet."""
         return {i: self._rating[i].rating for i in ids if i in self._rating}
 
+    # beets' playlists (`settings.playlists`)
+
+    async def playlists(self) -> list[playlist_files.SavedPlaylist]:
+        """The M3U playlists there are now; raises `PlaylistError`."""
+        settings = self.settings.playlists
+        return await self._reader.run(
+            lambda library: playlist_files.list_playlists(settings)
+        )
+
+    async def saved_playlist(self, path: Path, collection: Collection) -> Contents:
+        """The tracks of an M3U playlist; raises `PlaylistError`."""
+        settings = self.settings.playlists
+        return await self._reader.run(
+            lambda library: saved_contents(library, collection, settings, path)
+        )
+
+    async def smart_playlist(
+        self,
+        playlist: SmartPlaylist,
+        collection: Collection,
+        stop: Callable[[], bool] = lambda: False,
+    ) -> Contents:
+        """The tracks of a smart playlist now; raises as `query`."""
+        return await self._query(
+            lambda library: smart_contents(library, collection, playlist, stop), stop
+        )
+
+    def save_playlist(
+        self, name: str, files: Sequence[tuple[bytes, bool]], *, replace: bool = False
+    ) -> asyncio.Future[playlist_files.Written]:
+        """Save an M3U playlist of the files, each pinned to its version or
+        not; raises `PlaylistExists` rather than write over one, unless
+        it's to `replace` it. The write is queued when this returns, as
+        `store`'s."""
+        settings, saved = self.settings.playlists, list(files)
+        return self._written_by().submit(
+            lambda library: playlist_files.write(settings, name, saved, replace=replace)
+        )
+
     # Writing
+
+    def _written_by(self) -> Worker[WriteLibrary]:
+        if self._writer is None:
+            raise ReadOnlyError(
+                "roquette doesn't write to this beets library;"
+                " set roquette.library.writable in the beets config to allow it"
+            )
+        return self._writer
 
     def store(
         self,
@@ -449,12 +500,7 @@ class LibraryService:
         thread) and returns the new values, None to remove one. Waits
         while `beet` holds the lock. The write is queued when this
         returns: `close` waits for it."""
-        if self._writer is None:
-            raise ReadOnlyError(
-                "roquette doesn't write to this beets library;"
-                " set roquette.library.writable in the beets config to allow it"
-            )
-        return self._writer.submit(
+        return self._written_by().submit(
             lambda library: store_fields(library, item_ids, update)
         )
 
