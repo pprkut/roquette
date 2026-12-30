@@ -458,6 +458,7 @@ class MainWindow:
     def _rated(self, ids: Sequence[int]) -> None:
         self.transport.rated(ids)
         self.playlist.statistics_changed(ids)
+        self.host.rated(ids)
 
     def _left(self, source: QueuedSource, skipped: bool) -> None:
         if self.tracker is not None:

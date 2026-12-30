@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from itertools import accumulate, groupby
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from roquette.library.index import MediumText, ReleaseText, TrackText
 from roquette.library.recordings import VersionText, version_detail
@@ -306,6 +306,10 @@ class TreeRowText(NamedTuple):
     # version.
     detail: str
     length: str
+    # A track's on a release's page (`roquette.modules.tracklist`): its
+    # format and sampling, and its rating in half stars.
+    quality: str = ""
+    rating: int = 0
 
 
 class Texts(Protocol):
@@ -832,12 +836,7 @@ class Tree:
     @property
     def _texts(
         self,
-    ) -> tuple[
-        RowText[ReleaseText],
-        RowText[MediumText],
-        RowText[TrackText],
-        RowText[VersionText],
-    ]:
+    ) -> tuple[RowText[Any], ...]:
         return (self.releases, self.media, self.tracks, self.versions)
 
     def _shown_artist(self, group: int) -> str:

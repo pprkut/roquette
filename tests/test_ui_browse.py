@@ -8,6 +8,7 @@ import asyncio
 import random
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterable
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -21,6 +22,7 @@ from roquette.ui.modules.browse import BrowseModule, GridModel
 from tests.conftest import Library
 from tests.test_browse import remove
 from tests.test_library_releases import change
+from tests.test_library_service import writable
 from tests.test_ui_modules import Setup, dragged, until
 from tests.test_ui_modules import run as run_with_library
 
@@ -105,7 +107,7 @@ def test_the_pages(library: Library) -> None:
         assert list(v.artists) == ["Pink Floyd"]
         assert lines(module)[:2] == [
             "1979 · Album",
-            "4 tracks · 7:02 · FLAC 16 bit / 44.1 kHz",
+            "4 tracks · 7:02",
         ]
         assert setup.selected[-1] == Context(release=wall, artist="Pink Floyd")
         assert (module.model.row_count(), v.content_height) == (0, 0)
@@ -249,6 +251,39 @@ def test_what_cells_and_pages_add(library: Library) -> None:
         module.rows._select(1)
         assert setup.selected[-1] is not None
         assert setup.selected[-1].release == library.albums["The Wall", "album"]
+
+    run(main)
+
+
+def test_rating_a_track(library: Library, beets_dir: Path) -> None:
+    writable(beets_dir)
+
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        setup.service.on_rated = module.rated
+        # No page of tracks yet.
+        module.rated([1])
+        await open_cell(module, "Pink Floyd")
+        await open_cell(module, "The Wall")
+        assert module.rows is not None
+        view, model = module.rows.view, module.rows.model
+        assert view.can_rate
+        flesh = library.items["In the Flesh?"]
+        # Shown already: what's read while the rating is written may wait.
+        before = model.row_data(1)
+        assert before is not None and before["rating"] == 0
+        view.rate(1, 8)
+        row = model.row_data(1)
+        assert row is not None
+        assert (row["title"], row["rating"]) == ("In the Flesh?", 8)
+        assert row["quality"] == "FLAC 16 bit / 44.1 kHz"
+        # The length in two, at the colon.
+        assert (row["length"][-1], len(row["seconds"])) == (":", 2)
+        # A medium has none.
+        view.rate(0, 2)
+        assert setup.service.ratings_now([flesh]) == {flesh: 8}
+        await until(lambda: not setup.service._rating)
+        module._back()
+        module.rated([flesh])
 
     run(main)
 

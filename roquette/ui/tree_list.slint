@@ -5,6 +5,7 @@ import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CoverBox } from "cover_box.slint";
 import { Length } from "length.slint";
+import { Stars } from "stars.slint";
 
 // A row of the tree (roquette.modules.tree.TreeRowText).
 export struct TreeRow {
@@ -26,6 +27,10 @@ export struct TreeRow {
     // A length up to its last colon, and the seconds after it.
     length: string,
     seconds: string,
+    // A track's format and sampling, and its rating in half stars (0 if
+    // it isn't rated), for `track-details`.
+    quality: string,
+    rating: int,
     // The cover of a release, or of the one a version is on, once it's
     // loaded; whether there's one to show
     // (or to wait for) rather than the placeholder.
@@ -123,6 +128,10 @@ component TreeItem inherits Rectangle {
     // The row is hovered, the other half of a tall one's too.
     in property <bool> hovered;
     in property <data-transfer> drag-data;
+    // Tracks have their quality and their rating.
+    in property <bool> track-details;
+    in property <bool> can-rate;
+    callback rated(rating: int);
     callback clicked();
     callback double-clicked();
     callback toggle();
@@ -130,6 +139,15 @@ component TreeItem inherits Rectangle {
     callback hover-changed(hovered: bool);
 
     property <length> indent: 6px + root.entry.depth * 18px;
+
+    // Clear of the list's scroll bar.
+    property <length> right-margin: Theme.row-padding + 10px;
+    property <bool> details: root.track-details && root.entry.kind == 3;
+    property <bool> wide: root.width >= 520px;
+    property <length> stars-width: 65px;
+    // The stars are on top of `touch`, which isn't hovered there.
+    property <bool> stars-hovered;
+    property <bool> row-hovered: root.hovered || touch.has-hover || root.stars-hovered;
 
     property <bool> separator: root.entry.kind == 4;
     property <bool> tall: root.entry.kind == 1 || root.entry.kind == 5;
@@ -152,15 +170,14 @@ component TreeItem inherits Rectangle {
             x: 2px;
             width: parent.width - 4px;
             border-radius: Theme.selection-radius;
-            background: root.selected ? Theme.selection(root.focused) : root.hovered || touch.has-hover ? Theme.hover : transparent;
+            background: root.selected ? Theme.selection(root.focused) : root.row-hovered ? Theme.hover : transparent;
             border-width: root.selected && root.focused ? 1px : 0px;
             border-color: Theme.selection-border;
         }
 
         if !root.separator: HorizontalLayout {
             padding-left: root.indent;
-            // Clear of the list's scroll bar.
-            padding-right: Theme.row-padding + 10px;
+            padding-right: root.right-margin;
             spacing: 6px;
 
             Rectangle {
@@ -196,12 +213,29 @@ component TreeItem inherits Rectangle {
             }
 
             if !root.tall && root.entry.detail != "": Text {
-                max-width: root.width * 0.4;
+                // Leaves the title some room next to a narrow row's stars.
+                max-width: root.width * (root.details && !root.wide ? 0.25 : 0.4);
                 text: root.entry.detail;
                 overflow: elide;
                 vertical-alignment: center;
                 color: Palette.foreground;
                 opacity: Theme.dim;
+            }
+
+            // Not in a narrow window: the title needs the room.
+            if root.details && root.wide: Text {
+                width: 160px;
+                text: root.entry.quality;
+                overflow: elide;
+                font-size: 0.85rem;
+                vertical-alignment: center;
+                color: Palette.foreground;
+                opacity: Theme.dim;
+            }
+
+            // Room for the stars, which are on top.
+            if root.details: Rectangle {
+                width: root.stars-width;
             }
 
             if root.entry.kind == 3 || root.entry.kind == 5: Length {
@@ -262,6 +296,9 @@ component TreeItem inherits Rectangle {
             touch := TouchArea {
                 enabled: !root.separator;
                 changed has-hover => {
+                    if self.has-hover {
+                        root.stars-hovered = false;
+                    }
                     root.hover-changed(self.has-hover);
                 }
                 clicked => {
@@ -303,6 +340,27 @@ component TreeItem inherits Rectangle {
             }
         }
     }
+
+    // On top of the row's too: a click rates the track, and leaves the
+    // selection as it is. Empty stars show only below the pointer.
+    if root.details: Stars {
+        x: root.width - self.width - root.right-margin - 56px - 6px;
+        y: (root.height - self.height) / 2;
+        star-size: root.stars-width / 5;
+        rating: root.entry.rating;
+        editable: root.can-rate;
+        outlined: root.row-hovered;
+        changed has-hover => {
+            root.stars-hovered = self.has-hover;
+        }
+        rated(rating) => {
+            root.rated(rating);
+        }
+        menu(position) => {
+            root.clicked();
+            menu-area.show({ x: self.x + position.x, y: self.y + position.y });
+        }
+    }
 }
 
 // The rows of the tree; rows come from a lazy model, keyboard
@@ -312,6 +370,10 @@ export component TreeList inherits FocusScope {
     // The view's row: a release's top half.
     in property <int> current: -1;
     in property <int> reveal;
+    // Tracks have their quality and their rating, which can be changed
+    // with `can-rate`.
+    in property <bool> track-details;
+    in property <bool> can-rate;
     // The row hovered: a release's top half.
     property <int> hovered: -1;
 
@@ -322,6 +384,7 @@ export component TreeList inherits FocusScope {
     callback select(row: int);
     callback toggle(row: int);
     callback activate(row: int);
+    callback rate(row: int, rating: int);
     callback navigate(key: string, page: int);
     callback menu(row: int, action: string);
     pure callback drag-data(row: int, title: string, detail: string) -> data-transfer;
@@ -388,6 +451,11 @@ export component TreeList inherits FocusScope {
             selected: self.top == root.current;
             hovered: self.top == root.hovered;
             focused: root.has-focus;
+            track-details: root.track-details;
+            can-rate: root.can-rate;
+            rated(rating) => {
+                root.rate(i, rating);
+            }
             hover-changed(hovered) => {
                 if hovered {
                     root.hovered = self.top;

@@ -151,6 +151,9 @@ class Module:
     def context_changed(self, context: Context | None) -> None:
         """The module's context (`Services.context`) changed."""
 
+    def rated(self, ids: Sequence[int]) -> None:
+        """The tracks `ids` were rated; hidden modules hear of it too."""
+
     def close(self) -> None:
         """roquette closes."""
 
@@ -254,6 +257,11 @@ class ModuleHost:
         for module in self._modules.values():
             module.close()
         self._modules.clear()
+
+    def rated(self, ids: Sequence[int]) -> None:
+        """The ratings of the tracks `ids` changed."""
+        for module in self._modules.values():
+            module.rated(ids)
 
     # The context
 

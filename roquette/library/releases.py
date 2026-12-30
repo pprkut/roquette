@@ -30,7 +30,6 @@ from roquette.library.index import (
     rows,
     rows_by_id,
 )
-from roquette.library.recordings import LOSSLESS, sampling
 
 # MusicBrainz' types of release groups, in its order. beets has them in
 # lower case, and in `albumtypes` in any order.
@@ -180,11 +179,10 @@ class ReleaseDetails(NamedTuple):
     added: float
     cover: Path | None
     # Of its tracks in the library: how many, their length, and their
-    # media ("CD") and quality ("FLAC 16 bit / 44.1 kHz"), each once.
+    # media ("CD"), each once.
     tracks: int
     length: float
     media: tuple[str, ...]
-    quality: tuple[str, ...]
 
 
 _DETAILS = """
@@ -194,7 +192,7 @@ _DETAILS = """
     FROM albums WHERE id IN ({})
 """
 _TRACKS = """
-    SELECT album_id, length, media, format, bitdepth, samplerate, bitrate
+    SELECT album_id, length, media
     FROM items WHERE album_id IN ({}) ORDER BY disc, track, id
 """
 
@@ -233,26 +231,5 @@ def read_release_details(
             tracks=len(on_it),
             length=sum(_float(t[0]) for t in on_it),
             media=tuple(dict.fromkeys(_str(t[1]) for t in on_it if t[1])),
-            quality=_quality(on_it),
         )
     return found
-
-
-def _quality(tracks: Iterable[tuple[Any, ...]]) -> tuple[str, ...]:
-    """The formats of tracks (rows of `_TRACKS`, without the id): lossless
-    ones with their bit depth and sample rate, lossy ones with the
-    bitrate they have on average."""
-    lossless: dict[str, None] = {}
-    lossy: dict[str, list[int]] = {}
-    for _, _, name, bitdepth, samplerate, bitrate in tracks:
-        kind = _str(name)
-        if kind in LOSSLESS:
-            text = f"{kind} {sampling(_int(bitdepth), _int(samplerate))}"
-            lossless[text.strip()] = None
-        elif kind:
-            lossy.setdefault(kind, []).append(_int(bitrate))
-    found = list(lossless)
-    for kind, rates in lossy.items():
-        rate = round(sum(rates) / len(rates) / 1000)
-        found.append(f"{kind} {rate:,} kbit/s" if rate else kind)
-    return tuple(found)

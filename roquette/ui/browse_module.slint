@@ -69,6 +69,9 @@ export global BrowseModule {
 
 // The tracks of a release's page: the tree's rows (tree_module.slint).
 export global ReleaseTracks {
+    // Whether a rating can be set; 0 clears it.
+    in property <bool> can-rate;
+    callback rate(row: int, rating: int);
     in property <[TreeRow]> rows;
     in property <int> current: -1;
     in property <int> reveal;
@@ -315,6 +318,11 @@ component TracksPage inherits VerticalLayout {
         rows: ReleaseTracks.rows;
         current: ReleaseTracks.current;
         reveal: ReleaseTracks.reveal;
+        track-details: true;
+        can-rate: ReleaseTracks.can-rate;
+        rate(row, rating) => {
+            ReleaseTracks.rate(row, rating);
+        }
         init => {
             self.focus();
         }

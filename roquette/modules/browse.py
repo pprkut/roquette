@@ -803,7 +803,6 @@ def release_header(details: ReleaseDetails, credited: dict[str, str]) -> Header:
             _counted(details.tracks, "track"),
             format_length(details.length),
             " + ".join(details.media),
-            ", ".join(details.quality),
         ),
         (
             " ".join(part for part in (details.label, details.catalognum) if part),

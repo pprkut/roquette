@@ -168,10 +168,8 @@ def test_the_details_of_a_release(library: Library) -> None:
         tracks=4,
         length=104.0 + 105.0 + 106.0 + 107.0,
         media=(),
-        quality=("FLAC 16 bit / 44.1 kHz",),
     )
     # A lossy track has no bit depth to speak of.
-    assert found[hits].quality == ("FLAC 16 bit / 44.1 kHz", "MP3 320 kbit/s")
 
 
 def test_details_beets_doesn_t_know(library: Library) -> None:
@@ -190,7 +188,7 @@ def test_details_beets_doesn_t_know(library: Library) -> None:
     found = read_release_details(reader._connection(), [album])[album]
     assert (found.genres, found.label, found.added) == ((), "", 0.0)
     assert (found.types, found.cover, found.date) == ((), None, (2001, 0, 0))
-    assert (found.media, found.quality) == (("CD",), ())
+    assert found.media == ("CD",)
 
 
 @pytest.mark.parametrize(
