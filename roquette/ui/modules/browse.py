@@ -33,7 +33,6 @@ from roquette.library.service import Collection
 from roquette.modules.browse import (
     Browse,
     Found,
-    Grouping,
     Header,
     Kind,
     Page,
@@ -56,8 +55,8 @@ from roquette.ui.tree_rows import TreeRows
 PAGE_COVERS_BYTES = 2 << 20
 
 
-def _name(showing: Grouping | Section) -> str:
-    return showing.value if isinstance(showing, Grouping) else showing.title
+def _name(showing: Section | None) -> str:
+    return "All Types" if showing is None else showing.title
 
 
 def create(services: Services, ui: ModuleUi) -> "BrowseModule":
@@ -275,7 +274,7 @@ class BrowseModule(Module):
         v.back = self._back
         v.search = self._search
         v.sort_selected = self._sort_selected
-        v.grouping_selected = self._grouping_selected
+        v.type_selected = self._type_selected
         v.scrolled = self._scrolled
         v.resized = self._resized
         v.select = self._select
@@ -416,8 +415,8 @@ class BrowseModule(Module):
             self._offer("sorts", [s.value for s in browse.sorts])
             v.sort = sort.value
         if page.kind is Kind.RELEASES:
-            self._offer("groupings", [_name(g) for g in browse.groupings()])
-            v.grouping = _name(browse.showing)
+            self._offer("types", [_name(t) for t in browse.types()])
+            v.type_shown = _name(browse.showing)
         v.top = browse.top.kind.value
         v.page = page.kind.value
         self._show_status()
@@ -486,11 +485,11 @@ class BrowseModule(Module):
             self.browse.y = 0.0
             self._show_grid()
 
-    def _grouping_selected(self, number: int) -> None:
-        groupings = self.browse.groupings()
-        if 0 <= number < len(groupings):
-            self.browse.show_only(groupings[number])
-            self.view.grouping = _name(groupings[number])
+    def _type_selected(self, number: int) -> None:
+        types = self.browse.types()
+        if 0 <= number < len(types):
+            self.browse.show_only(types[number])
+            self.view.type_shown = _name(types[number])
             self.browse.y = 0.0
             self._show_status()
             self._show_grid()

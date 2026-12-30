@@ -131,13 +131,11 @@ def test_the_pages(library: Library) -> None:
 
         module._show_top(Kind.RELEASES)
         assert (v.page, v.top) == ("releases", "releases")
-        assert rows(module)[:3] == [
-            "Album",
-            ["Ambient Floyd", "Abbey Road", "The Wall"],
-            ["Wish You Were Here"],
+        assert rows(module) == [
+            ["Hits", "Ambient Floyd", "Abbey Road"],
+            ["The Wall", "Wish You Were Here", "Wish You Were Here"],
         ]
-        assert list(v.groupings) == [
-            "Grouped by Type",
+        assert list(v.types) == [
             "All Types",
             "Album",
             "Single",
@@ -152,10 +150,10 @@ def test_the_orders_and_the_types(library: Library) -> None:
         v = module.view
         module._show_top(Kind.RELEASES)
         before = v.sorts
-        module._grouping_selected(3)
+        module._type_selected(2)
         assert rows(module) == [["Wish You Were Here"]]
         assert v.status == "1 release"
-        module._grouping_selected(1)
+        module._type_selected(0)
         module._scroll_to(100.0)
         module._sort_selected(list(v.sorts).index("By Title"))
         assert cells(module)[0] == "Abbey Road"
@@ -163,11 +161,11 @@ def test_the_orders_and_the_types(library: Library) -> None:
         assert v.content_y == 0
         for nothing in (-1, 99):
             module._sort_selected(nothing)
-            module._grouping_selected(nothing)
+            module._type_selected(nothing)
         # Shown again as they were; a menu isn't told of the same choices.
         module._show_top(Kind.ARTISTS)
         module._show_top(Kind.RELEASES)
-        assert (v.sort, v.grouping) == ("By Title", "All Types")
+        assert (v.sort, v.type_shown) == ("By Title", "All Types")
         assert list(before) == list(v.sorts)
 
     run(main)
@@ -199,18 +197,18 @@ def test_the_artists_below_a_cover(library: Library) -> None:
     async def main(setup: Setup, module: BrowseModule) -> None:
         v = module.view
         module._show_top(Kind.RELEASES)
-        row = module.model.row_data(1)
+        row = module.model.row_data(0)
         assert row is not None
-        links = list(next(iter(row["cells"]))["links"])
+        links = list(list(row["cells"])[1]["links"])
         assert [link["name"] for link in links] == ["Pink Floyd", "Aphex Twin"]
-        module._select(0)
-        module._activate_link(0, 1)
+        module._select(1)
+        module._activate_link(1, 1)
         await asyncio.sleep(0)
         assert (v.page, v.title) == ("artist", "Aphex Twin")
         # Back to the release it was opened from.
         module._back()
-        assert (v.page, v.current) == ("releases", 0)
-        module._activate_link(0, 2)
+        assert (v.page, v.current) == ("releases", 1)
+        module._activate_link(1, 2)
         await asyncio.sleep(0)
         assert v.page == "releases"
 
@@ -356,47 +354,47 @@ def test_scrolling_and_navigating(library: Library) -> None:
     async def main(setup: Setup, module: BrowseModule) -> None:
         v, browse = module.view, module.browse
         v.visible_height = 230.0
-        module._show_top(Kind.RELEASES)
+        v.columns = 2
+        module._resized()
+        await open_cell(module, "Pink Floyd")
         assert v.content_height == 3 * 42 + 4 * 222
         # The rows on screen and those within a row's height.
         assert rows(module) == [
             "Album",
-            ["Ambient Floyd", "Abbey Road", "The Wall"],
+            ["Ambient Floyd", "The Wall"],
             ["Wish You Were Here"],
         ]
         v.content_y = -600.0
         module._scrolled()
         assert browse.y == 600.0
         assert rows(module)[0] == ["Wish You Were Here"]
-        assert rows(module)[-1] == ["Hits"]
+        assert rows(module)[-1] == ["Singletons"]
         # The keys show the cell they select.
         module._navigate("home")
         assert (v.current, v.content_y) == (0, 0.0)
         module._navigate("down")
-        assert (v.current, v.content_y) == (3, -(42 + 2 * 222 - 230.0))
+        assert (v.current, v.content_y) == (2, -(42 + 2 * 222 - 230.0))
         module._navigate("end")
-        assert (v.current, v.content_y) == (5, -(v.content_height - 230.0))
-        assert setup.selected[-1] == Context(
-            release=library.albums["Hits", "compilation"], artist="Various Artists"
-        )
+        assert (v.current, v.content_y) == (4, -(v.content_height - 230.0))
+        assert setup.selected[-1] == Context(artist="Pink Floyd")
         told = len(setup.selected)
         module._navigate("end")
         assert len(setup.selected) == told
         # Back to where it was.
         y = v.content_y
-        await open_cell(module, "Hits")
+        await open_cell(module, "Singletons")
         assert v.content_y == 0
         # The empty grid's.
         module._scrolled()
         module._navigate("down")
         module._back()
-        assert (v.content_y, v.current) == (y, 5)
+        assert (v.content_y, v.current) == (y, 4)
         # Wider: the first cell on screen stays there.
         v.columns = 6
         module._resized()
         assert v.content_height == 3 * 42 + 3 * 222
         assert browse.y == v.content_height - 230.0
-        assert cells(module)[-1] == "Hits"
+        assert cells(module)[-1] == "Singletons"
         # Higher: more rows.
         v.visible_height = 900.0
         module._resized()
@@ -510,7 +508,7 @@ def test_the_covers(library: Library) -> None:
 
     async def main(setup: Setup, module: BrowseModule) -> None:
         module._show_top(Kind.RELEASES)
-        module._grouping_selected(2)
+        module._type_selected(1)
         first = covers(module)
         assert first["Abbey Road"] == (False, 0)
         # Loading.

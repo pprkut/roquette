@@ -238,8 +238,8 @@ Modules are loaded when first shown, and only the visible one gets updates.
 Planned modules:
 
 - **Browse**: emby-like: grids of artists and releases with covers,
-  sections by `albumtypes`, grouped as MusicBrainz does, a page for each artist and each release, with
-  its tracks and details.
+  a page for each artist, with the releases in sections by `albumtypes` as
+  MusicBrainz has them, and for each release, with its tracks and details.
 - **Tree**: the 2017 collection browser, done properly.
 - **Playlists**: the M3U playlists in beets' `playlist_dir` and the
   `smartplaylist` queries (evaluated live, not from generated files), in

@@ -13,7 +13,6 @@ from roquette.library.releases import ALBUM, ReleaseDetails, section
 from roquette.modules.browse import (
     Browse,
     Found,
-    Grouping,
     Kind,
     Link,
     Page,
@@ -123,45 +122,11 @@ def test_an_artists_cover(library: Library) -> None:
     run(main)
 
 
-def test_all_releases_in_sections(library: Library) -> None:
+def test_all_releases_and_one_type(library: Library) -> None:
     async def main(setup: Setup, browse: Browse) -> None:
         browse.show_top(Kind.RELEASES)
         # By artist, each release once, an artist's newest first.
-        assert shelves(browse) == {
-            "Album": ["Ambient Floyd", "Abbey Road", "The Wall", "Wish You Were Here"],
-            "Single": ["Wish You Were Here"],
-            "Compilation": ["Hits"],
-        }
-        assert browse.summary() == "6 releases"
-        cell = browse.cell(0)
-        assert cell.detail == "Pink Floyd & Aphex Twin · 1994"
-        assert [(link.before, link.name) for link in cell.links] == [
-            ("", "Pink Floyd"),
-            ("Pink Floyd & ", "Aphex Twin"),
-        ]
-        assert browse.artist_page(0, 0) == Page(Kind.ARTIST, FLOYD)
-        assert browse.artist_page(0, 1) == Page(Kind.ARTIST, cell.links[1].artist)
-        assert browse.open(Page(Kind.ARTIST, cell.links[1].artist))
-        assert browse.name() == "Aphex Twin"
-        assert browse.back()
-        for nothing in [(0, 2), (0, -1), (-1, 0), (99, 0)]:
-            assert browse.artist_page(*nothing) is None
-        # Credited under a name that isn't the artist's.
-        album_id = library.albums["The Wall", "album"]
-        links = browse._links("The Floyd · 1979", "The Floyd", album_id)
-        assert links == (Link("", "The Floyd", FLOYD),)
-        assert browse._links("1979", "", album_id) == ()
-        assert browse.groupings() == [
-            Grouping.SECTIONS,
-            Grouping.TOGETHER,
-            ALBUM,
-            SINGLE,
-            section(["compilation"]),
-        ]
-        browse.show_only(SINGLE)
-        assert shelves(browse) == {"": ["Wish You Were Here"]}
-        browse.show_only(Grouping.TOGETHER)
-        assert shelves(browse) == {
+        everything = {
             "": [
                 "Hits",
                 "Ambient Floyd",
@@ -171,6 +136,36 @@ def test_all_releases_in_sections(library: Library) -> None:
                 "Wish You Were Here",
             ]
         }
+        assert shelves(browse) == everything
+        assert browse.summary() == "6 releases"
+        cell = browse.cell(1)
+        assert cell.detail == "Pink Floyd & Aphex Twin · 1994"
+        assert [(link.before, link.name) for link in cell.links] == [
+            ("", "Pink Floyd"),
+            ("Pink Floyd & ", "Aphex Twin"),
+        ]
+        assert browse.artist_page(1, 0) == Page(Kind.ARTIST, FLOYD)
+        assert browse.artist_page(1, 1) == Page(Kind.ARTIST, cell.links[1].artist)
+        assert browse.open(Page(Kind.ARTIST, cell.links[1].artist))
+        assert browse.name() == "Aphex Twin"
+        assert browse.back()
+        for nothing in [(1, 2), (1, -1), (-1, 0), (99, 0)]:
+            assert browse.artist_page(*nothing) is None
+        # Credited under a name that isn't the artist's.
+        album_id = library.albums["The Wall", "album"]
+        links = browse._links("The Floyd · 1979", "The Floyd", album_id)
+        assert links == (Link("", "The Floyd", FLOYD),)
+        assert browse._links("1979", "", album_id) == ()
+        assert browse.types() == [
+            None,
+            ALBUM,
+            SINGLE,
+            section(["compilation"]),
+        ]
+        browse.show_only(SINGLE)
+        assert shelves(browse) == {"": ["Wish You Were Here"]}
+        browse.show_only(None)
+        assert shelves(browse) == everything
 
     run(main)
 
@@ -199,7 +194,6 @@ def test_the_orders(library: Library) -> None:
             "Unknown",
         ]
         browse.show_top(Kind.RELEASES)
-        browse.show_only(Grouping.TOGETHER)
         # The top pages have their own.
         assert browse.sort is Sort.ARTIST
         browse.set_sort(Sort.NAME)
@@ -386,7 +380,7 @@ def test_the_filter(library: Library) -> None:
         assert cells(browse) == ["Various Artists", "The Beatles", "Unknown"]
         assert browse.current == 1
         browse.show_top(Kind.RELEASES)
-        assert cells(browse) == ["Abbey Road", "Hits"]
+        assert cells(browse) == ["Hits", "Abbey Road"]
         # Not an artist's page.
         browse.open(Page(Kind.ARTIST, FLOYD))
         assert browse.grid.cells == 5
@@ -502,7 +496,7 @@ def test_text_from_the_reader(library: Library) -> None:
         browse.cell(2)
         await until(lambda: bool(setup.loaded))
         assert setup.loaded == [[0, 2]]
-        assert browse.cell(0).title == "Ambient Floyd"
+        assert browse.cell(0).title == "Hits"
         # A cover that's loaded is waited for, too.
         browse.wait_for_cover([0, 5], 7)
         browse.cover_loaded(7)
@@ -556,7 +550,7 @@ def test_a_larger_library(library: Library) -> None:
         browse.select(5)
         browse.open(browse.page_of(5) or browse.page)
         browse.back()
-        assert browse.cell(browse.current).title == "Abbey Road"
+        assert browse.cell(browse.current).title == "Wish You Were Here"
         browse.close()
 
     run_with_library(main)
