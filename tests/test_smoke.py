@@ -410,7 +410,8 @@ def test_rating_and_counting(tmp_path: Path) -> None:
 
 def test_picking_a_version(tmp_path: Path) -> None:
     """The versions of a track shown below it, and one picked, which is
-    saved; not while it plays."""
+    saved, or played from its menu; not while it plays. And the menu below
+    the last row."""
     if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
         pytest.skip("needs xdotool and X11")
     active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
@@ -448,11 +449,16 @@ def test_picking_a_version(tmp_path: Path) -> None:
             assert time.monotonic() < deadline, path.read_text()
             time.sleep(0.05)
 
-    def click(x: int, y: int, clicks: int = 1) -> None:
+    def click(x: int, y: int, button: str = "1") -> None:
         xdotool("mousemove", str(x), str(y))
         time.sleep(0.2)
-        xdotool("click", "--repeat", str(clicks), "--delay", "80", "1")
+        xdotool("click", button)
         time.sleep(0.2)
+
+    def choose(x: int, y: int, item: int) -> None:
+        """The menu's item this far below its top, opened at x, y."""
+        click(x, y, "3")
+        click(x + 60, y + item)
 
     try:
         xdotool("search", "--sync", "--onlyvisible", "--name", "^Roquette$")
@@ -464,16 +470,27 @@ def test_picking_a_version(tmp_path: Path) -> None:
         wait_until(f"item={single} pinned", saved)
         click(170, 26 + 2 * 42 + 21)
         wait_until(f"item={album} pinned", saved)
-        # Played, it keeps its version.
-        click(170, 26 + 14, clicks=2)
-        wait_until(f"started {album}", output)
-        time.sleep(0.6)
+        # The first item of the single's menu is Play.
+        choose(170, 26 + 42 + 21, 20)
+        wait_until(f"started {single}", output)
+        wait_until(f"item={single} pinned", saved)
+        # It keeps its version while it plays.
         click(170, 26 + 3 * 42 + 21)
+        choose(170, 26 + 3 * 42 + 21, 20)
+        # That closed the menu, or this does.
+        click(170, 26 + 14)
         time.sleep(1)
+        assert output.read_text().count("started") == 1
+        assert f"item={single} pinned" in saved.read_text()
+        # Below the rows, the second and last item is Clear Playlist.
+        choose(170, 26 + 5 * 42, 52)
+        deadline = time.monotonic() + 30
+        while "item=" in saved.read_text():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
     finally:
         process.terminate()
         process.wait(timeout=20)
-    assert f"item={album} pinned" in saved.read_text()
     assert problems(output.read_text()) == []
 
 

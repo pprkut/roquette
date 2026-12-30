@@ -66,8 +66,14 @@ export global Playlist {
     // header stands for its group, here and below.
     callback press(row: int, ctrl: bool, shift: bool);
     callback release(row: int, ctrl: bool, shift: bool);
-    // A row's context menu opens.
+    // The context menu opens on a row, a version's too, or below the last
+    // one (-1): it's then only about the playlist.
     callback menu-opened(row: int);
+    in property <bool> menu-on-row;
+    // Play what the menu was opened on, a version's row as that version;
+    // not while the track plays another one.
+    in property <bool> can-play;
+    callback menu-play();
     // The rating of the entries selected when the menu opens, in half
     // stars: 0 not rated, -1 different ones; and whether it can be set.
     in property <int> menu-rating: -1;
@@ -87,7 +93,7 @@ export global Playlist {
     // The track that plays (or would play) is in the playlist; show it.
     in property <bool> can-show;
     callback show-playing();
-    // Play the row's entry: a double-click, Return, the menu's Play.
+    // Play the row's entry: a double-click, Return.
     callback activate(row: int);
     // "up", "down", "page-up", "page-down", "home", "end" (Shift: select
     // the rows on the way), "select-all"; "right" and "left" show and
@@ -111,8 +117,10 @@ export global Playlist {
 component PlaylistVersion inherits Rectangle {
     in property <PlaylistRow> entry;
     callback picked();
+    // A right click, at this position in the window.
+    callback menu-opened(position: Point);
 
-    background: touch.has-hover ? Theme.hover : transparent;
+    background: touch.has-hover && !root.entry.locked ? Theme.hover : transparent;
 
     HorizontalLayout {
         // Below the title of the track.
@@ -197,9 +205,18 @@ component PlaylistVersion inherits Rectangle {
     }
 
     touch := TouchArea {
-        enabled: !root.entry.locked;
         clicked => {
-            root.picked();
+            if !root.entry.locked {
+                root.picked();
+            }
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.menu-opened({
+                    x: self.absolute-position.x + self.mouse-x,
+                    y: self.absolute-position.y + self.mouse-y,
+                });
+            }
         }
     }
 }
@@ -213,8 +230,8 @@ component PlaylistEntry inherits Rectangle {
     callback pressed(ctrl: bool, shift: bool);
     callback released(ctrl: bool, shift: bool);
     callback double-clicked();
-    callback menu-opened();
-    callback menu(action: string);
+    // A right click, at this position in the window.
+    callback menu-opened(position: Point);
     callback rated(rating: int);
     callback toggled();
 
@@ -230,11 +247,6 @@ component PlaylistEntry inherits Rectangle {
     property <bool> stars-shown: stars.visible && (root.entry.rating > 0 || root.hovered);
     // Clear of the list's scroll bar.
     property <length> right-margin: Theme.row-padding + 10px;
-
-    function open-menu(position: Point) {
-        root.menu-opened();
-        menu-area.show(position);
-    }
 
     background: root.header ? Theme.alternate-row : transparent;
 
@@ -343,88 +355,32 @@ component PlaylistEntry inherits Rectangle {
         }
     }
 
-    // Opened by the touch area's right click (`show`), which selects the
-    // row first: enabled, the menu area would take the click itself, and
-    // the menu would act on the selection before it (slint 1.19).
-    // Disabled, it still opens with `show`, which Slint doesn't promise:
-    // `enabled` only stops its own right click and Menu key (1.18's
-    // source, 1.19.0b1 tried). Check this menu when Slint is updated.
-    menu-area := ContextMenuArea {
-        enabled: false;
+    // Moves the rows within the pane; copies them with Ctrl.
+    DragArea {
+        data: root.drag-data;
+        allow-move: true;
+        allow-copy: true;
 
-        Menu {
-            MenuItem {
-                title: "Play";
-                activated => {
-                    root.menu("play");
-                }
+        touch := TouchArea {
+            double-clicked => {
+                root.double-clicked();
             }
-            MenuItem {
-                title: "Remove from Playlist";
-                activated => {
-                    root.menu("remove");
-                }
+            clicked => {
+                root.released(root.ctrl, root.shift);
             }
-            Menu {
-                title: "Rating";
-                enabled: Playlist.can-rate;
-
-                for rating in [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]: MenuItem {
-                    title: Ratings.text(rating);
-                    checkable: true;
-                    checked: Playlist.menu-rating == rating;
-                    activated => {
-                        Playlist.rate(rating);
-                    }
+            pointer-event(event) => {
+                if event.kind != PointerEventKind.down {
+                    return;
                 }
-            }
-            MenuItem {
-                title: "Use Best Version";
-                enabled: Playlist.can-unpin;
-                activated => {
-                    Playlist.unpin();
-                }
-            }
-            MenuSeparator { }
-            MenuItem {
-                title: "Show Current Track";
-                enabled: Playlist.can-show;
-                activated => {
-                    Playlist.show-playing();
-                }
-            }
-            MenuItem {
-                title: "Clear Playlist";
-                activated => {
-                    root.menu("clear");
-                }
-            }
-        }
-
-        // Moves the rows within the pane; copies them with Ctrl.
-        DragArea {
-            data: root.drag-data;
-            allow-move: true;
-            allow-copy: true;
-
-            touch := TouchArea {
-                double-clicked => {
-                    root.double-clicked();
-                }
-                clicked => {
-                    root.released(root.ctrl, root.shift);
-                }
-                pointer-event(event) => {
-                    if event.kind != PointerEventKind.down {
-                        return;
-                    }
-                    if event.button == PointerEventButton.left {
-                        root.ctrl = event.modifiers.control;
-                        root.shift = event.modifiers.shift;
-                        root.pressed(root.ctrl, root.shift);
-                    } else if event.button == PointerEventButton.right {
-                        root.open-menu({ x: self.mouse-x, y: self.mouse-y });
-                    }
+                if event.button == PointerEventButton.left {
+                    root.ctrl = event.modifiers.control;
+                    root.shift = event.modifiers.shift;
+                    root.pressed(root.ctrl, root.shift);
+                } else if event.button == PointerEventButton.right {
+                    root.menu-opened({
+                        x: self.absolute-position.x + self.mouse-x,
+                        y: self.absolute-position.y + self.mouse-y,
+                    });
                 }
             }
         }
@@ -444,7 +400,10 @@ component PlaylistEntry inherits Rectangle {
             root.rated(rating);
         }
         menu(position) => {
-            root.open-menu({ x: self.x + position.x, y: self.y + position.y });
+            root.menu-opened({
+                x: self.absolute-position.x + position.x,
+                y: self.absolute-position.y + position.y,
+            });
         }
     }
 
@@ -491,6 +450,16 @@ export component PlaylistPane inherits FocusScope {
         } else if bottom > -list.content-y + list.visible-height {
             list.content-y = -(bottom - list.visible-height);
         }
+    }
+
+    // On a row, or below the last one (-1).
+    function open-menu(row: int, position: Point) {
+        root.focus();
+        Playlist.menu-opened(row);
+        menu-area.show({
+            x: position.x - menu-area.absolute-position.x,
+            y: position.y - menu-area.absolute-position.y,
+        });
     }
 
     function centre-current() {
@@ -593,6 +562,9 @@ export component PlaylistPane inherits FocusScope {
                             root.focus();
                             Playlist.pick(i);
                         }
+                        menu-opened(position) => {
+                            root.open-menu(i, position);
+                        }
                     }
 
                     if row.kind != 3: PlaylistEntry {
@@ -610,9 +582,8 @@ export component PlaylistPane inherits FocusScope {
                         double-clicked => {
                             Playlist.activate(i);
                         }
-                        menu-opened => {
-                            root.focus();
-                            Playlist.menu-opened(i);
+                        menu-opened(position) => {
+                            root.open-menu(i, position);
                         }
                         rated(rating) => {
                             Playlist.rate-row(i, rating);
@@ -620,13 +591,6 @@ export component PlaylistPane inherits FocusScope {
                         toggled => {
                             root.focus();
                             Playlist.toggle(i);
-                        }
-                        menu(action) => {
-                            if action == "play" {
-                                Playlist.activate(i);
-                            } else {
-                                Playlist.edit(action);
-                            }
                         }
                     }
                 }
@@ -641,6 +605,83 @@ export component PlaylistPane inherits FocusScope {
                 vertical-alignment: center;
                 color: Palette.foreground;
                 opacity: Theme.dim;
+            }
+
+            // The room below the last row, for a right click.
+            TouchArea {
+                y: min(parent.height, Playlist.rows.length * Theme.playlist-row-height);
+                height: parent.height - self.y;
+                visible: self.height > 0px;
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        root.open-menu(-1, {
+                            x: self.absolute-position.x + self.mouse-x,
+                            y: self.absolute-position.y + self.mouse-y,
+                        });
+                    }
+                }
+            }
+
+            // Opened by the right clicks above (`show`), which select the
+            // row first: enabled, the menu area would take the click
+            // itself, and the menu would act on the selection before it
+            // (slint 1.19). Disabled, it still opens with `show`, which
+            // Slint doesn't promise: `enabled` only stops its own right
+            // click and Menu key (1.18's source, 1.19.0b1 tried). Check
+            // this menu when Slint is updated.
+            menu-area := ContextMenuArea {
+                enabled: false;
+
+                Menu {
+                    if Playlist.menu-on-row: MenuItem {
+                        title: "Play";
+                        enabled: Playlist.can-play;
+                        activated => {
+                            Playlist.menu-play();
+                        }
+                    }
+                    if Playlist.menu-on-row: MenuItem {
+                        title: "Remove from Playlist";
+                        activated => {
+                            Playlist.edit("remove");
+                        }
+                    }
+                    if Playlist.menu-on-row: Menu {
+                        title: "Rating";
+                        enabled: Playlist.can-rate;
+
+                        for rating in [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]: MenuItem {
+                            title: Ratings.text(rating);
+                            checkable: true;
+                            checked: Playlist.menu-rating == rating;
+                            activated => {
+                                Playlist.rate(rating);
+                            }
+                        }
+                    }
+                    if Playlist.menu-on-row: MenuItem {
+                        title: "Use Best Version";
+                        enabled: Playlist.can-unpin;
+                        activated => {
+                            Playlist.unpin();
+                        }
+                    }
+                    if Playlist.menu-on-row: MenuSeparator { }
+                    MenuItem {
+                        title: "Show Current Track";
+                        enabled: Playlist.can-show;
+                        activated => {
+                            Playlist.show-playing();
+                        }
+                    }
+                    MenuItem {
+                        title: "Clear Playlist";
+                        enabled: Playlist.rows.length > 0;
+                        activated => {
+                            Playlist.edit("clear");
+                        }
+                    }
+                }
             }
 
             // Where the rows dragged would go.
