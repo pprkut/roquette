@@ -306,9 +306,8 @@ sys.exit(main(sys.argv[1:]))
 
 
 def test_rating_and_counting(tmp_path: Path) -> None:
-    """Rated with the stars, in the transport bar and in the playlist, and
-    with the playlist's menu, a play and a skip counted: all of it in the
-    beets library."""
+    """Rated with the stars, in the transport bar and in the playlist,
+    a play and a skip counted: all of it in the beets library."""
     if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
         pytest.skip("needs xdotool and X11")
     active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
@@ -374,15 +373,14 @@ def test_rating_and_counting(tmp_path: Path) -> None:
         click(68 + 3 * 15 + 11, height - 15)
         wait_until(lambda: stored("fmps_rating") == {"In the Flesh?": "0.8"})
         wait_until(lambda: stored("play_count") == {"In the Flesh?": "1"})
-        # The second track's menu, below the release's header and the first
-        # track, its Rating, and that one's first item.
-        rated = {"In the Flesh?": "0.8", "The Thin Ice": "1.0"}
-        click(170, 26 + 2 * 42 + 21, "3")
-        click(230, 26 + 2 * 42 + 21 + 85)
-        click(520, 26 + 2 * 42 + 21 + 90)
-        wait_until(lambda: stored("fmps_rating") == rated)
-        # The right half of the third star in the third track's row.
+        # The right half of the third star in the playlist's rows, and of
+        # the fifth in the second track's, below the release's header and
+        # the first track.
         star = 340 - 16 - 5 * 13 + 2 * 13 + 10
+        rated = {"In the Flesh?": "0.8", "The Thin Ice": "1.0"}
+        click(star + 2 * 13, 26 + 2 * 42 + 29)
+        wait_until(lambda: stored("fmps_rating") == rated)
+        # The third track's.
         click(star, 26 + 3 * 42 + 29)
         rated["Hey You"] = "0.6"
         wait_until(lambda: stored("fmps_rating") == rated)

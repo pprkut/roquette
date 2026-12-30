@@ -17,7 +17,7 @@ playlist.
   Alt+Down move it an entry; dragging rows moves them where they're
   dropped, with Ctrl copies them there. Tracks dragged from a module are
   added where they're dropped.
-- The stars of a row rate its track, the menu's Rating the selection.
+- The stars of a row rate its track.
 - An entry whose recording has several versions in the library has a
   triangle, which shows them below it (as Right and Left do); a click on
   one pins the entry to it, the menu's Use Best Version undoes that. The
@@ -46,10 +46,6 @@ from roquette.queue.versions import Versions
 from roquette.threads import Inbox
 from roquette.ui.models import PlaylistModel
 from roquette.ui.modules import DraggedLater, DraggedTracks
-
-# The menu's rating when the entries selected have different ones, or it
-# can't be read now.
-MIXED = -1
 
 # The decoded covers kept, in bytes, at 1× (36 px): about 270. At 2×,
 # four times as much, so that as many fit.
@@ -103,7 +99,6 @@ class PlaylistView:
         v.release = self._release
         v.menu_opened = self._menu_opened
         v.menu_play = self._menu_play
-        v.rate = self._rate
         v.rate_row = self._rate_row
         v.activate = self._activate
         v.navigate = self._navigate
@@ -271,7 +266,6 @@ class PlaylistView:
         if live is None or pane is None or entry is None:
             return
         self._changed_rows(pane, pane.select_for_menu(row))
-        self._show_menu_rating()
         self.view.can_unpin = bool(self._pinned())
         version = pane.version(row)
         # The one it plays anyway isn't picked, which would pin it.
@@ -292,32 +286,6 @@ class PlaylistView:
             live.play(entry)
         else:
             live.pick(entry, version, play=True)
-
-    def _selected_tracks(self) -> list[int]:
-        """The tracks of the entries selected, each once."""
-        live, pane = self.live, self.pane
-        if live is None or pane is None:
-            return []
-        entries = [pane.entries[n] for n in pane.selected_indices()]
-        return list(dict.fromkeys(live.playlist.version(e).id for e in entries))
-
-    def _show_menu_rating(self) -> None:
-        """The rating the selection has, for the menu."""
-        ratings = self.ratings
-        self.view.menu_rating = MIXED
-        tracks = self._selected_tracks()
-        if ratings is None or not tracks:
-            return
-        found = ratings.ratings_now(tracks)
-        different = set(found.values()) if found is not None else set()
-        if len(different) == 1:
-            self.view.menu_rating = different.pop()
-
-    def _rate(self, rating: int) -> None:
-        ratings = self.ratings
-        tracks = self._selected_tracks()
-        if ratings is not None and ratings.writable and tracks:
-            ratings.rate(tracks, rating)
 
     def _rate_row(self, row: int, rating: int) -> None:
         """Rate the row's track, selected or not."""
