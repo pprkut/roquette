@@ -13,6 +13,7 @@ written atomically, so a crash leaves the previous one.
 import asyncio
 import logging
 import os
+import stat
 import tempfile
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -27,13 +28,22 @@ log = logging.getLogger(__name__)
 SAVE_DELAY = 2.0
 
 
-def write_atomically(path: Path, text: str, errors: str = "strict") -> None:
+def write_atomically(
+    path: Path, text: str, errors: str = "strict", *, private: bool = True
+) -> None:
     """Write a file atomically, on disk before it replaces the one before;
-    blocking."""
+    blocking. Only the user can read it, unless it isn't `private`: then
+    it's as other programs make files, or as the one before was."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     written = Path(temporary)
     try:
+        if not private:
+            try:
+                os.fchmod(descriptor, _shared_mode(path))
+            except BaseException:
+                os.close(descriptor)
+                raise
         try:
             file = os.fdopen(descriptor, "w", encoding="utf-8", errors=errors)
         except BaseException:
@@ -48,6 +58,24 @@ def write_atomically(path: Path, text: str, errors: str = "strict") -> None:
     except BaseException:
         written.unlink()
         raise
+
+
+def _shared_mode(path: Path) -> int:
+    """The permissions of the file there is, or of a new one."""
+    try:
+        return stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        # The umask can only be read by setting it, for all threads.
+        status = Path("/proc/self/status").read_text(encoding="utf-8")
+        umask = next(
+            (
+                int(line.split()[1], 8)
+                for line in status.splitlines()
+                if line.startswith("Umask:")
+            ),
+            0o077,
+        )
+        return 0o666 & ~umask
 
 
 class StateThread:
