@@ -409,4 +409,6 @@ class PlaylistView:
             dragged = dragged.tracks()
         if isinstance(dragged, DraggedTracks):
             before = pane.entries[at] if at < len(pane.entries) else None
-            self.actions.insert(dragged.ids, before, pinned=dragged.pinned)
+            self.actions.insert(
+                dragged.ids, before, pinned=dragged.pinned, every=dragged.every
+            )

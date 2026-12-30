@@ -268,6 +268,12 @@ def test_tracks_dropped_from_a_module_go_where_they_are_dropped() -> None:
         view.view.dropped(slint.DataTransfer(), 0, True)
         await settled(view)
         assert ids(live) == [1, 7, 8, 2, 9]
+        # A saved playlist's: each of its tracks.
+        live.versions = dict.fromkeys((3, 4), (3, 4))
+        data.user_data = DraggedTracks((3, 4), every=True)
+        view.view.dropped(data, 9, True)
+        await settled(view)
+        assert ids(live) == [1, 7, 8, 2, 9, 3, 3]
 
     run(test)
 

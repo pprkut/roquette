@@ -77,13 +77,18 @@ class PlaylistActions:
         pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
+        every: bool = False,
     ) -> None:
-        self._add(ids, "append", pinned, play, if_stopped)
+        self._add(ids, "append", pinned, play, if_stopped, every=every)
 
     def play_next(
-        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
     ) -> None:
-        self._add(ids, "next", pinned, None)
+        self._add(ids, "next", pinned, None, every=every)
 
     def insert(
         self,
@@ -91,10 +96,11 @@ class PlaylistActions:
         before: Entry | None,
         *,
         pinned: bool | Sequence[bool] = False,
+        every: bool = False,
     ) -> None:
         """Add the tracks before the entry `before`; at the end for None,
         or if it's gone by the time they're looked up."""
-        self._add(ids, "insert", pinned, None, before=before)
+        self._add(ids, "insert", pinned, None, before=before, every=every)
 
     def replace(
         self,
@@ -102,8 +108,15 @@ class PlaylistActions:
         *,
         pinned: bool | Sequence[bool] = False,
         play: int | None = 0,
+        every: bool = False,
     ) -> None:
-        self._add(ids, "replace", pinned, play)
+        self._add(ids, "replace", pinned, play, every=every)
+
+    def files(self) -> list[tuple[bytes, bool]]:
+        live = self._live()
+        if live is None:
+            return []
+        return [(entry.item.path, entry.pinned) for entry in live.playlist]
 
     def close(self) -> None:
         for task in self._tasks:
@@ -117,6 +130,8 @@ class PlaylistActions:
         play: int | None,
         if_stopped: bool = False,
         before: Entry | None = None,
+        *,
+        every: bool = False,
     ) -> None:
         library = self._library()
         if not ids or library is None:
@@ -128,7 +143,7 @@ class PlaylistActions:
         async def add() -> None:
             live = self._live()
             versions = live.versions if live is not None else {}
-            chosen = choose(wanted, pinned, versions)
+            chosen = choose(wanted, pinned, versions, every=every)
             found = await _look_up(library, chosen, versions)
             live = self._live()
             if live is None or not found or request != self._replaces:

@@ -184,3 +184,38 @@ def test_insert_before_an_entry() -> None:
         live.close()
 
     asyncio.run(main())
+
+
+def test_every_track_is_added_as_often_as_it_is_there() -> None:
+    """A saved playlist's: what the live playlist had, as it was."""
+
+    async def main() -> None:
+        library = FakeLibrary()
+        live = LivePlaylist(library)
+        # 3 is a better version of 2's recording.
+        live.versions = dict.fromkeys((2, 3), (3, 2))
+        actions = PlaylistActions(lambda: library, lambda: live)
+        assert actions.files() == []
+
+        def entries() -> list[tuple[int, bool]]:
+            return [(e.item.id, e.pinned) for e in live.playlist]
+
+        ids, flags = [2, 3, 2], [True, False, False]
+        actions.replace(ids, pinned=flags, play=None, every=True)
+        await settle(actions, live)
+        saved = [(2, True), (3, False), (3, False)]
+        assert entries() == saved
+        assert actions.files() == [(e.item.path, e.pinned) for e in live.playlist]
+        actions.append(ids, pinned=flags, every=True)
+        actions.play_next(ids, pinned=flags, every=True)
+        actions.insert(ids, None, pinned=flags, every=True)
+        await settle(actions, live)
+        assert entries() == saved * 4
+        # Not otherwise: next to a pinned version, the others are left out.
+        actions.replace(ids, pinned=flags, play=None)
+        await settle(actions, live)
+        assert entries() == [(2, True)]
+        live.close()
+        assert PlaylistActions(lambda: None, lambda: None).files() == []
+
+    asyncio.run(main())
