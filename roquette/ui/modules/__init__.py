@@ -31,6 +31,8 @@ class DraggedTracks(NamedTuple):
     ids: tuple[int, ...]
     # A whole release, pinned to its versions; or a flag for each track.
     pinned: bool | tuple[bool, ...] = False
+    # All of them, those of a recording that's there several times too.
+    every: bool = False
 
 
 class DraggedLater(NamedTuple):

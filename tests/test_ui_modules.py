@@ -32,6 +32,10 @@ class Actions:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, list[int], bool | Sequence[bool], int | None]] = []
+        # Of each call, whether it adds every track.
+        self.every: list[bool] = []
+        # What's in the live playlist.
+        self.live: list[tuple[bytes, bool]] = []
 
     def append(
         self,
@@ -40,15 +44,22 @@ class Actions:
         pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
+        every: bool = False,
     ) -> None:
         # Shown as "append-if-stopped" when it plays only then.
         how = "append-if-stopped" if if_stopped else "append"
         self.calls.append((how, list(ids), pinned, play))
+        self.every.append(every)
 
     def play_next(
-        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
     ) -> None:
         self.calls.append(("play_next", list(ids), pinned, None))
+        self.every.append(every)
 
     def replace(
         self,
@@ -56,8 +67,13 @@ class Actions:
         *,
         pinned: bool | Sequence[bool] = False,
         play: int | None = 0,
+        every: bool = False,
     ) -> None:
         self.calls.append(("replace", list(ids), pinned, play))
+        self.every.append(every)
+
+    def files(self) -> list[tuple[bytes, bool]]:
+        return self.live
 
 
 class Setup:

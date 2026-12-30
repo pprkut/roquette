@@ -42,12 +42,23 @@ class Chosen(NamedTuple):
 
 
 def choose(
-    ids: Sequence[int], pinned: bool | Sequence[bool], versions: Versions
+    ids: Sequence[int],
+    pinned: bool | Sequence[bool],
+    versions: Versions,
+    *,
+    every: bool = False,
 ) -> Chosen:
     """What adding the tracks `ids` together adds. Several versions of a
     recording, unpinned (what a search found), would all play the best
-    one: it's added once, and not at all next to a pinned one."""
+    one: it's added once, and not at all next to a pinned one. With
+    `every`, each is added, as often as it's there (a playlist that was
+    saved)."""
     flags = [pinned] * len(ids) if isinstance(pinned, bool) else list(pinned)
+    if every:
+        chosen_ids = [
+            i if pin else best(versions, i) for i, pin in zip(ids, flags, strict=True)
+        ]
+        return Chosen(chosen_ids, flags, list(range(len(flags))))
     asked = list(zip(ids, flags, strict=True))
     chosen = Chosen([], [], [])
     # By their best versions: the recordings with a pinned version, and

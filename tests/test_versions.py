@@ -55,6 +55,13 @@ def test_choose(ids: list[int], pinned: Any, chosen: Chosen) -> None:
     assert choose(ids, pinned, VERSIONS) == chosen
 
 
+def test_every_track_chosen() -> None:
+    flags = [False, True, False, False]
+    assert choose([1, 3, 5, 2], flags, VERSIONS, every=True) == Chosen(
+        [2, 3, 5, 2], flags, [0, 1, 2, 3]
+    )
+
+
 def added(live: LivePlaylist) -> list[tuple[int, bool]]:
     return [(e.item.id, e.pinned) for e in live.playlist]
 

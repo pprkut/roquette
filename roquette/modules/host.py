@@ -63,7 +63,9 @@ class Actions(Protocol):
     """What modules can do to the live playlist. `ids` are tracks, in
     the order they're added; `pinned` keeps them to these versions (a
     whole release or medium, docs/PLAN.md, "Recording versions"): all
-    of them, or each one whose flag (in the order of `ids`) is set."""
+    of them, or each one whose flag (in the order of `ids`) is set.
+    Of a recording there several times, unpinned, one track is added;
+    with `every`, all are."""
 
     def append(
         self,
@@ -72,12 +74,17 @@ class Actions(Protocol):
         pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
+        every: bool = False,
     ) -> None:
         """Add the tracks at the end; play the one at `play` (with
         `if_stopped`, only if nothing plays or is paused)."""
 
     def play_next(
-        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
     ) -> None:
         """Add the tracks after the current one."""
 
@@ -87,9 +94,14 @@ class Actions(Protocol):
         *,
         pinned: bool | Sequence[bool] = False,
         play: int | None = 0,
+        every: bool = False,
     ) -> None:
         """Replace the live playlist with the tracks; play the one at
         `play`."""
+
+    def files(self) -> list[tuple[bytes, bool]]:
+        """The files of the live playlist's entries, and whether each is
+        pinned to its version."""
 
 
 class Services:

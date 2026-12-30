@@ -56,11 +56,16 @@ class NoActions:
         pinned: bool | Sequence[bool] = False,
         play: int | None = None,
         if_stopped: bool = False,
+        every: bool = False,
     ) -> None:
         pass
 
     def play_next(
-        self, ids: Sequence[int], *, pinned: bool | Sequence[bool] = False
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
     ) -> None:
         pass
 
@@ -70,8 +75,12 @@ class NoActions:
         *,
         pinned: bool | Sequence[bool] = False,
         play: int | None = 0,
+        every: bool = False,
     ) -> None:
         pass
+
+    def files(self) -> list[tuple[bytes, bool]]:
+        return []
 
 
 def make_host(
