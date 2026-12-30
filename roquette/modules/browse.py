@@ -5,11 +5,11 @@
 a page of its own.
 
 - **The top pages** are all artists and all releases, as grids. The
-  releases are in sections by their types (`roquette.library.releases`),
-  in one grid, or only those of one section. A beets query of albums (as
+  releases can be only those of one type (`roquette.library.releases`'
+  sections). A beets query of albums (as
   `beet ls -a`) filters both: the releases it finds, and the artists
   credited with them or with a singleton the same query finds.
-- **An artist's page** has its releases in sections, and a cell for its
+- **An artist's page** has its releases in sections by their types, and a cell for its
   singletons; or, beside them, the artist's recordings, also those on
   releases of others (`roquette.modules.tracklist.Recordings`).
 - **A release's page** has its details and its tracks
@@ -118,13 +118,6 @@ SORTS: dict[Kind, tuple[Sort, ...]] = {
 }
 
 
-class Grouping(Enum):
-    """How all releases are shown, unless it's only one section."""
-
-    SECTIONS = "Grouped by Type"
-    TOGETHER = "All Types"
-
-
 class Found(NamedTuple):
     """What the filter's query found, by id."""
 
@@ -218,7 +211,8 @@ class Browse:
         # The cells shown without their text or their cover, by release.
         self._waiting: dict[int, set[int]] = {}
         self._sorts = {kind: sorts[0] for kind, sorts in SORTS.items() if sorts}
-        self.showing: Grouping | Section = Grouping.SECTIONS
+        # The type of the releases shown, None for all.
+        self.showing: Section | None = None
         self.found: Found | None = None
         # Each top page with the pages open on it, as they were left; and
         # those of the one shown.
@@ -363,17 +357,18 @@ class Browse:
             self._sorts[kind] = sort
             self._show()
 
-    def show_only(self, showing: Grouping | Section) -> None:
-        """How the page of all releases shows them."""
+    def show_only(self, showing: Section | None) -> None:
+        """The page of all releases has only those of this type; None for
+        all of them."""
         if showing != self.showing:
             self._leave()
             self.showing = showing
             if self.page.kind is Kind.RELEASES:
                 self._show()
 
-    def groupings(self) -> list[Grouping | Section]:
-        """What `show_only` takes: the sections that there are releases in
-        (or that's shown now)."""
+    def types(self) -> list[Section | None]:
+        """What `show_only` takes: all, and the types that there are
+        releases of (or that's shown now)."""
         there: set[Section] = set()
         if self._collection is not None:
             # The singletons are groups too, without a release.
@@ -381,9 +376,9 @@ class Browse:
             kinds, places = self._catalogue.kinds, self._catalogue.sections
             used = {s for i, s in zip(ids, places, strict=False) if i}
             there.update(kinds[s] for s in used)
-        if isinstance(self.showing, Section):
+        if self.showing is not None:
             there.add(self.showing)
-        return [*Grouping, *sorted(there)]
+        return [None, *sorted(there)]
 
     def filter(self, found: Found | None) -> None:
         """Only what a query found, on the top pages; None for all."""
@@ -713,10 +708,7 @@ class Browse:
         if kind is Kind.ARTISTS:
             return [Shelf("", Cell.ARTIST, self._all_artists() * self._scale)]
         if kind is Kind.RELEASES:
-            releases = self._all_releases()
-            if self.showing is not Grouping.SECTIONS:
-                return [Shelf("", Cell.RELEASE, releases * self._scale)]
-            return self._sections(releases, self._scale)
+            return [Shelf("", Cell.RELEASE, self._all_releases() * self._scale)]
         place = self._artist_place(self.page.artist)
         if place is None:
             return []
@@ -726,17 +718,13 @@ class Browse:
             shelves.append(Shelf("Singletons", Cell.SINGLETONS, array("I", [place])))
         return shelves
 
-    def _sections(self, releases: array[int], copies: int = 1) -> list[Shelf]:
+    def _sections(self, releases: array[int]) -> list[Shelf]:
         """The releases in a shelf for each section there is."""
         kinds, places = self._catalogue.kinds, self._catalogue.sections
         found = [Shelf(kind.title, Cell.RELEASE) for kind in kinds]
         for group in releases:
             found[places[group]].refs.append(group)
-        return [
-            Shelf(shelf.title, shelf.cell, shelf.refs * copies)
-            for shelf in found
-            if shelf.refs
-        ]
+        return [shelf for shelf in found if shelf.refs]
 
     def _all_artists(self) -> array[int]:
         artists = self._artists
@@ -769,7 +757,7 @@ class Browse:
         if self.found is not None:
             found = self.found.releases
             groups = array("I", (g for g in groups if self._album_id(g) in found))
-        if isinstance(self.showing, Section):
+        if self.showing is not None:
             kinds, places = self._catalogue.kinds, self._catalogue.sections
             wanted = kinds.index(self.showing) if self.showing in kinds else -1
             groups = array("I", (g for g in groups if places[g] == wanted))

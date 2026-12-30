@@ -780,7 +780,7 @@ def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
         xdotool("mousemove", "517", "20", "click", "1")
         shows("releases")
         # The artist's name below the cover of The Wall.
-        xdotool("mousemove", "390", "358", "click", "1")
+        xdotool("mousemove", "390", "298", "click", "1")
         shows("artist Pink Floyd")
     finally:
         process.terminate()

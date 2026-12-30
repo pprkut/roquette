@@ -38,9 +38,9 @@ export global BrowseModule {
     in property <string> sort;
     callback sort-selected(sort: int);
     // How all releases are shown.
-    in property <[string]> groupings;
-    in property <string> grouping;
-    callback grouping-selected(grouping: int);
+    in property <[string]> types;
+    in property <string> type-shown;
+    callback type-selected(type: int);
 
     // The grid; `content-y` is kept while the view isn't made, and its
     // size for a module made after the view.
@@ -518,10 +518,10 @@ export component BrowseView inherits FocusScope {
             }
 
             if BrowseModule.page == "releases": Choice {
-                choices: BrowseModule.groupings;
-                current: BrowseModule.grouping;
+                choices: BrowseModule.types;
+                current: BrowseModule.type-shown;
                 selected(number) => {
-                    BrowseModule.grouping-selected(number);
+                    BrowseModule.type-selected(number);
                     grid.focus();
                 }
             }

@@ -91,7 +91,9 @@ it had, soundtracks and compilations before albums. That hid the others.
 Each section starts with its title in large type and a line to the end of
 the row, with space above.
 
-All releases can also be shown in one grid, or only those of one section.
+All releases are in one grid, or only those of one type, chosen in a menu.
+At first they were in sections too, but across all artists that only
+breaks up the order they're sorted in.
 
 ### Sorting and filtering
 
