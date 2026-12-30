@@ -241,8 +241,17 @@ def main() -> int:
         "library": str(beets_dir / "library.db"),
         "directory": str(music),
         "pluginpath": [str(REPO / "beetsplug")],
-        "plugins": ["roquette"],
+        "plugins": ["roquette", "playlist", "smartplaylist"],
         "roquette": {"library": {"writable": True}},
+        "playlist": {"playlist_dir": "playlists"},
+        "smartplaylist": {
+            "playlist_dir": "smart",
+            "playlists": [
+                {"name": "Everything.m3u", "query": ""},
+                {"name": "Best.m3u", "query": "fmps_rating:0.9.. year+"},
+                {"name": "Seventies.m3u", "album_query": "year:1970..1979 year+"},
+            ],
+        },
     }
     with (beets_dir / "config.yaml").open("w", encoding="utf-8") as config_file:
         config_file.write("# A fake library, made by scripts/fake-library.py.\n")
@@ -391,6 +400,18 @@ def main() -> int:
             }
             flex_fields(rng, fields)
             library.add(beets.library.Item(**fields))
+
+    # Playlists of beets' `playlist` plugin: all tracks, and a few of them.
+    # The database has the paths relative to the library's directory, as
+    # the playlists do.
+    playlists = beets_dir / "playlists"
+    playlists.mkdir()
+    with library.transaction() as tx:
+        paths = [bytes(row[0]) for row in tx.query("SELECT path FROM items")]
+    some = rng.sample(paths, min(len(paths), 200))
+    for playlist, files in (("Everything", paths), ("Some", some)):
+        lines = b"\n".join([b"#EXTM3U", *files])
+        (playlists / f"{playlist}.m3u").write_bytes(lines + b"\n")
 
     # beets backs up the database before each migration, even a new one.
     for backup in beets_dir.glob("library.db-before-*.bak"):
