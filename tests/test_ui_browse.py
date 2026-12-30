@@ -557,6 +557,52 @@ def test_nothing_is_selected_while_hidden(library: Library) -> None:
     run(main)
 
 
+def test_the_selected_track_is_told_again(library: Library) -> None:
+    """When its page is shown again, and when rows before it are expanded."""
+
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        await open_cell(module, "Pink Floyd")
+        await open_cell(module, "The Wall")
+        rows = module.rows
+        assert rows is not None and rows.tree is not None
+        tree = rows.tree
+        rows._select(len(tree) - 1)
+        track = setup.selected[-1]
+        assert track is not None and track.track is not None
+        module._show_top(Kind.RELEASES)
+        await open_cell(module, "Abbey Road")
+        assert setup.selected[-1] != track
+        module._show_top(Kind.ARTISTS)
+        assert module.view.title == "The Wall"
+        assert setup.selected[-1] == track
+        assert rows.tree is not None
+        tree = rows.tree
+
+        # The first disc, closed and opened: the track is further down.
+        rows._toggle(0)
+        closed = tree.current
+        told = len(setup.selected)
+        rows._expand_within(0)
+        assert tree.current > closed
+        assert rows.view.current == rows.model.view_row(tree.current)
+        assert setup.selected[told:] == [track]
+
+    run(main)
+
+
+def test_closed_while_reading(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        await open_cell(module, "Pink Floyd")
+        module.view.show_recordings(True)
+        [reading] = module._tasks
+        module.close()
+        await asyncio.wait([reading])
+        assert reading.cancelled()
+        assert module.rows is None
+
+    run(main)
+
+
 def test_tracks_are_shown_from_the_first(library: Library) -> None:
     async def main(setup: Setup, module: BrowseModule) -> None:
         await open_cell(module, "The Beatles")

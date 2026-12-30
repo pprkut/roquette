@@ -921,6 +921,56 @@ def test_stop_and_a_new_sink_when_stuck(
     assert recorder.errors == []
 
 
+def test_a_new_pipeline_when_the_old_one_is_stuck(
+    tracks: list[Audio], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a failed start, and before there's a sink; what the old one's
+    streams still say is dropped."""
+    from gi.repository import Gst
+
+    monkeypatch.setattr(engine_module, "STOP_TIMEOUT", 0.1)
+    sources = sources_for(tracks)[1:2]
+    capture = Capture()
+
+    async def scenario(engine: Engine, recorder: Recorder) -> None:
+        engine.volume = 0.5
+        stuck, pad = Stuck(engine._playbin), engine._gain_pad
+        engine._rebuild()
+        assert engine._playbin is not stuck.playbin
+        assert engine.volume == 0.5
+        # Not even looked at.
+        assert engine._probe(pad, None) == Gst.PadProbeReturn.DROP
+        stuck.release()
+        engine.play(sources[0])
+        await recorder.finished
+
+    recorder = run(scenario, capture.sink)
+    check(capture.samples, [(tracks[1], gain_of(1) * 0.5)])
+    assert recorder.errors == []
+
+    # autoaudiosink's choice, which is made at the start.
+    engine = Engine()
+    stuck = Stuck(engine._playbin)
+    engine.stop()
+    assert engine._playbin is not stuck.playbin
+    assert engine.sink_name() is None
+    stuck.release()
+    engine.close()
+
+
+def test_close_when_stuck(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Roquette quits all the same, without another pipeline."""
+    monkeypatch.setattr(engine_module, "STOP_TIMEOUT", 0.1)
+    engine = Engine("fakesink")
+    stuck = Stuck(engine._playbin)
+    engine.close()
+    assert engine._playbin is stuck.playbin
+    assert "GStreamer didn't stop" in caplog.text
+    stuck.release()
+
+
 def test_change_state() -> None:
     """In time, or forgotten: taken to NULL when it gets there after all."""
     release = threading.Event()
