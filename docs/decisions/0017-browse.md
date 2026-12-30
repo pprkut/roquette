@@ -261,13 +261,51 @@ artists); the figures of FemtoVG are with llvmpipe, see below:
 - **Cells made**: 1,570 for the 800 releases, against about 3,800 with
   Covers, as a cover that arrives changes only its cell.
 
+### On the desktop
+
+M12 (9f56f62) with `just measure` on the dev library, 2026-12-30, against
+M11's run of the day before (record 0016): the same machine, X11 with KDE at
+scale 2, an Iris Xe. One run each, with FemtoVG. Playing is `album:Nachtflug`
+for 15 s into a fakesink.
+
+| what | M11 | M12 | budget |
+|---|---|---|---|
+| window created, ms | 315.8 | 330.5 | 400 |
+| library loaded, ms | 483.0 | 493.7 | 500 |
+| idle RSS / PSS MiB | 223.5 / 152.8 | 222.8 / 152.2 | 225 / 165 |
+| idle RSS, 11,849 entries queued | 235.7 | 241.5 | |
+| playing, shown / hidden: CPU % | 2.5 / 1.0 | 2.6 / 1.0 | |
+| playing, shown: wake-ups/s, all / main | 58.6 / 11.3 | 56.2 / 8.7 | |
+| playing, shown: RSS MiB | 229.5 | 234.8 | |
+| playlist, fps median / min (CPU %) | 60 / 58 (81) | 60 / 60 (52) | 60 |
+| tree, fps median / min (CPU %) | 60 / 59 (121) | 60 / 60 (76) | 60 |
+| tree 10×, fps median / min | 50 / 48 | 60 / 56 | |
+| Covers / Browse, cold: fps median / min (CPU %) | 60 / 60 (129) | 60 / 60 (119) | 60 |
+| Covers / Browse, warm: fps median / min (CPU %) | 60 / 60 (56) | 60 / 60 (102) | 60 |
+| cold: RSS after, settled, MiB | 275.8 | 280.0 | idle + 42 |
+| warm: RSS after, settled, MiB | 261.6 | 267.2 | idle + 42 |
+
+- **Idle is within its budget**, by 2 MiB, and the library is loaded 6 ms
+  within its own.
+- **After browsing is over its budget** of 264.8 MiB: by 15 MiB with a cold
+  thumbnail cache and by 2 with a warm one. M11 was 10 over with a cold
+  one (of 265.5), and within it with a warm one.
+- **The cold figure is from a run of its own**, with 30 s after the scroll
+  (`--autoscroll-settle 30`). After the script's 3 s it was 343.7 MiB:
+  covers were still being loaded, and the loader gives memory back once
+  it has nothing left to do. It took about 5 s to settle.
+- **Covers are 320 px now** at scale 2, from the 512 px thumbnails; M11's
+  were 256 px, scaled up. They're sharper, but take longer to make: 415
+  and 298 were loaded during the two cold scrolls, against 671 in M11, so
+  more of the cells scrolled past are still without theirs. The cache's
+  32 MiB hold 113 of them instead of 175.
+
 ## Consequences and open issues
 
-- **To measure on the desktop**, with `just measure`: idle and "after
-  browsing" with FemtoVG, both of them close to their budget or over it.
-  If idle is over: either the budget grows with the modules, as every
-  module's UI is compiled at the start, or something else has to get
-  smaller.
+- **"After browsing" is over its budget** with FemtoVG, see above. What
+  uses the memory beyond the cache's 32 MiB isn't known yet.
+- **`just measure` waits too briefly** after the cold scroll for M12's
+  covers: 3 s, where about 5 are needed.
 - **Every module to come adds to idle** in the same way (M13 and phase
   5). Slint has a `ComponentContainer`, which might show a module's UI
   compiled when it's first opened. It's experimental in 1.19 and wasn't
@@ -279,4 +317,4 @@ artists); the figures of FemtoVG are with llvmpipe, see below:
   `covers` in it shows Browse.
 - **The screenshots** in `docs/screenshots/` show the Covers module.
 - **Not tried**: the dev library (how its types and dates fall into the
-  sections), a real desktop, Wayland.
+  sections), Wayland.

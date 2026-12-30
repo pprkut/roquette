@@ -367,8 +367,8 @@ at scale 2):
 - **Scrolling**: 60 fps through lists and grids at `just measure`'s
   speeds; CPU is recorded at every milestone.
 
-The budgets aren't raised in advance. M11 is close to the one for idle
-RSS (223.5 of 225 MiB). A milestone that goes over reports by how much
+The budgets aren't raised in advance. M12 is close to the one for idle
+RSS (222.8 of 225 MiB). A milestone that goes over reports by how much
 and what uses it; whether the budget is raised is decided then.
 
 ### Design rules
@@ -651,8 +651,9 @@ ReplayGain, within the budgets, including the 8-hour run.
 - **M12 — Browse module.** *(done: pages for artists and releases, one
   for each on top of them; the filter is a beets query of albums; a
   release's tracks are the tree's rows; it takes the place of S1's
-  Covers; the budgets are still to be measured with FemtoVG on the
-  desktop, see `docs/decisions/0017-browse.md`)* The emby-like browser: album artist and release
+  Covers; on the desktop "after browsing" is over its budget, by
+  15 MiB with a cold cache and 2 with a warm one, see
+  `docs/decisions/0017-browse.md`)* The emby-like browser: album artist and release
   grids with covers (freedesktop thumbnails, bounded cache; the "after
   browsing" budget is the done-criterion), `albumtypes` sections, sorting
   and filtering, a release page with tracklist, disc titles and details,
