@@ -834,12 +834,12 @@ def test_a_start_that_never_happens(
 class Stuck:
     """Makes a pipeline's next stop wait until `release` is called."""
 
-    def __init__(self, engine: Engine) -> None:
-        self.playbin: Any = engine._playbin
-        self.set_state = self.playbin.set_state
+    def __init__(self, playbin: Any) -> None:
+        self.playbin = playbin
+        self.set_state = playbin.set_state
         self.stopping = threading.Event()
         self.released = threading.Event()
-        self.playbin.set_state = self.wait
+        playbin.set_state = self.wait
 
     def wait(self, state: Any) -> Any:
         self.stopping.set()
@@ -866,7 +866,7 @@ def test_a_pipeline_that_does_not_stop(
         engine.volume = 0.5
         engine.play(sources[0], paused=True)
         await until(lambda: engine.state is State.PAUSED)
-        stuck, sink = Stuck(engine), engine._audio_sink()
+        stuck, sink = Stuck(engine._playbin), engine._audio_sink()
         engine.upcoming = SourceList(tuple(sources[1:3]))
         start = time.monotonic()
         engine.play(sources[1])
@@ -907,7 +907,7 @@ def test_stop_and_a_new_sink_when_stuck(
         for change in (engine.stop, lambda: engine.set_sink("fakesink sync=true")):
             engine.play(source, paused=True)
             await until(lambda: engine.state is State.PAUSED)
-            stuck = Stuck(engine)
+            stuck = Stuck(engine._playbin)
             change()
             assert engine._playbin is not stuck.playbin
             stuck.release()
