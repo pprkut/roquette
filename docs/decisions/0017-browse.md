@@ -57,6 +57,14 @@ by title. Tracks without artist ids count as their album artists'.
 - **Its disambiguation** (`trackdisambig`: "live, 2014-06-14: …") follows
   the title, unless the title says it already: recordings often have the
   same title.
+- **Not the release it's on**: tried as a column, with the year, and the
+  disc or track where needed. It told all recordings in the dev library
+  apart, of which 479 look alike without it, but it was too much text for
+  the list.
+- **Videos aren't marked**: beets doesn't keep MusicBrainz' flag for them.
+  The `roquette` plugin could (`mb_track_extract`). Which audio recording
+  a video belongs to is only known where MusicBrainz links them, which it
+  often doesn't.
 - **The rating, but no quality**: the versions can differ in it, and they
   say so where they do.
 - **The tabs aren't steps of *Back***: it goes to the page the artist was
