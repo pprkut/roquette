@@ -30,15 +30,13 @@ from pathlib import Path
 from typing import NamedTuple, Protocol
 
 from roquette.library.index import PlaylistItem
+from roquette.playlists.files import HEADER, TAG
 from roquette.queue.playlist import Entry, Playlist
 from roquette.queue.versions import Versions, follow_best
 from roquette.saving import SAVE_DELAY, LaterFile, StateThread, write_atomically
 from roquette.threads import Inbox
 
 log = logging.getLogger(__name__)
-
-HEADER = "#EXTM3U"
-TAG = "#ROQUETTE:"
 
 
 class Saved(NamedTuple):

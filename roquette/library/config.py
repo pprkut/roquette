@@ -15,7 +15,7 @@ Plugins must be loaded before anything parses a query or reads a typed
 field, as beets computes the field types once.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import confuse
@@ -24,6 +24,7 @@ from beets.util import cached_classproperty
 
 from beetsplug.roquette import DEFAULTS
 from roquette.library import LibraryError
+from roquette.playlists.config import PlaylistsConfig, read_playlists_config
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,7 @@ class LibraryConfig:
     database: Path
     directory: Path
     writable: bool
+    playlists: PlaylistsConfig = field(default_factory=PlaylistsConfig)
 
 
 def read_config(config_file: Path | None = None) -> LibraryConfig:
@@ -55,6 +57,7 @@ def read_config(config_file: Path | None = None) -> LibraryConfig:
             Path(config["library"].as_filename()),
             Path(config["directory"].as_filename()),
             config["roquette"]["library"]["writable"].get(bool),
+            read_playlists_config(config),
         )
     except confuse.ConfigError as error:
         raise LibraryError(f"the beets config can't be read: {error}") from error
