@@ -91,7 +91,8 @@ tree's view model for an outline of one release, without the rows around
 it. Media with their titles, the artists of tracks where they differ, a
 track's versions within it, the keys, the context menu and dragging are
 the same code (`roquette/ui/tree_rows.py`, `tree_list.slint`). The media
-are expanded at first.
+are expanded at first. Lengths are lined up at the colon, in the Tree and
+the playlist too.
 
 ### Adding to the playlist
 

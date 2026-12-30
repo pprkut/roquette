@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import slint
 
+from roquette.modules.rows import split_length
 from roquette.queue.pane import PlaylistPane
 
 if TYPE_CHECKING:
@@ -65,6 +66,7 @@ class PlaylistModel(LazyModel):
         if pane is None or covers is None or not 0 <= row < len(pane):
             return None
         data: RowData = pane.row(row)._asdict()
+        data["length"], data["seconds"] = split_length(data["length"])
         cover = covers.none
         found = pane.cover(row)
         if found is not None:

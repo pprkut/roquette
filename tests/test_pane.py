@@ -1003,7 +1003,7 @@ def test_the_library_has_a_track_on_another_release() -> None:
 
 def test_rows_are_the_view_s() -> None:
     """The fields of the row's struct in playlist_pane.slint, which has
-    the cover too."""
+    the length in two parts (`split_length`), and the cover too."""
     source = Path(__file__).parent.parent / "roquette" / "ui" / "playlist_pane.slint"
     struct = source.read_text().split("export struct PlaylistRow {")[1].split("\n}")[0]
     fields = [
@@ -1011,7 +1011,14 @@ def test_rows_are_the_view_s() -> None:
         for line in struct.splitlines()
         if ":" in line and not line.strip().startswith("//")
     ]
-    assert fields == [*Row._fields, "cover", "has-cover"]
+    length = Row._fields.index("length") + 1
+    assert fields == [
+        *Row._fields[:length],
+        "seconds",
+        *Row._fields[length:],
+        "cover",
+        "has-cover",
+    ]
 
 
 # Tracks 1, 2 and 3 are a recording, 2 the best.

@@ -22,6 +22,7 @@ from typing import Any
 import slint
 
 from roquette.modules.host import Context, Services
+from roquette.modules.rows import split_length
 from roquette.modules.tree import Key, Kind, Tree, ViewRows
 from roquette.threads import Inbox
 from roquette.ui.covers import ReleaseCovers
@@ -99,6 +100,7 @@ class TreeModel(LazyModel):
         if tree is None or not 0 <= row < len(tree):
             return None
         data: RowData = tree.row(row)._asdict()
+        data["length"], data["seconds"] = split_length(data["length"])
         data["part"] = part
         data["stripe"] = row % 2 == 1
         cover = self.covers.none
