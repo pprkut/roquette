@@ -6,6 +6,8 @@ queries, compared with what beets' own plugins make of them."""
 
 import asyncio
 import os
+import subprocess
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -291,6 +293,54 @@ def test_saved_playlists(library: Library, beets_dir: Path) -> None:
         assert await service.saved_playlist(path, collection) == ([], [], 0)
 
     run(main)
+
+
+def beet(beets_dir: Path, *args: str) -> str:
+    return subprocess.run(
+        [sys.executable, "-m", "beets", *args],
+        env=os.environ | {"BEETSDIR": str(beets_dir)},
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def test_beets_keeps_the_files_current(library: Library, beets_dir: Path) -> None:
+    """With the plugin's `auto`: of a track that `beet` moves the path is
+    changed, that of a file that's gone is taken out; the others keep
+    their pins."""
+    enable(beets_dir, "playlist")
+    add_config(beets_dir, WRITABLE + "playlist:\n  playlist_dir: lists\n  auto: yes\n")
+    ids = [library.items[n] for n in ("Something", "Hey You", "Xtal")]
+    saved: list[Path] = []
+
+    async def save(service: LibraryService, collection: Collection) -> None:
+        paths = {i.id: i.path for i in await service.playlist_items(ids)}
+        for path in paths.values():
+            file = Path(os.fsdecode(path))
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        entries = [
+            (paths[i], pin) for i, pin in zip(ids, (True, False, True), strict=True)
+        ]
+        saved.append((await service.save_playlist("Mine", entries)).path)
+
+    run(save)
+    listed = beet(beets_dir, "ls", "-f", "$title", "playlist:Mine")
+    assert sorted(listed.split("\n")) == ["", "Hey You", "Something", "Xtal"]
+    before = saved[0].read_bytes()
+    beet(beets_dir, "move", "title:=~hey you")
+    # `beet remove --delete` tells the plugin before the file is gone, so
+    # it stays in the playlist.
+    (library.music / "Something.flac").unlink()
+    beet(beets_dir, "remove", "--force", "title:=~something")
+    assert saved[0].read_bytes() != before
+
+    async def read(service: LibraryService, collection: Collection) -> None:
+        contents = await service.saved_playlist(saved[0], collection)
+        assert contents == (ids[1:], [False, True], 0)
+
+    run(read)
 
 
 def test_nothing_is_saved_unless_the_library_is_writable(
