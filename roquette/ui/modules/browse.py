@@ -20,8 +20,7 @@ while (`roquette.modules.host.DROP_AFTER`).
 
 import asyncio
 import sqlite3
-import sys
-from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Sequence
 from typing import Any
 
 import slint
@@ -43,21 +42,17 @@ from roquette.modules.host import Context, Module, Services
 from roquette.modules.tracklist import (
     Recordings,
     Tracklist,
-    TracksLeft,
     recordings_outline,
     release_outline,
 )
 from roquette.ui.covers import ReleaseCovers
 from roquette.ui.models import LazyModel, RowData
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
-from roquette.ui.tree_rows import TreeRows
+from roquette.ui.reading import read_until
+from roquette.ui.tracklist_rows import TracklistRows
 
 # The decoded covers of releases' pages kept: a few, at 1× and 2×.
 PAGE_COVERS_BYTES = 2 << 20
-
-
-# How long until the library is read again when it can't be.
-RETRY_SECONDS = 2.0
 
 
 def _name(showing: Section | None) -> str:
@@ -176,60 +171,12 @@ class GridModel(LazyModel):
         }
 
 
-class ReleaseRows(TreeRows):
+class ReleaseRows(TracklistRows):
     """The tracks of the page shown."""
 
     def __init__(self, services: Services, ui: ModuleUi, browse: Browse) -> None:
         super().__init__(services, ui, ui.window.ReleaseTracks)
         self._browse = browse
-        self.hidden = False
-        self.view.can_rate = services.library.writable
-        self.view.rate = lambda row, rating: self._rate(
-            self.model.tree_row(row), rating
-        )
-
-    def _rate(self, row: int, rating: int) -> None:
-        """The stars of a track were clicked."""
-        library = self.services.library
-        if isinstance(self.tree, Tracklist) and library.writable:
-            track = self.tree.track_id(row)
-            if track is not None:
-                library.rate([track], rating)
-
-    def rated(self, ids: Iterable[int]) -> None:
-        if isinstance(self.tree, Tracklist):
-            for row in self.tree.rated(ids):
-                self.model.row_changed(row)
-
-    def show(self, tracks: Tracklist, y: float) -> None:
-        """Scrolled down to `y`, whether that shows the row selected or
-        not."""
-        if self.tree is not None and self.tree is not tracks:
-            self.tree.close()
-        self.set_tree(tracks)
-        self._show()
-        self.view.held = True
-        self.view.content_y = -y
-
-    def left(self) -> TracksLeft | None:
-        if not isinstance(self.tree, Tracklist):
-            return None
-        return self.tree.left(max(0.0, -self.view.content_y))
-
-    def _selected(self, *, again: bool = True) -> None:
-        # What's read while another module is shown isn't the user's
-        # selection.
-        if not self.hidden:
-            super()._selected(again=again)
-
-    def clear(self) -> None:
-        """No page of tracks is shown."""
-        if self.tree is not None:
-            self.tree.close()
-            self.tree = None
-            self.model.tree = None
-            self.model.reset(0)
-            self.model.covers.drop()
 
     def _context_now(self) -> Context | None:
         """The page is what's selected while none of its rows is."""
@@ -377,7 +324,7 @@ class BrowseModule(Module):
         )
 
     async def _load(self, collection: Collection) -> None:
-        catalogue = await self._read(
+        catalogue = await read_until(
             lambda: self.services.library.catalogue(collection.groups.album_ids),
             lambda: collection is self.collection,
         )
@@ -392,28 +339,6 @@ class BrowseModule(Module):
         if self.view.query:
             self.search.cancel()
             self.search.set_text(self.view.query)
-
-    async def _read[T](
-        self, read: Callable[[], Awaitable[T]], wanted: Callable[[], bool]
-    ) -> T | None:
-        """What `read` returns, or None once it isn't `wanted` any more. If
-        the library can't be read, as while an import has it locked, it's
-        tried again."""
-        told = False
-        while wanted():
-            try:
-                found = await read()
-            except sqlite3.Error as error:
-                if not told:
-                    print(
-                        f"roquette: the library can't be read: {error}",
-                        file=sys.stderr,
-                    )
-                told = True
-                await asyncio.sleep(RETRY_SECONDS)
-            else:
-                return found if wanted() else None
-        return None
 
     # The pages
 
@@ -720,7 +645,7 @@ class BrowseModule(Module):
             self._show_details(page, found)
 
     async def _read_recordings(self, page: Page, collection: Collection) -> None:
-        titles = await self._read(
+        titles = await read_until(
             lambda: self.services.library.artist_tracks(page.artist),
             lambda: page == self._tracks_of and collection is self.collection,
         )
@@ -761,7 +686,7 @@ class BrowseModule(Module):
             self.rows._selected()
 
     async def _read_details(self, page: Page) -> None:
-        found = await self._read(
+        found = await read_until(
             lambda: self.services.library.release_details([page.release]),
             lambda: page == self._tracks_of,
         )
