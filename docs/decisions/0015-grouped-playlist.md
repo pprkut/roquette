@@ -58,7 +58,8 @@ own.
   farther from where it began.
 - **The keys** move from entry to entry, over the headers.
 - **A click on a row's stars** rates that row's track only, and leaves the
-  selection as it is; the menu's Rating is for the selection. A
+  selection as it is. The menu had a Rating for the selection, which was
+  dropped after M12, as the stars are right there. A
   double-click counts as one click: the second would clear the rating.
 - **A drop on a header** goes before its group. A drop inside a group of
   another release splits it, in two groups or tracks on their own.

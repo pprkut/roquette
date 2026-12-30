@@ -47,7 +47,7 @@ shuffle (a click goes to the next mode, the menu to any), a seek bar, and the vo
 playing track's ReplayGain: the level, where it starts to clip, and the
 details behind a click on the speaker. The stars under the playing track, and those
 of the playlist's tracks, rate it in half stars (a click on the rating it has clears
-it), and the playlist's context menu rates the tracks selected. Space plays and
+it). Space plays and
 pauses, except in the search fields. The media keys and the desktop's media controls work through
 MPRIS. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.

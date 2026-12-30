@@ -4,15 +4,6 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
-export global Ratings {
-    property <[string]> texts: ["Not rated", "½", "★", "★½", "★★", "★★½", "★★★", "★★★½", "★★★★", "★★★★½", "★★★★★"];
-
-    // A rating in half stars as text, for menus.
-    public pure function text(rating: int) -> string {
-        return root.texts[rating];
-    }
-}
-
 // Five stars side by side, as one shape: a list has many of them.
 component FiveStars inherits Path {
     viewbox-width: 120;

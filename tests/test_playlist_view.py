@@ -22,7 +22,6 @@ from roquette.threads import Inbox
 from roquette.ui.modules import DraggedLater, DraggedTracks
 from roquette.ui.playlist import (
     COVER_CACHE_BYTES,
-    MIXED,
     DraggedEntries,
     PlaylistView,
 )
@@ -365,42 +364,11 @@ def test_rating_before_the_live_playlist() -> None:
         view = PlaylistView(stub_window(), actions, inbox)
         ratings = FakeRatings(t1=6)
         view.set_ratings(ratings)
-        view.view.rate(8)
+        view.view.rate_row(0, 8)
         assert ratings.stored == {1: 6}
         view.close()
 
     asyncio.run(test())
-
-
-def test_rating_the_selection() -> None:
-    async def test(view: PlaylistView, live: LivePlaylist, _: FakePlayer) -> None:
-        v = view.view
-        # Track 1 is in it twice.
-        await added(view, 1, 2, 1, 3)
-        v.menu_opened(1)
-        assert v.menu_rating == MIXED
-        ratings = FakeRatings(t1=6)
-        view.set_ratings(ratings)
-        v.menu_opened(1)
-        assert (v.menu_rating, v.can_rate) == (6, True)
-        v.menu_opened(4)
-        assert v.menu_rating == 0
-        v.press(1, False, False)
-        v.press(3, False, True)
-        v.menu_opened(2)
-        assert v.menu_rating == MIXED
-        v.rate(8)
-        assert ratings.stored == {1: 8, 2: 8}
-        v.menu_opened(2)
-        assert v.menu_rating == 8
-        ratings.locked = True
-        v.menu_opened(2)
-        assert v.menu_rating == MIXED
-        ratings.writable = False
-        v.rate(1)
-        assert ratings.stored == {1: 8, 2: 8}
-
-    run(test)
 
 
 def test_rating_a_row() -> None:
