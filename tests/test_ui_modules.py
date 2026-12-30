@@ -376,6 +376,34 @@ def test_searching_the_tree(library: Library) -> None:
     run(main)
 
 
+def test_the_tree_stays_put_when_the_library_changes(library: Library) -> None:
+    from roquette.ui.modules.tree import TreeModule
+
+    async def main(setup: Setup) -> None:
+        module = TreeModule(setup.services, setup.ui)
+        module.collection_changed(setup.collection)
+        module._select(0)
+        assert not module.view.held
+        # Slint's list goes to the top if all its rows are removed.
+        removed: list[tuple[int, int]] = []
+        cast(Any, module.model).notify_row_removed = lambda s, c: removed.append((s, c))
+        module.collection_changed(await setup.service.collection())
+        assert (removed, module.view.held) == ([], True)
+        module._navigate("down", 10)
+        assert not module.view.held
+        # What a search found, too, but not another search.
+        module._search("title:wish")
+        await module.search.wait()
+        assert removed and not module.view.held
+        removed.clear()
+        module.collection_changed(await setup.service.collection())
+        await module.search.wait()
+        assert (removed, module.view.held) == ([], True)
+        module.close()
+
+    run(main)
+
+
 def test_the_tree_s_search_reports_a_database_error(library: Library) -> None:
     import sqlite3
 
