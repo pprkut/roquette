@@ -4,6 +4,7 @@
 """Browse's pages on the test library, through the library service."""
 
 from collections.abc import Awaitable, Callable
+from typing import Any, cast
 
 import beets.library
 import pytest
@@ -16,6 +17,7 @@ from roquette.modules.browse import (
     Kind,
     Link,
     Page,
+    Place,
     Sort,
     release_header,
     singletons_header,
@@ -643,5 +645,42 @@ def test_the_singletons_header(library: Library) -> None:
         assert line.startswith("1 track · 1:")
         browse.open(Page(Kind.TRACKS, FLOYD))
         assert browse.name() == "Singletons"
+
+    run(main)
+
+
+def test_back_after_the_width_changed(library: Library) -> None:
+    async def main(setup: Setup, browse: Browse) -> None:
+        browse.open(Page(Kind.ARTIST, FLOYD))
+        for title in (False, True):
+            browse.set_columns(1)
+            # Halfway into the single's row, or into the title above it.
+            single = browse.key(3)
+            row = browse.grid.row_of(3) - (1 if title else 0)
+            browse.y = browse.grid.tops[row] + 5
+            browse.open(browse.page_of(3) or browse.page)
+            browse.set_columns(2)
+            browse.back()
+            row = browse.grid.row_of(browse.cell_of(single)) - (1 if title else 0)
+            assert browse.y == browse.grid.tops[row] + 5
+        # As it was, with the same width.
+        browse.open(browse.page_of(3) or browse.page)
+        browse.back()
+        assert browse.y == browse.grid.tops[row] + 5
+
+    run(main)
+
+
+def test_the_unknown_artist_is_a_link(library: Library) -> None:
+    async def main(setup: Setup, browse: Browse) -> None:
+        album_id = library.albums["The Wall", "album"]
+        cast(Any, browse).credited = lambda album_id: {"": "Someone"}
+        browse.show_top(Kind.RELEASES)
+        assert browse._links("Someone · 1979", "Someone", album_id) == (
+            Link("", "Someone", ""),
+        )
+        # Not on that artist's own page.
+        browse._open.append(Place(Page(Kind.ARTIST, "")))
+        assert browse._links("1979 · Someone", "Someone", album_id) == ()
 
     run(main)

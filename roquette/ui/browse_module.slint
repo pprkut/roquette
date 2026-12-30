@@ -79,6 +79,7 @@ export global ReleaseTracks {
     in property <[TreeRow]> rows;
     in property <int> current: -1;
     in property <int> reveal;
+    in-out property <length> content-y;
     callback select(row: int);
     callback toggle(row: int);
     callback activate(row: int);
@@ -381,6 +382,7 @@ component TracksPage inherits VerticalLayout {
         rows: ReleaseTracks.rows;
         current: ReleaseTracks.current;
         reveal: ReleaseTracks.reveal;
+        content-y <=> ReleaseTracks.content-y;
         track-details: true;
         track-quality: BrowseModule.page == "tracks";
         can-rate: ReleaseTracks.can-rate;
@@ -419,6 +421,8 @@ component TracksPage inherits VerticalLayout {
 export component BrowseView inherits FocusScope {
     property <bool> on-top: BrowseModule.page == BrowseModule.top;
     property <bool> on-tracks: BrowseModule.page == "tracks" || BrowseModule.page == "recordings";
+    // Going from a page of tracks to the filter.
+    property <bool> finding;
     // Where a cell was clicked, in `pages`.
     property <Point> clicked-at;
 
@@ -437,6 +441,7 @@ export component BrowseView inherits FocusScope {
     // To the filter, which is on the top pages: from another, back to
     // the one it was opened from.
     function find() {
+        root.finding = root.on-tracks;
         if !root.on-top {
             BrowseModule.show-top(BrowseModule.top);
         }
@@ -477,11 +482,17 @@ export component BrowseView inherits FocusScope {
         accept
     }
 
-    // The tracks' page takes the focus itself when it's made.
+    // The tracks' page takes the focus itself when it's made. This runs
+    // after `find`, whose focus it would take away.
     changed on-tracks => {
         if !root.on-tracks {
-            grid.focus();
+            if root.finding {
+                filter.focus();
+            } else {
+                grid.focus();
+            }
         }
+        root.finding = false;
     }
 
     VerticalLayout {
