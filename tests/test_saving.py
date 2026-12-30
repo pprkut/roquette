@@ -5,6 +5,8 @@
 behaviour is tested in test_m3u.py)."""
 
 import asyncio
+import os
+import stat
 import threading
 from pathlib import Path
 
@@ -92,3 +94,25 @@ def test_the_state_thread_runs_and_returns() -> None:
         inbox.close()
 
     asyncio.run(main())
+
+
+def test_who_can_read_a_file_written(tmp_path: Path) -> None:
+    def mode(path: Path) -> int:
+        return stat.S_IMODE(path.stat().st_mode)
+
+    path = tmp_path / "file"
+    before = os.umask(0o027)
+    try:
+        write_atomically(path, "one")
+        assert mode(path) == 0o600
+        path.unlink()
+        write_atomically(path, "one", private=False)
+        assert mode(path) == 0o640
+        # As the one before was.
+        path.chmod(0o664)
+        write_atomically(path, "two", private=False)
+        assert mode(path) == 0o664
+    finally:
+        os.umask(before)
+    assert path.read_text() == "two"
+    assert list(tmp_path.iterdir()) == [path]
