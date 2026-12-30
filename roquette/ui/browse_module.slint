@@ -6,6 +6,7 @@ import { Theme } from "theme.slint";
 import { AutoscrollTimer } from "autoscroll.slint";
 import { CoverBox } from "cover_box.slint";
 import { Icon, Icons } from "icons.slint";
+import { AddButtons, Tab } from "controls.slint";
 import { CellLink, CoverGrid, GridCell, GridRow } from "browse_grid.slint";
 import { TreeList, TreeRow } from "tree_list.slint";
 
@@ -88,54 +89,6 @@ export global ReleaseTracks {
     callback navigate(key: string, page: int);
     callback menu(row: int, action: string);
     pure callback drag-data(row: int, title: string, detail: string) -> data-transfer;
-}
-
-// "Artists" and "Releases".
-component Tab inherits FocusScope {
-    in property <string> title;
-    in property <bool> selected;
-    callback clicked();
-
-    min-width: text.preferred-width + 24px;
-    height: 30px;
-    horizontal-stretch: 0;
-    focus-on-click: false;
-    accessible-role: tab;
-    accessible-label: root.title;
-    accessible-item-selected: root.selected;
-    accessible-action-default => {
-        root.clicked();
-    }
-
-    key-pressed(event) => {
-        // Not Space, which plays and pauses.
-        if event.text == Key.Return {
-            root.clicked();
-            return accept;
-        }
-        reject
-    }
-
-    Rectangle {
-        border-radius: Theme.selection-radius;
-        background: root.selected ? Theme.selection(true) : touch.has-hover ? Theme.hover : transparent;
-        border-width: root.has-focus ? 1px : 0px;
-        border-color: Theme.selection-border;
-    }
-
-    text := Text {
-        text: root.title;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        font-weight: root.selected ? 600 : 400;
-        color: Palette.foreground;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
 }
 
 // An artist's name, which opens its page.
@@ -280,30 +233,9 @@ component Header inherits HorizontalLayout {
             opacity: Theme.dim;
         }
 
-        HorizontalLayout {
-            alignment: start;
-            padding-top: 6px;
-            spacing: 6px;
-
-            Button {
-                text: "Append to Playlist";
-                clicked => {
-                    BrowseModule.add("append");
-                }
-            }
-
-            Button {
-                text: "Play Next";
-                clicked => {
-                    BrowseModule.add("play-next");
-                }
-            }
-
-            Button {
-                text: "Replace Playlist";
-                clicked => {
-                    BrowseModule.add("replace");
-                }
+        AddButtons {
+            add(action) => {
+                BrowseModule.add(action);
             }
         }
     }

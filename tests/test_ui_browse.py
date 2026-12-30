@@ -18,8 +18,8 @@ from roquette.library.index import ReleaseText
 from roquette.library.releases import section
 from roquette.modules.browse import Kind
 from roquette.modules.host import Context
+from roquette.ui import reading
 from roquette.ui.modules import DraggedTracks
-from roquette.ui.modules import browse as browse_ui
 from roquette.ui.modules.browse import BrowseModule, GridModel, ReleaseRows
 from tests.conftest import Library
 from tests.test_browse import remove
@@ -349,7 +349,7 @@ def test_a_locked_library_is_read_again(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(browse_ui, "RETRY_SECONDS", 0.01)
+    monkeypatch.setattr(reading, "RETRY_SECONDS", 0.01)
 
     async def main(setup: Setup, module: BrowseModule) -> None:
         service = cast(Any, setup.service)
