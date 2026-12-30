@@ -66,7 +66,7 @@ class TreeModule(TreeRows, Module):
             self.search.cancel()
             self.search.set_text(self.search.text)
         else:
-            self._show()
+            self._show_again()
 
     def drop_caches(self) -> None:
         self.drop_rows()
@@ -135,7 +135,10 @@ class TreeModule(TreeRows, Module):
             count = len(positions) * self.ui.scale
             self.view.status = f"{count:,} track{'' if count == 1 else 's'} found"
         self.view.failed = False
-        self._show()
+        if again:
+            self._show_again()
+        else:
+            self._show()
 
     def _failed(self, text: str, message: str) -> None:
         """The query doesn't parse (yet): the last results stay."""

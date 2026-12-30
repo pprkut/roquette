@@ -184,9 +184,18 @@ class TreeRows:
     def _show(self) -> None:
         """All the rows changed: the row selected is shown."""
         assert self.tree is not None
+        self.view.held = False
         self.model.reset_rows()
         self._show_current()
         self.view.reveal += 1
+        self._selected(again=False)
+
+    def _show_again(self) -> None:
+        """The library changed: the view stays where it is, whether that
+        shows the row selected or not."""
+        self.view.held = True
+        self.model.update_rows()
+        self._show_current()
         self._selected(again=False)
 
     def _show_current(self) -> None:
@@ -200,6 +209,7 @@ class TreeRows:
             self.model.row_changed(row)
             self.model.tree_changed([change])
         assert self.tree is not None
+        self.view.held = False
         self._show_current()
 
     def _expand_within(self, row: int) -> None:
@@ -207,6 +217,7 @@ class TreeRows:
         tree = self.tree
         if tree is None or not 0 <= row < len(tree):
             return
+        self.view.held = False
         before = tree.current
         changes = tree.expand_within(row)
         self.model.row_changed(row)
@@ -220,6 +231,7 @@ class TreeRows:
             return
         assert self.tree is not None
         self.tree.current = row
+        self.view.held = False
         self._show_current()
         self._selected()
 

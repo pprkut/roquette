@@ -201,14 +201,6 @@ class ReleaseRows(TreeRows):
             for row in self.tree.rated(ids):
                 self.model.row_changed(row)
 
-    def show_again(self) -> None:
-        """The library changed: the view stays where it is, whether that
-        shows the row selected or not."""
-        self.view.held = True
-        self.model.update_rows()
-        self._show_current()
-        self._selected(again=False)
-
     def show(self, tracks: Tracklist, y: float) -> None:
         """Scrolled down to `y`, whether that shows the row selected or
         not."""
@@ -229,14 +221,6 @@ class ReleaseRows(TreeRows):
         # selection.
         if not self.hidden:
             super()._selected(again=again)
-
-    def _select(self, row: int) -> None:
-        self.view.held = False
-        super()._select(row)
-
-    def _navigate(self, key: str, page: int) -> None:
-        self.view.held = False
-        super()._navigate(key, page)
 
     def clear(self) -> None:
         """No page of tracks is shown."""
@@ -718,7 +702,7 @@ class BrowseModule(Module):
         again = page == self._tracks_of and not self._arrived
         if again and isinstance(tracks, Tracklist):
             tracks.show_again(shown, artist)
-            self.rows.show_again()
+            self.rows._show_again()
         else:
             library, loaded = self.services.library, self.rows.model.rows_loaded
             self._show_header(Header("", (), ()))
@@ -756,7 +740,7 @@ class BrowseModule(Module):
         if isinstance(tracks, Recordings):
             tracks.titles = titles
             tracks.show_again(shown, name)
-            self.rows.show_again()
+            self.rows._show_again()
         else:
             library, loaded = self.services.library, self.rows.model.rows_loaded
             tracks = Recordings(shown, library, loaded, name)
