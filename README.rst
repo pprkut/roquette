@@ -32,9 +32,8 @@ context menu appends, plays next or replaces the playlist, and rows can be
 dragged onto it, where they're dropped. Browse shows the artists and the releases as
 grids of covers, filtered with a beets query of releases and sorted by name, date
 or when they were added; a click (or Return) opens an artist's page (as does one on
-the name below a release's cover), with
-the releases in sections by type, or a release's, with its details and its
-tracks, and Alt+Left (or Backspace) goes back. The playlist is grouped by release, each
+the name below a release's cover), with the releases in sections by type or all
+of the artist's recordings, or a release's, with its details and its tracks, and Alt+Left (or Backspace) goes back. The playlist is grouped by release, each
 with its cover, and shows the tracks' ratings and how often they were played: a
 double click (or Return) plays a track, Delete removes the tracks selected (click,
 Ctrl+click, Shift+click, Shift and the arrow keys, Ctrl+A), dragging moves them

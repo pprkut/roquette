@@ -10,7 +10,8 @@ a page of its own.
   `beet ls -a`) filters both: the releases it finds, and the artists
   credited with them or with a singleton the same query finds.
 - **An artist's page** has its releases in sections, and a cell for its
-  singletons.
+  singletons; or, beside them, the artist's recordings, also those on
+  releases of others (`roquette.modules.tracklist.Recordings`).
 - **A release's page** has its details and its tracks
   (`roquette.modules.tracklist`); the singletons' only their tracks.
 
@@ -39,7 +40,7 @@ from enum import Enum
 from pathlib import Path
 from typing import NamedTuple
 
-from roquette.library.grouping import ArtistGroups
+from roquette.library.grouping import VARIOUS_ARTISTS, ArtistGroups
 from roquette.library.index import ReleaseText
 from roquette.library.releases import ALBUM, Catalogue, ReleaseDetails, Section, section
 from roquette.library.service import Collection
@@ -54,6 +55,8 @@ class Kind(Enum):
     ARTISTS = "artists"
     RELEASES = "releases"
     ARTIST = "artist"
+    # An artist's recordings, beside the releases.
+    RECORDINGS = "recordings"
     # A release's, or an artist's singletons'.
     TRACKS = "tracks"
 
@@ -89,6 +92,9 @@ class Place:
     current: Key | None = None
     # How far it's scrolled down, in logical pixels.
     y: float = 0.0
+    # The artist's releases for its recordings, and the other way round,
+    # once both were shown.
+    beside: "Place | None" = None
 
 
 class Sort(Enum):
@@ -107,6 +113,7 @@ SORTS: dict[Kind, tuple[Sort, ...]] = {
     Kind.ARTISTS: (Sort.NAME, Sort.ADDED),
     Kind.RELEASES: (Sort.ARTIST, Sort.TITLE, Sort.NEWEST, Sort.OLDEST, Sort.ADDED),
     Kind.ARTIST: (Sort.NEWEST, Sort.OLDEST, Sort.TITLE, Sort.ADDED),
+    Kind.RECORDINGS: (),
     Kind.TRACKS: (),
 }
 
@@ -246,12 +253,13 @@ class Browse:
         self._show()
 
     def _exists(self, page: Page) -> bool:
-        if page.kind is Kind.ARTIST or not page.release:
+        artists = page.kind in (Kind.ARTIST, Kind.RECORDINGS)
+        if artists or not page.release:
             place = self._artist_place(page.artist)
             if place is None:
                 return False
             singletons = self._artists.of_artist(place)[1]
-            return page.kind is Kind.ARTIST or bool(singletons)
+            return artists or bool(singletons)
         assert self._collection is not None
         group = self._collection.groups.of_album(page.release)
         return group is not None and page.artist in self.credited(page.release)
@@ -307,6 +315,25 @@ class Browse:
             self._open.append(Place(page))
         self._show()
         return True
+
+    def show_recordings(self, shown: bool) -> None:
+        """An artist's recordings instead of its releases, or its releases
+        again: each as it was left, and both the same step back."""
+        page, kind = self.page, Kind.RECORDINGS if shown else Kind.ARTIST
+        if page.kind not in (Kind.ARTIST, Kind.RECORDINGS) or page.kind is kind:
+            return
+        self._leave()
+        place = self._open[-1]
+        if place.beside is None:
+            place.beside = Place(Page(kind, page.artist), beside=place)
+        self._open[-1] = place.beside
+        self._show()
+
+    @property
+    def has_recordings(self) -> bool:
+        """Various Artists have none: they're credited with releases
+        only."""
+        return self.page.artist != VARIOUS_ARTISTS
 
     def back(self) -> bool:
         if not self.can_go_back:
@@ -395,7 +422,7 @@ class Browse:
     def summary(self) -> str:
         """What the page's grid has, under its title or the filter."""
         kind = self.page.kind
-        if self._collection is None or kind is Kind.TRACKS:
+        if self._collection is None or kind in (Kind.TRACKS, Kind.RECORDINGS):
             return ""
         if kind is Kind.ARTIST:
             place = self._artist_place(self.page.artist)
@@ -681,7 +708,7 @@ class Browse:
 
     def _shelves(self) -> list[Shelf]:
         kind = self.page.kind
-        if self._collection is None or kind is Kind.TRACKS:
+        if self._collection is None or kind in (Kind.TRACKS, Kind.RECORDINGS):
             return []
         if kind is Kind.ARTISTS:
             return [Shelf("", Cell.ARTIST, self._all_artists() * self._scale)]

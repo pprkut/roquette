@@ -307,6 +307,35 @@ def track_quality(version: VersionText) -> str:
     return f"{version.format} {detail}".strip()
 
 
+# A track without its artists' ids counts as its album artists'.
+_ARTIST_TRACKS = """
+    SELECT id, title, trackdisambig FROM items
+    WHERE instr(mb_artistids, :artist)
+        OR (IFNULL(mb_artistids, '') = '' AND instr(mb_albumartistids, :artist))
+"""
+_UNKNOWN_TRACKS = """
+    SELECT id, title, trackdisambig FROM items
+    WHERE IFNULL(mb_artistids, '') = '' AND IFNULL(mb_albumartistids, '') = ''
+"""
+
+
+def read_artist_tracks(connection: sqlite3.Connection, artist: str) -> dict[int, str]:
+    """The titles of the tracks credited to the artist with this
+    MusicBrainz id, by the tracks' ids: on releases of others too. For "",
+    those of tracks without any artist's id. With what tells recordings of
+    the same title apart, as MusicBrainz has it: "Numb (live, 2003)"."""
+    sql = _ARTIST_TRACKS if artist else _UNKNOWN_TRACKS
+    found = {}
+    for item_id, name, disambig in connection.execute(
+        sql, {"artist": artist} if artist else {}
+    ):
+        title, note = _str(name), _str(disambig)
+        if note and _plain(note) not in _plain(title):
+            title = f"{title} ({note})"
+        found[_int(item_id)] = title
+    return found
+
+
 def read_version_text(
     connection: sqlite3.Connection, ids: Iterable[int]
 ) -> dict[int, VersionText]:

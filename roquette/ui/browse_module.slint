@@ -13,7 +13,8 @@ export { CellLink, GridCell, GridRow }
 
 // The Browse module's interface to roquette/ui/modules/browse.py.
 export global BrowseModule {
-    // The page shown: "artists", "releases", "artist", or "tracks", a
+    // The page shown: "artists", "releases", "artist" or "recordings",
+    // an artist's releases or recordings, or "tracks", a
     // release's or an artist's singletons'; the one of the first two
     // it was opened from; whether there's one to go back to.
     in property <string> page: "artists";
@@ -21,6 +22,9 @@ export global BrowseModule {
     in property <bool> can-go-back;
     callback show-top(page: string);
     callback back();
+    // An artist's recordings instead of its releases; whether it has any.
+    callback show-recordings(shown: bool);
+    in property <bool> has-recordings;
 
     // The filter's text, kept while the view isn't made.
     in-out property <string> query;
@@ -302,11 +306,70 @@ component Header inherits HorizontalLayout {
     }
 }
 
+// An artist's name, and whether its releases or its recordings are below.
+component ArtistHeader inherits VerticalLayout {
+    vertical-stretch: 0;
+    spacing: 4px;
+
+    HorizontalLayout {
+        padding-left: 12px;
+
+        Text {
+            text: BrowseModule.title;
+            overflow: elide;
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: BrowseModule.has-recordings ? 0px : 12px;
+        spacing: 6px;
+
+        if BrowseModule.has-recordings: Tab {
+            title: "Releases";
+            selected: BrowseModule.page == "artist";
+            clicked => {
+                BrowseModule.show-recordings(false);
+            }
+        }
+
+        if BrowseModule.has-recordings: Tab {
+            title: "Recordings";
+            selected: BrowseModule.page == "recordings";
+            clicked => {
+                BrowseModule.show-recordings(true);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: BrowseModule.status;
+            overflow: elide;
+            vertical-alignment: center;
+            font-size: 0.85rem;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+    }
+}
+
+// A release's tracks, an artist's singletons or its recordings.
 component TracksPage inherits VerticalLayout {
     // Ctrl+F: to the filter.
     callback find();
 
-    Header { }
+    if BrowseModule.page != "recordings": Header { }
+
+    if BrowseModule.page == "recordings": VerticalLayout {
+        vertical-stretch: 0;
+        padding: 6px;
+        // As far down as above the grid, below the filter that isn't there.
+        padding-top: 4px;
+
+        ArtistHeader { }
+    }
 
     Rectangle {
         height: 1px;
@@ -319,6 +382,7 @@ component TracksPage inherits VerticalLayout {
         current: ReleaseTracks.current;
         reveal: ReleaseTracks.reveal;
         track-details: true;
+        track-quality: BrowseModule.page == "tracks";
         can-rate: ReleaseTracks.can-rate;
         rate(row, rating) => {
             ReleaseTracks.rate(row, rating);
@@ -354,7 +418,7 @@ component TracksPage inherits VerticalLayout {
 // releases, a release's tracks.
 export component BrowseView inherits FocusScope {
     property <bool> on-top: BrowseModule.page == BrowseModule.top;
-    property <bool> on-tracks: BrowseModule.page == "tracks";
+    property <bool> on-tracks: BrowseModule.page == "tracks" || BrowseModule.page == "recordings";
     // Where a cell was clicked, in `pages`.
     property <Point> clicked-at;
 
@@ -516,18 +580,11 @@ export component BrowseView inherits FocusScope {
                         }
                     }
 
-                    // Lined up with the filter's text and the covers.
-                    VerticalLayout {
-                        padding-left: 12px;
-                        spacing: 4px;
+                    if BrowseModule.page == "artist": ArtistHeader { }
 
-                        if BrowseModule.page == "artist": Text {
-                            text: BrowseModule.title;
-                            overflow: elide;
-                            font-size: 1.5rem;
-                            font-weight: 600;
-                            color: Palette.foreground;
-                        }
+                    // Lined up with the filter's text and the covers.
+                    if BrowseModule.page != "artist": VerticalLayout {
+                        padding-left: 12px;
 
                         Text {
                             text: BrowseModule.status;

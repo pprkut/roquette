@@ -738,6 +738,11 @@ def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
         # Four cells a row: Pink Floyd is the last in the first.
         xdotool("key", "--delay", "50", "Down", "Right", "Right", "Right", "Return")
         shows("artist Pink Floyd")
+        # The tabs "Recordings" and "Releases", which has its place still.
+        xdotool("mousemove", "490", "90", "click", "1")
+        shows("recordings")
+        xdotool("mousemove", "390", "90", "click", "1")
+        shows("artist Pink Floyd")
         # The second: a click opens it.
         xdotool("mousemove", "620", "250", "click", "1")
         shows("tracks The Wall 0")

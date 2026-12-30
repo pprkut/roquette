@@ -5,11 +5,17 @@
 
 from pathlib import Path
 
+import beets.library
 import pytest
 
 from roquette.library.recordings import VersionText, track_quality
 from roquette.library.service import Collection
-from roquette.modules.tracklist import Tracklist, release_outline
+from roquette.modules.tracklist import (
+    Recordings,
+    Tracklist,
+    recordings_outline,
+    release_outline,
+)
 from roquette.modules.tree import Kind
 from tests.conftest import ARTIST_IDS, Library
 from tests.test_library_service import writable
@@ -182,6 +188,85 @@ def test_qualities_and_ratings(library: Library, beets_dir: Path) -> None:
         tracks = tracklist(setup, FLOYD, wall)
         assert tracks.track_id(0) is None
         assert (tracks.row(0).quality, tracks.row(0).rating) == ("", 0)
+        tracks.close()
+
+    run(main)
+
+
+def test_an_artists_recordings(library: Library) -> None:
+    items = library.items
+
+    async def main(setup: Setup) -> None:
+        found = await setup.service.artist_tracks(FLOYD)
+        # Of all its releases, and a singleton.
+        assert len(found) == 9
+        shown = recordings_outline(setup.collection, FLOYD, found)
+        assert shown is not None
+        tracks = Recordings(shown, setup.service, setup.loaded.append, "Pink Floyd")
+        tracks.titles = found
+        # By title; one in versions once, as the best of them.
+        assert titles(tracks) == [
+            "Echoes (live)",
+            "Have a Cigar",
+            "Hey You",
+            "In the Flesh?",
+            "Interstellar Drift",
+            "Is There Anybody Out There?",
+            "The Thin Ice",
+            "Wish You Were Here (single)",
+        ]
+        wish = items["Wish You Were Here (single)"]
+        assert tracks.tracks_of(7) == ([wish], False)
+        assert tracks.toggle(7) == (8, 3)
+        assert tracks.kind(8) is Kind.VERSION
+        # On its own release.
+        assert (
+            tracks.context(7).release == library.albums["Wish You Were Here", "single"]
+        )
+        assert tracks.context(0).release is None
+        # Not the versions': only the tracks have ids.
+        assert tracks.track_id(8) is None
+        tracks.close()
+        assert recordings_outline(setup.collection, "nobody", found) is None
+        assert recordings_outline(setup.collection, FLOYD, {}) is None
+        # Without any artist's id.
+        assert list(await setup.service.artist_tracks("")) == [items["Xtal"]]
+
+    run(main)
+
+
+def test_recordings_of_the_same_title(library: Library) -> None:
+    lib = beets.library.Library(str(library.path), str(library.music))
+    for name, title, disambig in [
+        ("Hey You", "Hey You", "live, 1980"),
+        ("The Thin Ice", "Hey You", ""),
+        ("In the Flesh?", "In the Flesh? (Live, 1980)", "live, 1980"),
+    ]:
+        item = lib.get_item(library.items[name])
+        assert item is not None
+        # On another's release, with its artist's id.
+        item.update(
+            {
+                "title": title,
+                "trackdisambig": disambig,
+                "mb_artistids": [ARTIST_IDS["Aphex Twin"]],
+            }
+        )
+        item.store()
+    lib._close()
+
+    async def main(setup: Setup) -> None:
+        aphex = ARTIST_IDS["Aphex Twin"]
+        found = await setup.service.artist_tracks(aphex)
+        assert found[library.items["Hey You"]] == "Hey You (live, 1980)"
+        assert found[library.items["The Thin Ice"]] == "Hey You"
+        # The title says it already.
+        assert found[library.items["In the Flesh?"]] == "In the Flesh? (Live, 1980)"
+        shown = recordings_outline(setup.collection, aphex, found)
+        assert shown is not None
+        tracks = Recordings(shown, setup.service, setup.loaded.append, "Aphex Twin")
+        tracks.titles = found
+        assert titles(tracks)[1:3] == ["Hey You", "Hey You (live, 1980)"]
         tracks.close()
 
     run(main)
