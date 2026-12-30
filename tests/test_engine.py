@@ -10,6 +10,7 @@ the queues fill as they do with a sound card; those tests take as long
 as their files play.
 """
 
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from roquette.playback.engine import (
     MAX_SKIPS,
     MAX_VOLUME,
     Engine,
+    change_state,
     configure_sink,
     make_sink,
     sizes_set,
@@ -827,6 +829,120 @@ def test_a_start_that_never_happens(
     recorder = run(scenario, Capture().sink)
     [error] = recorder.errors
     assert (error.source, error.problem) == (source, Problem.OTHER)
+
+
+class Stuck:
+    """Makes a pipeline's next stop wait until `release` is called."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.playbin: Any = engine._playbin
+        self.set_state = self.playbin.set_state
+        self.stopping = threading.Event()
+        self.released = threading.Event()
+        self.playbin.set_state = self.wait
+
+    def wait(self, state: Any) -> Any:
+        self.stopping.set()
+        self.released.wait(20)
+        return self.set_state(state)
+
+    def release(self) -> None:
+        self.released.set()
+
+
+@pytest.mark.parametrize("described", [False, True])
+def test_a_pipeline_that_does_not_stop(
+    tracks: list[Audio], monkeypatch: pytest.MonkeyPatch, described: bool
+) -> None:
+    """It's left behind: a new one plays what was asked for, at the same
+    volume, and the old one's end changes nothing."""
+    from gi.repository import Gst
+
+    monkeypatch.setattr(engine_module, "STOP_TIMEOUT", 0.1)
+    sources = sources_for(tracks)
+    capture = Capture()
+
+    async def scenario(engine: Engine, recorder: Recorder) -> None:
+        engine.volume = 0.5
+        engine.play(sources[0], paused=True)
+        await until(lambda: engine.state is State.PAUSED)
+        stuck, sink = Stuck(engine), engine._audio_sink()
+        engine.upcoming = SourceList(tuple(sources[1:3]))
+        start = time.monotonic()
+        engine.play(sources[1])
+        assert stuck.stopping.is_set()
+        assert time.monotonic() - start < 2
+        assert engine._playbin is not stuck.playbin
+        assert engine.volume == 0.5
+        if described:
+            # Its device is free for the new one.
+            assert engine._audio_sink() is not sink
+            assert sink.get_state(0).state == Gst.State.NULL
+        # What it still has to say isn't about what plays now.
+        entries = list(engine._entries)
+        engine._about_to_finish(stuck.playbin)
+        assert engine._entries == entries
+        stuck.release()
+        await recorder.finished
+        # It was only slow: it can be freed.
+        await until(lambda: stuck.playbin.get_state(0).state == Gst.State.NULL)
+
+    recorder = run(scenario, "fakesink" if described else capture.sink)
+    assert recorder.indices(sources) == [0, 1, 2]
+    assert recorder.errors == []
+    if not described:
+        # The first one was only paused: its first buffer may be there.
+        parts = [(tracks[1], gain_of(1) * 0.5), (tracks[2], gain_of(2) * 0.5)]
+        length = sum(len(audio.samples) for audio, _ in parts)
+        check(capture.samples[-length:], parts)
+
+
+def test_stop_and_a_new_sink_when_stuck(
+    tracks: list[Audio], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_module, "STOP_TIMEOUT", 0.1)
+    source = sources_for(tracks)[1]
+
+    async def scenario(engine: Engine, recorder: Recorder) -> None:
+        for change in (engine.stop, lambda: engine.set_sink("fakesink sync=true")):
+            engine.play(source, paused=True)
+            await until(lambda: engine.state is State.PAUSED)
+            stuck = Stuck(engine)
+            change()
+            assert engine._playbin is not stuck.playbin
+            stuck.release()
+        assert engine.sink_name() == "fakesink"
+        await until(lambda: engine.state is State.PAUSED)
+        assert engine.target is State.PAUSED
+        engine.play(source)
+        await recorder.finished
+
+    recorder = run(scenario, "fakesink")
+    assert recorder.errors == []
+
+
+def test_change_state() -> None:
+    """In time, or forgotten: taken to NULL when it gets there after all."""
+    release = threading.Event()
+    states: list[Any] = []
+
+    class Element:
+        def set_state(self, state: Any) -> None:
+            if state == "slow":
+                release.wait(20)
+            states.append(state)
+
+    assert change_state(Element(), "ready", 10)
+    assert states == ["ready"]
+    assert not change_state(Element(), "slow", 0.05)
+    assert states == ["ready"]
+    release.set()
+    end = time.monotonic() + 10
+    while len(states) < 3 and time.monotonic() < end:
+        time.sleep(0.005)
+    from gi.repository import Gst
+
+    assert states == ["ready", "slow", Gst.State.NULL]
 
 
 def test_configure_sink() -> None:
