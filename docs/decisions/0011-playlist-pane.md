@@ -85,7 +85,9 @@ would play (M3). Until a row's text is read, the row is empty.
   anchor (Ctrl+Shift adds them). A press on a selected row keeps the
   selection, so that it can be dragged together; released without a
   drag, the row is selected alone. A right click on a row that isn't
-  selected selects it before its menu opens.
+  selected selects it before its menu opens. Below the last row, the menu
+  has only what's about the playlist ("Show Current Track" and "Clear
+  Playlist"), and the selection stays.
 - **The keys**: Up, Down, Page Up and Down, Home and End move the focus
   and select the row, with Shift the rows from the anchor; Ctrl+A
   selects all.

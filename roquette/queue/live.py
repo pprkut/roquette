@@ -353,15 +353,17 @@ class LivePlaylist:
             return False
         return self._source is None or self._source.entry is not entry
 
-    def pick(self, entry: Entry, version: int) -> None:
+    def pick(self, entry: Entry, version: int, *, play: bool = False) -> None:
         """Pin the entry to the version of its recording with the id
-        `version`, once it's looked up."""
+        `version`, once it's looked up; and `play` it."""
 
         async def pick() -> None:
             items = await self.library.playlist_items([version])
             if items and entry in self.playlist and self.changeable(entry):
                 entry.item, entry.pinned = items[0], True
                 self._changed()
+                if play:
+                    self.play(entry)
 
         self._spawn(pick())
 

@@ -21,7 +21,9 @@ playlist.
 - An entry whose recording has several versions in the library has a
   triangle, which shows them below it (as Right and Left do); a click on
   one pins the entry to it, the menu's Use Best Version undoes that. The
-  playing entry keeps its version.
+  playing entry keeps its version. A version's menu is its track's, but
+  Play plays that version. Below the last row, the menu is only about the
+  playlist.
 - The entry playing is marked when the transport bar shows it, so a
   track that follows gapless is marked once it's heard; while nothing
   plays, the entry Play would play. The menu's Show Current Track
@@ -92,11 +94,15 @@ class PlaylistView:
         self._state = State.STOPPED
         # The recordings' versions the pane has.
         self._versions: Versions | None = None
+        # What the menu was opened on: an entry, and the version (its
+        # track's id) if it was a version's row.
+        self._menu: tuple[Entry, int | None] | None = None
 
         v = self.view
         v.press = self._press
         v.release = self._release
         v.menu_opened = self._menu_opened
+        v.menu_play = self._menu_play
         v.rate = self._rate
         v.rate_row = self._rate_row
         v.activate = self._activate
@@ -256,11 +262,36 @@ class PlaylistView:
             self._changed_rows(pane, pane.release(row, ctrl=ctrl, shift=shift))
 
     def _menu_opened(self, row: int) -> None:
-        pane = self.pane
-        if pane is not None:
-            self._changed_rows(pane, pane.select_for_menu(row))
-            self._show_menu_rating()
-            self.view.can_unpin = bool(self._pinned())
+        """On a row, or below the last one (-1), which leaves the selection
+        as it is."""
+        live, pane = self.live, self.pane
+        entry = pane.entry(row) if pane is not None else None
+        self._menu = None
+        self.view.menu_on_row = entry is not None
+        if live is None or pane is None or entry is None:
+            return
+        self._changed_rows(pane, pane.select_for_menu(row))
+        self._show_menu_rating()
+        self.view.can_unpin = bool(self._pinned())
+        version = pane.version(row)
+        # The one it plays anyway isn't picked, which would pin it.
+        other = version is not None and version[1] != live.playlist.version(entry).id
+        self._menu = entry, version[1] if version is not None and other else None
+        self.view.can_play = not other or live.changeable(entry)
+
+    def _menu_play(self) -> None:
+        """Play what the menu was opened on; the rows may have changed
+        since."""
+        live, pane = self.live, self.pane
+        if live is None or pane is None or self._menu is None:
+            return
+        entry, version = self._menu
+        if pane.index(entry) < 0:
+            return
+        if version is None:
+            live.play(entry)
+        else:
+            live.pick(entry, version, play=True)
 
     def _selected_tracks(self) -> list[int]:
         """The tracks of the entries selected, each once."""

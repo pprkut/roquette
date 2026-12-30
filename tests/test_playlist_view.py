@@ -26,7 +26,7 @@ from roquette.ui.playlist import (
     DraggedEntries,
     PlaylistView,
 )
-from tests.test_live import FakePlayer
+from tests.test_live import FakePlayer, playing
 from tests.test_transport import FakeRatings
 from tests.test_ui import FakeLibrary, stub_window
 
@@ -308,6 +308,7 @@ def test_before_the_live_playlist_is_there() -> None:
         v.rate_row(0, 5)
         v.toggle(0)
         v.pick(0)
+        v.menu_play()
         v.unpin()
         view.statistics_changed([1])
         view.changed()
@@ -507,6 +508,76 @@ def test_the_header_s_cover(tmp_path: Path) -> None:
         live.close()
 
     asyncio.run(main())
+
+
+def test_the_menu_of_a_version() -> None:
+    """Its track's, but Play plays that version."""
+
+    async def test(view: PlaylistView, live: LivePlaylist, player: FakePlayer) -> None:
+        live.versions = {4: (4, 5), 5: (4, 5)}
+        await added(view, 4, 6)
+        v = view.view
+        v.toggle(1)
+        first, second = live.playlist
+        # Rows: 0 the header, 1 track 4, 2 and 3 its versions, 4 track 6.
+        v.press(4, False, False)
+        v.menu_opened(3)
+        assert pane_of(view).selected == {first}
+        assert v.menu_on_row and v.can_play
+        v.menu_play()
+        await settled(view)
+        assert ids(live) == [5, 6] and first.pinned
+        source = playing(player)
+        assert source.playable is not None
+        assert (source.entry, source.playable.id) == (first, 5)
+        # It plays: only as the version it is.
+        player.start(source)
+        v.menu_opened(2)
+        assert not v.can_play
+        v.menu_opened(3)
+        assert v.can_play
+        v.menu_play()
+        await settled(view)
+        assert (len(player.played), ids(live)) == (2, [5, 6])
+        # Playing the version it has anyway doesn't pin it.
+        live.stop()
+        v.unpin()
+        await settled(view)
+        v.menu_opened(2)
+        v.menu_play()
+        await settled(view)
+        assert ids(live) == [4, 6] and not first.pinned
+        # The rows may have changed by the time Play is chosen.
+        v.menu_opened(4)
+        live.move([1], 0)
+        v.menu_play()
+        await settled(view)
+        assert playing(player).entry is second
+        v.menu_opened(0)
+        live.clear()
+        played = len(player.played)
+        v.menu_play()
+        await settled(view)
+        assert len(player.played) == played
+
+    run(test)
+
+
+def test_the_menu_below_the_rows() -> None:
+    async def test(view: PlaylistView, live: LivePlaylist, player: FakePlayer) -> None:
+        await added(view, 1, 2)
+        v = view.view
+        v.menu_opened(2)
+        assert v.menu_on_row
+        v.menu_opened(-1)
+        assert not v.menu_on_row
+        # The selection stays, and there's nothing to play.
+        assert pane_of(view).selected == {live.playlist[1]}
+        v.menu_play()
+        await settled(view)
+        assert player.played == []
+
+    run(test)
 
 
 def test_the_versions_of_a_recording() -> None:

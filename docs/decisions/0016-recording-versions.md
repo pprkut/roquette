@@ -60,7 +60,9 @@ at the dev library, with `just versions-report`.
   them, they aren't added at all. A recording that's already in the
   playlist is added again: that's as asked for.
 - **Versions are rows, not entries**: the keys, the selection and drops
-  pass over them.
+  pass over them. A version's context menu is its track's, except that
+  "Play" plays that version, and pins it if it's another than the track
+  has. It's disabled for the other versions of the track that's playing.
 - **In the tree, a track has its versions within it**, all of them, from
   whatever release and also those a search didn't find. Added from
   there, a version is pinned; the track itself isn't, so its best version
