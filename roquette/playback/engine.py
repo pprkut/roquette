@@ -51,6 +51,11 @@ Errors: a source that fails is reported and skipped. When it's the next
 one, opened while the audible one still plays, that one plays to its end
 first: the provider's source after the failed one is queued in its
 place, which GStreamer takes gaplessly.
+
+Stopping: playbin3 can deadlock when it's stopped just as it switches to
+the next file (docs/decisions/0004-playback-engine.md). So its state is
+taken down on a thread of its own, and a pipeline that doesn't get there
+soon is left behind for a new one (`_halt`).
 """
 
 import hashlib
@@ -120,6 +125,11 @@ _TAIL_CHECK = 0.25
 # same; it gets 30 s in all before playback stops.
 START_TIMEOUT = 5.0
 _START_TRIES = 3
+
+# Stopping the pipeline takes milliseconds. One that hasn't stopped after
+# this many seconds is stuck, or waits for a slow disk: it's replaced. The
+# event loop waits this long at most, twice when the sink is stuck too.
+STOP_TIMEOUT = 0.5
 
 
 @dataclass(eq=False, slots=True)
@@ -201,6 +211,8 @@ class Engine:
 
         # The sizes the sink's description sets, which stay.
         self._sizes_set = sizes_set(sink)
+        # As it was given: a description makes another one (`_abandon`).
+        self._sink_given = sink
         if isinstance(sink, str):
             sink = make_sink(sink)
         self._sink = sink
@@ -272,7 +284,8 @@ class Engine:
     def close(self) -> None:
         self._cancel_tail()
         self._cancel_start()
-        self._playbin.set_state(Gst.State.NULL)
+        if not change_state(self._playbin, Gst.State.NULL, STOP_TIMEOUT):
+            log.warning("GStreamer didn't stop")
         self._unwatch_bus()
 
     def _build(self) -> None:
@@ -312,14 +325,45 @@ class Engine:
         """
         log.info("a state change failed; making a new pipeline")
         volume = self.volume
-        self._playbin.set_state(Gst.State.NULL)
+        if self._halt(Gst.State.NULL):
+            # The sink goes to the new pipeline.
+            self._playbin.set_property("audio-sink", None)
+            self._replace(volume)
+
+    def _replace(self, volume: float) -> None:
+        """Make a new pipeline with `self._sink`, in place of the old one."""
         self._unwatch_bus()
-        # The sink goes to the new pipeline.
-        self._playbin.set_property("audio-sink", None)
         self._build()
         self.volume = volume
         if self._loop is not None:
             self._watch_bus()
+
+    def _halt(self, state: Any) -> bool:
+        """Take the pipeline down to `state`, READY or NULL, which stops the
+        streaming threads; never while holding the lock, which they take.
+        False if it got stuck: there's a new one then, in NULL."""
+        volume = self.volume
+        if change_state(self._playbin, state, STOP_TIMEOUT):
+            return True
+        log.warning("GStreamer didn't stop; making a new pipeline")
+        self._abandon(volume)
+        return False
+
+    def _abandon(self, volume: float) -> None:
+        """Leave the pipeline, which is stuck, behind for a new one. It
+        can't be freed, unless it was only slow (`change_state`)."""
+        # The sinks go down first, so this one isn't what's stuck. In NULL
+        # it closes the device, which the new one may need for itself.
+        sink = self._audio_sink()
+        if sink is not None:
+            change_state(sink, Gst.State.NULL, STOP_TIMEOUT)
+        if isinstance(self._sink_given, str):
+            self._sink = make_sink(self._sink_given)
+        elif self._sink is not None:
+            parent = self._sink.get_parent()
+            if parent is not None:
+                parent.remove(self._sink)
+        self._replace(volume)
 
     def _watch_bus(self) -> None:
         self._bus_fd = self._bus.get_pollfd().fd
@@ -396,7 +440,7 @@ class Engine:
 
     def stop(self) -> None:
         """Stop and forget the source; the audio device is closed."""
-        self._playbin.set_state(Gst.State.NULL)
+        self._halt(Gst.State.NULL)
         self._reset()
         self._target = State.STOPPED
         self._set_state(State.STOPPED)
@@ -511,7 +555,7 @@ class Engine:
         """Play through another sink: an element, a description (see
         `make_sink`) or None for autoaudiosink's choice. What plays goes
         on where it was."""
-        self._sizes_set = sizes_set(sink)
+        sizes, given = sizes_set(sink), sink
         if isinstance(sink, str):
             sink = make_sink(sink)
         reopen = None
@@ -530,7 +574,8 @@ class Engine:
                 reopen = (entry, position, restart)
         # Only in NULL (or READY) does playbin take another sink; NULL
         # closes the device.
-        self._playbin.set_state(Gst.State.NULL)
+        self._halt(Gst.State.NULL)
+        self._sizes_set, self._sink_given = sizes, given
         self._sink = sink
         self._playbin.set_property("audio-sink", sink)
         if reopen is None:
@@ -583,9 +628,7 @@ class Engine:
         restart: bool = False,
     ) -> None:
         self._starts += 1
-        # READY stops the streaming threads; never while holding the lock,
-        # which they take.
-        self._playbin.set_state(Gst.State.READY)
+        self._halt(Gst.State.READY)
         # What's left on the bus is about what played before.
         while self._bus.pop() is not None:
             pass
@@ -1038,6 +1081,9 @@ class Engine:
         return uri
 
     def _about_to_finish(self, playbin: Any) -> None:
+        if playbin is not self._playbin:
+            # One that was left behind (`_abandon`).
+            return
         with self._lock:
             if self._eos or not self._entries:
                 return
@@ -1067,6 +1113,9 @@ class Engine:
         )
 
     def _probe(self, pad: Any, info: Any) -> Any:
+        if pad is not self._gain_pad:
+            # Of a pipeline that was left behind (`_abandon`).
+            return Gst.PadProbeReturn.DROP
         event = info.get_event()
         kind = event.type
         if kind == Gst.EventType.STREAM_START:
@@ -1163,7 +1212,7 @@ class Engine:
         return Gst.PadProbeReturn.OK
 
     def _first_buffer(self, pad: Any, info: Any) -> Any:
-        if self._awaiting is not None:
+        if pad is self._gain_pad and self._awaiting is not None:
             entry, _ = self._awaiting
             self._awaiting = None
             # No tags came: the fallback gain stays.
@@ -1200,6 +1249,32 @@ class Engine:
                     self._playbin, Gst.Structure.new_empty(_GAIN_MESSAGE)
                 )
             )
+
+
+def change_state(element: Any, state: Any, timeout: float) -> bool:
+    """Take `element` down to `state` on a thread of its own; False if it
+    didn't get there within `timeout` seconds. Its caller is to forget it
+    then: if it gets there later after all, it's taken to NULL, so it can
+    be freed."""
+    done = threading.Event()
+    lock = threading.Lock()
+    late = False
+
+    def run() -> None:
+        element.set_state(state)
+        with lock:
+            done.set()
+            forgotten = late
+        if forgotten:
+            element.set_state(Gst.State.NULL)
+
+    # A daemon: a stuck one mustn't keep the process from exiting.
+    threading.Thread(target=run, name="roquette stop", daemon=True).start()
+    if done.wait(timeout):
+        return True
+    with lock:
+        late = not done.is_set()
+    return not late
 
 
 def _sink_in(container: Any) -> Any:

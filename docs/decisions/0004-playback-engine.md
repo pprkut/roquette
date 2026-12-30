@@ -86,8 +86,8 @@ That window matters three ways:
 With all cores busy (six busy loops on four), playbin3 sometimes stays in
 READY with PLAYING pending and posts nothing, within a few starts of a
 short file; with no Python callbacks at all too, so it's GStreamer's.
-Without load, 160 starts in a row never did. GStreamer 1.28 hasn't been
-tried under load.
+Without load, 160 starts in a row never did. 1.28.10 does it too: 17 of
+2,006 starts, with twelve players on eight cores (2026-12-30).
 
 ### A track change that never finishes
 
@@ -111,7 +111,7 @@ name a fix.
 decodebin3 probe on the multiqueue's output holds it and waits for a
 lock of libgstplayback's. (Without debug symbols the functions in
 libgstplayback aren't named; one of two backtraces had `set_state`
-waiting elsewhere, in a pad's removal.) First seen as `stop()` hanging
+waiting elsewhere, in a pad's removal. The cause is below.) First seen as `stop()` hanging
 under load; then on CI's 1.28.2, as the next track was started
 (`test_track_gain_out_of_order`, 2026-12-23).
 
@@ -120,16 +120,67 @@ under load; then on CI's 1.28.2, as the next track was started
   a hundred restarts or so; with a single file, 15,104 were fine.
 - In real time it's rare: one in 1,895 restarts, of 0.9 s files, with 24
   players at once.
-- `set_state` runs on the event loop's thread, so **the window freezes**,
+- `set_state` ran on the event loop's thread, so **the window froze**,
   rather than only the music stopping: when a track is skipped or
   stopped near its end, once the next one is queued. Not seen in use.
+- `tests/test_playback.py::test_the_same_file_twice` hit it now and then
+  under load, which looked like a crash in `pthread_mutex_lock`: that was
+  the tests' watchdog (`tests/audio.py`) aborting the stuck run. Its files
+  are so short that the end comes before the start has settled, and the
+  engine restarts with the next one queued. That test in a loop, in twelve
+  processes, got stuck in every one of them, after 0 to 325 rounds.
 
 `scripts/gst-gapless-deadlock.py` reproduces both without roquette
 (plain playbin3, `about-to-finish`, a fakesink), the second with
-`--restart`: run them again with a newer GStreamer, and with them in hand
-report the second upstream. Until then the engine's tests that hit it end
-the test run after their timeout, printing every thread's stack
-(`tests/audio.py`), rather than hang.
+`--restart`: run them again with a newer GStreamer.
+
+**The cause** (2026-12-30, from the stacks and the source of 1.28.10,
+`gst/playback/gsturidecodebin3.c`): two threads take the same locks in
+opposite order.
+
+- The thread that calls `set_state` holds uridecodebin3's state lock and,
+  taking its children down, waits for the stream lock of a pad, to stop
+  the pad's streaming thread.
+- That streaming thread is the next file's, in `uri_src_block_probe`, with
+  its pad's stream lock and the `PLAY_ITEMS_LOCK` held. The file before has
+  been read to its end, so it switches to its own
+  (`switch_and_activate_input_locked`), and frees the source of the one
+  before: `free_source_item`, `free_source_handler`, which takes
+  uridecodebin3's **state lock** (`GST_STATE_LOCK`).
+
+`set_state` stuck in a pad's removal is the same: decodebin3 has been taken
+down already, and `db_pad_removed_cb` (`check_output_group_id`) waits for
+the `PLAY_ITEMS_LOCK`, which the same streaming thread holds. By the source,
+`gst_uri_decode_bin3_change_state` can get stuck on that lock as well, as it
+sets `shutdown`; that wasn't seen.
+
+There's a check for it: `change_state` sets `shutdown` and wakes the probe.
+But the probe looks at it only after having waited for the file before to
+end (`g_cond_wait`), not when that has ended already.
+
+- **For a fix in GStreamer**: checking `shutdown` before the switch too
+  narrows it, but a switch that has begun still needs the state lock. The
+  source would have to be freed without it, or later, from another thread
+  (`gst_element_call_async`), once the locks are let go. Not tried.
+- **Not reported upstream yet**, nor found there: one web search, not the
+  issue tracker's own. The nearest was gstreamer!5982, "playbin3: Fix
+  deadlock while selecting streams going to playing", another one.
+- **Tried from outside, not enough**: dropping the next file's stream-start
+  after the multiqueues while `set_state` runs. 6 of 8 processes still got
+  stuck, though later: the switch comes with the first buffer. Holding that
+  one back as well would need probes that know much of uridecodebin3's
+  inside. Taking the urisourcebins down first, without the state lock, was
+  ruled out by reading: their probe may be waiting for `shutdown`, which
+  only uridecodebin3's own state change sets.
+
+**The engine survives it** instead (`Engine._halt`): it takes the pipeline
+down on a thread of its own, and one that hasn't stopped after 0.5 s is
+left behind for a new one, with a sink of its own; the old sink is closed,
+as an ALSA device may be open only once. What a stuck pipeline uses is lost
+until roquette ends. One that was only slow (a disk that spins up) goes to
+NULL when it gets there, and is freed. The loop above, twelve processes
+again: 85 restarts got stuck in 2,179 rounds, and every round went on, with
+exactly the samples it should have.
 
 ### Memory per track
 
@@ -381,8 +432,8 @@ music, on the desktop.
     of playsink's queue; larger buffers would need a different
     pipeline.
   - playbin3 can deadlock when it's stopped or restarted with the next
-    file queued, which freezes the window (see "A track change that never
-    finishes"); not reported upstream yet.
+    file queued (see "A track change that never finishes"): the engine
+    goes on with a new pipeline after 0.5 s; not reported upstream yet.
   - playbin3 1.24 grows by 0.1 MiB a track, 1.28 doesn't (see "Memory
     per track"); on a system with 1.24, as Ubuntu 24.04 has, a long run
     grows.
