@@ -13,7 +13,7 @@ from roquette.library.config import load_plugins, read_config
 from roquette.library.database import ReadLibrary, open_reader, open_writer
 from roquette.library.index import load_index
 from roquette.library.query import QueryError, Stopped, parse, query_ids
-from tests.conftest import Library
+from tests.conftest import PLAYLIST_QUERY, Library
 
 # Flexible attributes: the roquette plugin's, and one no plugin types.
 FLEXIBLE: dict[str, dict[str, object]] = {
@@ -192,4 +192,5 @@ def test_the_tracks_of_a_playlist(library: Library, beets_dir: Path) -> None:
         reader = open_reader(settings)
         found = thread.submit(query_ids, reader, "playlist:Mine").result()
         thread.submit(reader._close).result()
-    assert set(names(library, found)) == {"Xtal", "Hey You"}
+    expected = {"Xtal", "Hey You"} if PLAYLIST_QUERY else set()
+    assert set(names(library, found)) == expected

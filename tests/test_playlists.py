@@ -24,7 +24,7 @@ from roquette.playlists import files
 from roquette.playlists.config import PlaylistsConfig, SmartPlaylist
 from roquette.playlists.files import PlaylistError, PlaylistExists, Row, SavedPlaylist
 from roquette.threads import Inbox
-from tests.conftest import Library
+from tests.conftest import PLAYLIST_QUERY, Library
 
 
 def add_config(beets_dir: Path, text: str) -> None:
@@ -279,7 +279,8 @@ def test_saved_playlists(library: Library, beets_dir: Path) -> None:
         contents = await service.saved_playlist(path, collection)
         assert contents == (ids, flags, 0)
         # What beets' plugin finds.
-        assert sorted(await service.query("playlist:Mine")) == sorted(set(ids))
+        found = sorted(await service.query("playlist:Mine"))
+        assert found == (sorted(set(ids)) if PLAYLIST_QUERY else [])
         with pytest.raises(PlaylistExists):
             await service.save_playlist("Mine", saved)
         await service.save_playlist("Mine", saved[:1], replace=True)
@@ -327,7 +328,8 @@ def test_beets_keeps_the_files_current(library: Library, beets_dir: Path) -> Non
 
     run(save)
     listed = beet(beets_dir, "ls", "-f", "$title", "playlist:Mine")
-    assert sorted(listed.split("\n")) == ["", "Hey You", "Something", "Xtal"]
+    found = ["Hey You", "Something", "Xtal"] if PLAYLIST_QUERY else []
+    assert sorted(listed.splitlines()) == found
     before = saved[0].read_bytes()
     beet(beets_dir, "move", "title:=~hey you")
     # `beet remove --delete` tells the plugin before the file is gone, so

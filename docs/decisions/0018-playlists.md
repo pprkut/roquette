@@ -42,8 +42,9 @@ own.
 
 - **Paths as the plugin expects them**: relative to the music directory
   (or what `relative_to` says), absolute for files that aren't below it.
-  `beet ls playlist:name` finds the tracks, and with `auto: yes` beets
-  changes the paths when it moves files. Both are tested with beets itself.
+  `beet ls playlist:name` finds the tracks (from beets 2.15 on, see below),
+  and with `auto: yes` beets changes the paths when it moves files. Both are
+  tested with beets itself.
 - **Whether an entry is pinned to its version** is a comment line before
   it, which other players and beets ignore. Every entry has one: when
   beets takes out a deleted file it leaves the comment, which would else
@@ -104,6 +105,11 @@ own.
 Browse. The plugin makes its paths relative to the music directory while it
 builds the SQL, and beets only knows that directory in a context Roquette
 hadn't set at that point. Fixed, with a test.
+
+With beets 2.14, the oldest Roquette runs with, it still finds nothing, in
+`beet ls` neither: that version compares absolute paths with the relative
+ones in the database. 2.15 is right. The module itself doesn't use the
+query and works with both.
 
 ## Measurements
 
