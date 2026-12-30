@@ -92,6 +92,11 @@ its menu, dragging or its page's buttons. The second click of a
 double-click does nothing: it would open or play what the new page has at
 that place. A right click selects the cell without opening it.
 
+A click on an artist's name below a release's cover opens the artist's
+page, for each of the artists if there are several. If the release
+credits them under other names than the library knows them by, the whole
+credit opens the first one's.
+
 ### The grid
 
 - **The view model places the rows** (`roquette/modules/grid.py`). Slint's

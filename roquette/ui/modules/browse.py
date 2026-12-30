@@ -5,7 +5,8 @@
 covers, and a page for each (`roquette.modules.browse`), in
 `browse_module.slint`.
 
-A click (or Return) opens a cell's page; its context menu
+A click (or Return) opens a cell's page, one on an artist's name below
+a release's cover that artist's; a cell's context menu
 appends, plays next or replaces, and a cell dragged to the playlist is
 appended, as the tree's rows. A release's tracks are the tree's rows too
 (`roquette.ui.tree_rows`), in the global `ReleaseTracks`.
@@ -160,6 +161,9 @@ class GridModel(LazyModel):
             "cover": cover.image,
             # Until the text arrives, as a cover that's loading.
             "has-cover": cover.has_cover or not cell.read,
+            "links": slint.ListModel(
+                [{"before": link.before, "name": link.name} for link in cell.links]
+            ),
         }
 
 
@@ -253,6 +257,7 @@ class BrowseModule(Module):
         v.resized = self._resized
         v.select = self._select
         v.activate = self._activate
+        v.activate_link = self._activate_link
         v.navigate = self._navigate
         v.menu = self._menu
         v.drag_data = self._drag_data
@@ -512,6 +517,11 @@ class BrowseModule(Module):
         # Once the click is over: opening the page takes away the cell
         # that is telling of it.
         page = self.browse.page_of(cell)
+        asyncio.get_running_loop().call_soon(self._open, page)
+
+    def _activate_link(self, cell: int, link: int) -> None:
+        """An artist's name below a cover was clicked."""
+        page = self.browse.artist_page(cell, link)
         asyncio.get_running_loop().call_soon(self._open, page)
 
     def _menu(self, cell: int, action: str) -> None:

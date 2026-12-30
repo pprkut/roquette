@@ -193,6 +193,28 @@ def test_a_release_of_two_artists_and_singletons(library: Library) -> None:
     run(main)
 
 
+def test_the_artists_below_a_cover(library: Library) -> None:
+    async def main(setup: Setup, module: BrowseModule) -> None:
+        v = module.view
+        module._show_top(Kind.RELEASES)
+        row = module.model.row_data(1)
+        assert row is not None
+        links = list(next(iter(row["cells"]))["links"])
+        assert [link["name"] for link in links] == ["Pink Floyd", "Aphex Twin"]
+        module._select(0)
+        module._activate_link(0, 1)
+        await asyncio.sleep(0)
+        assert (v.page, v.title) == ("artist", "Aphex Twin")
+        # Back to the release it was opened from.
+        module._back()
+        assert (v.page, v.current) == ("releases", 0)
+        module._activate_link(0, 2)
+        await asyncio.sleep(0)
+        assert v.page == "releases"
+
+    run(main)
+
+
 def test_what_cells_and_pages_add(library: Library) -> None:
     async def main(setup: Setup, module: BrowseModule) -> None:
         calls = setup.actions.calls
