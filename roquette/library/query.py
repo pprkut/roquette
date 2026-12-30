@@ -85,7 +85,7 @@ def _parsed(
 def parse(library: beets.library.Library, text: str) -> Query:
     """Parse a query; the plugins must be loaded."""
     parsed, sort = _parsed(library, text, Item)
-    where, subvals, slow = _split(parsed)
+    where, subvals, slow = _split(library, parsed)
     order, order_subvals, slow_sort = _order(sort)
     return Query(
         text,
@@ -149,7 +149,7 @@ def query_releases(
     that of `order` where it has none or leaves it open. Blocking, and
     stopped as `query_ids`."""
     parsed, sort = _parsed(library, text, Album)
-    where, subvals, slow = _split(parsed)
+    where, subvals, slow = _split(library, parsed)
     join = Album.relation_join if parsed.field_names & Album.other_db_fields else ""
     # A release once, however many of its tracks match.
     sql = (
@@ -227,9 +227,18 @@ def _sorted(
 
 
 def _split(
-    parsed: dbquery.Query,
+    library: beets.library.Library, parsed: dbquery.Query
 ) -> tuple[str | None, Sequence[Any], dbquery.Query | None]:
     """The SQL clause of a query and the part only Python can match."""
+    # The `playlist` plugin's query makes its paths relative to the music
+    # directory, as they're stored, when it's asked for its clause.
+    with library.music_dir_context():
+        return _clauses(parsed)
+
+
+def _clauses(
+    parsed: dbquery.Query,
+) -> tuple[str | None, Sequence[Any], dbquery.Query | None]:
     where, subvals = parsed.clause()
     if where is not None:
         return where, subvals, None

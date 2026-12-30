@@ -4,6 +4,7 @@
 """beets queries as ids from SQL."""
 
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -173,3 +174,22 @@ def test_slow_queries_stop(reader: ReadLibrary) -> None:
 def test_invalid_queries(reader: ReadLibrary, text: str) -> None:
     with pytest.raises(QueryError):
         parse(reader, text)
+
+
+def test_the_tracks_of_a_playlist(library: Library, beets_dir: Path) -> None:
+    """The `playlist` plugin's query, on the reader's own thread: beets
+    knows the music directory only on the one that opened the library."""
+    config = beets_dir / "config.yaml"
+    text = config.read_text(encoding="utf-8")
+    config.write_text(
+        text.replace("info]", "info, playlist]") + "playlist: {playlist_dir: .}\n",
+        encoding="utf-8",
+    )
+    (beets_dir / "Mine.m3u").write_text("Xtal.flac\nHey You.flac\n", encoding="utf-8")
+    settings = read_config()
+    load_plugins()
+    with ThreadPoolExecutor(1) as thread:
+        reader = open_reader(settings)
+        found = thread.submit(query_ids, reader, "playlist:Mine").result()
+        thread.submit(reader._close).result()
+    assert set(names(library, found)) == {"Xtal", "Hey You"}
