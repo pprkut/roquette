@@ -13,10 +13,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import beets
 import beets.library
 import pytest
 from beets import config, plugins
 from beets.util import cached_classproperty
+
+# beets 2.14 compares the absolute paths of a playlist with those in the
+# database, which are relative to the music directory: `playlist:name` finds
+# nothing there, in `beet ls` neither.
+PLAYLIST_QUERY = tuple(map(int, beets.__version__.split(".")[:2])) >= (2, 15)
 
 
 @dataclass(frozen=True)

@@ -167,7 +167,7 @@ Roquette shows them whether the plugins are enabled or not::
 
 Playlists are saved in ``playlist.playlist_dir``, only if ``writable`` is set (see
 above), with paths as the ``playlist`` plugin expects them: ``beet ls
-playlist:name`` finds their tracks, and with the plugin's ``auto`` beets changes the
+playlist:name`` finds their tracks (with beets 2.15 or later), and with the plugin's ``auto`` beets changes the
 paths when it moves files. The smart playlists' queries run in Roquette, on the
 library as it is: the files ``beet splupdate`` makes aren't needed.
 
