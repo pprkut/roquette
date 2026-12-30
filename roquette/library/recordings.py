@@ -295,6 +295,18 @@ def _lossy_bitrate(version: VersionText) -> str:
     return f"{round(version.bitrate / 1000):,} kbit/s"
 
 
+def track_quality(version: VersionText) -> str:
+    """A track's format, and how it's sampled: "FLAC 16 bit / 44.1 kHz".
+    A lossy one has its bitrate instead of the bit depth, which says
+    nothing about it: "MP3 320 kbit/s / 44.1 kHz"."""
+    if version.format in LOSSLESS:
+        detail = _sampling(version)
+    else:
+        parts = (_lossy_bitrate(version), sampling(0, version.samplerate))
+        detail = " / ".join(part for part in parts if part)
+    return f"{version.format} {detail}".strip()
+
+
 def read_version_text(
     connection: sqlite3.Connection, ids: Iterable[int]
 ) -> dict[int, VersionText]:

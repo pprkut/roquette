@@ -82,7 +82,7 @@ All releases can also be shown in one grid, or only those of one section.
 ### A release's page
 
 The cover (200 px), the artists (each opens their page), the dates, types
-and disambiguation, how many tracks, their length, media and quality, the
+and disambiguation, how many tracks, their length and media, the
 label, catalogue number, country and barcode, the genres, and when it was
 added; then buttons to append, play next and replace the playlist.
 
@@ -91,7 +91,11 @@ tree's view model for an outline of one release, without the rows around
 it. Media with their titles, the artists of tracks where they differ, a
 track's versions within it, the keys, the context menu and dragging are
 the same code (`roquette/ui/tree_rows.py`, `tree_list.slint`). The media
-are expanded at first. Lengths are lined up at the colon, in the Tree and
+are expanded at first. Unlike in the tree, each track has its format, bit
+depth and sample rate (a lossy one its bitrate instead of the bit depth),
+as they can differ within a release, and its rating, which a click on the
+stars sets as in the playlist. The Tree is for finding music and stays
+narrow. Lengths are lined up at the colon, in the Tree and
 the playlist too.
 
 ### Adding to the playlist

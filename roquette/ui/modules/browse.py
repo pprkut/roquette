@@ -20,7 +20,7 @@ while (`roquette.modules.host.DROP_AFTER`).
 import asyncio
 import sqlite3
 import sys
-from collections.abc import Callable, Coroutine, Iterable
+from collections.abc import Callable, Coroutine, Iterable, Sequence
 from typing import Any
 
 import slint
@@ -172,6 +172,23 @@ class ReleaseRows(TreeRows):
     def __init__(self, services: Services, ui: ModuleUi, browse: Browse) -> None:
         super().__init__(services, ui, ui.window.ReleaseTracks)
         self._browse = browse
+        self.view.can_rate = services.library.writable
+        self.view.rate = lambda row, rating: self._rate(
+            self.model.tree_row(row), rating
+        )
+
+    def _rate(self, row: int, rating: int) -> None:
+        """The stars of a track were clicked."""
+        library = self.services.library
+        if isinstance(self.tree, Tracklist) and library.writable:
+            track = self.tree.track_id(row)
+            if track is not None:
+                library.rate([track], rating)
+
+    def rated(self, ids: Iterable[int]) -> None:
+        if isinstance(self.tree, Tracklist):
+            for row in self.tree.rated(ids):
+                self.model.row_changed(row)
 
     def show(self, tracks: Tracklist) -> None:
         if self.tree is not None and self.tree is not tracks:
@@ -294,6 +311,10 @@ class BrowseModule(Module):
         self.browse.drop_text()
         if self.rows is not None:
             self.rows.drop_rows()
+
+    def rated(self, ids: Sequence[int]) -> None:
+        if self.rows is not None:
+            self.rows.rated(ids)
 
     def close(self) -> None:
         self.search.cancel()

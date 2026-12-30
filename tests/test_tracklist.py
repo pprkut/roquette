@@ -3,11 +3,17 @@
 
 """The tracks of a release's page in Browse, on the test library."""
 
+from pathlib import Path
+
+import pytest
+
+from roquette.library.recordings import VersionText, track_quality
 from roquette.library.service import Collection
 from roquette.modules.tracklist import Tracklist, release_outline
 from roquette.modules.tree import Kind
 from tests.conftest import ARTIST_IDS, Library
-from tests.test_tree import Setup, run, titles
+from tests.test_library_service import writable
+from tests.test_tree import Setup, run, titles, until
 
 FLOYD = ARTIST_IDS["Pink Floyd"]
 
@@ -119,6 +125,63 @@ def test_the_library_changes(library: Library) -> None:
             "  Is There Anybody Out There?",
         ]
         assert tracks.current == 2
+        tracks.close()
+
+    run(main)
+
+
+@pytest.mark.parametrize(
+    ("sampled", "expected"),
+    [
+        (("FLAC", 24, 96000, 2_800_000), "FLAC 24 bit / 96 kHz"),
+        # The bit depth says nothing about a lossy one.
+        (("AAC", 16, 44100, 256_000), "AAC 256 kbit/s / 44.1 kHz"),
+        (("MP3", 0, 0, 0), "MP3"),
+        (("", 0, 0, 0), ""),
+    ],
+)
+def test_the_quality_of_a_track(
+    sampled: tuple[str, int, int, int], expected: str
+) -> None:
+    version = VersionText(1, "Album", "", "", "Title", "Artist", *sampled, 60.0)
+    assert track_quality(version) == expected
+
+
+def test_qualities_and_ratings(library: Library, beets_dir: Path) -> None:
+    writable(beets_dir)
+    hits = library.albums["Hits", "compilation"]
+    various = ARTIST_IDS["Various Artists"]
+
+    async def main(setup: Setup) -> None:
+        service = setup.service
+        tracks = tracklist(setup, various, hits, "Various Artists")
+        assert [tracks.row(r).quality for r in range(2)] == [
+            "MP3 320 kbit/s / 44.1 kHz",
+            "FLAC 16 bit / 44.1 kHz",
+        ]
+        assert [tracks.row(r).rating for r in range(2)] == [0, 0]
+        first = tracks.track_id(0)
+        assert first is not None
+        assert tracks.track_id(-1) is tracks.track_id(99) is None
+        changed: list[list[int]] = []
+        service.on_rated = lambda ids: changed.append(tracks.rated(ids))
+        service.rate([first], 7)
+        # Right away, and once it's in the database.
+        assert changed == [[0]]
+        assert [tracks.row(r).rating for r in range(2)] == [7, 0]
+        await until(lambda: not service._rating)
+        tracks.statistics.refresh()
+        assert tracks.row(0).rating == 7
+        # Not one on this page.
+        service.rate([library.items["Hey You"]], 3)
+        assert changed[1:] == [[]]
+        await until(lambda: not service._rating)
+        tracks.close()
+        # A medium is no track.
+        wall = library.albums["The Wall", "album"]
+        tracks = tracklist(setup, FLOYD, wall)
+        assert tracks.track_id(0) is None
+        assert (tracks.row(0).quality, tracks.row(0).rating) == ("", 0)
         tracks.close()
 
     run(main)

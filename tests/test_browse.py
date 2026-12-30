@@ -591,7 +591,6 @@ DETAILS = ReleaseDetails(
     tracks=26,
     length=4863.0,
     media=("CD",),
-    quality=("FLAC 16 bit / 44.1 kHz", "MP3 320 kbit/s"),
 )
 
 
@@ -601,7 +600,7 @@ def test_a_releases_header() -> None:
     assert header.artists == ((FLOYD, "Pink Floyd"),)
     assert header.lines == (
         "1994 (first released 1979-11-30) · Album + Live · remaster",
-        "26 tracks · 1:21:03 · CD · FLAC 16 bit / 44.1 kHz, MP3 320 kbit/s",
+        "26 tracks · 1:21:03 · CD",
         "Harvest SHDW 411 · GB · 077774603621",
         "Rock, Art Rock",
         "Added 2020-09-13",
@@ -633,7 +632,7 @@ def test_a_releases_dates(
 def test_a_header_with_little_known() -> None:
     details = ReleaseDetails(
         "Demo", "Friends", "", (), (0, 0, 0), (0, 0, 0), "", "", "", "", (), 0.0,
-        None, 1, 61.0, (), (),
+        None, 1, 61.0, (),
     )  # fmt: skip
     header = release_header(details, {"": "Unknown"})
     # The artist without ids, as the release has it.

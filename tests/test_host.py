@@ -41,6 +41,9 @@ class Recorder(Module):
     def context_changed(self, context: Context | None) -> None:
         self.log.append(("context", context))
 
+    def rated(self, ids: Sequence[int]) -> None:
+        self.log.append(("rated", ids))
+
     def close(self) -> None:
         self.log.append(("closed", None))
 
@@ -141,6 +144,15 @@ def test_only_the_module_shown_gets_updates() -> None:
     host.show("b")
     host.show("a")
     assert logs["a"] == [("hidden", None), ("shown", None)]
+
+
+def test_all_modules_hear_of_ratings() -> None:
+    """A hidden one too: it has no other way to know."""
+    host, logs, _ = make_host()
+    host.open(LIBRARY, cast(Any, "first"))
+    host.show("b")
+    host.rated([1, 2])
+    assert logs["a"][-1] == logs["b"][-1] == ("rated", [1, 2])
 
 
 def test_the_context_follows_the_selection_or_playback() -> None:
