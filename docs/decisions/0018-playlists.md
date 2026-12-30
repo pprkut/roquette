@@ -108,11 +108,12 @@ hadn't set at that point. Fixed, with a test.
 ## Measurements
 
 `just measure`'s script under Xvfb (FemtoVG on llvmpipe) on the fake
-library, 11,800 tracks and 800 releases, in the container: M12 (ba9eaf3)
-and M13 (1ae4c73), one run each, idle for 8 s after 5 s. The two were
-measured side by side while idle and scrolling with the software renderer,
-one after the other scrolling with FemtoVG. The startup is the median of 12
-starts of each in turns, with the software renderer.
+library, 11,800 tracks and 800 releases, in the container: M13 (1ae4c73)
+and M12 with what followed it (master at the time, #66), one run each, idle
+for 8 s after 5 s. The two were measured side by side while idle and while
+scrolling with the software renderer, one after the other while scrolling
+with FemtoVG. The startup is the median of 12 starts of each in turns, with
+the software renderer.
 
 | variant | what | M12 | M13 |
 |---|---|---|---|
