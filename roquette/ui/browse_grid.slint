@@ -4,6 +4,13 @@
 import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
+// An artist's name in a cell's detail (roquette.modules.browse.Link).
+export struct CellLink {
+    // The detail up to the name.
+    before: string,
+    name: string,
+}
+
 // A cell of the grid (roquette.modules.browse.CellText).
 export struct GridCell {
     title: string,
@@ -11,6 +18,7 @@ export struct GridCell {
     // Empty until it's loaded; `has-cover` is false if there's none.
     cover: image,
     has-cover: bool,
+    links: [CellLink],
 }
 
 // A row of the grid: a shelf's title and how many cells it has, or the
@@ -59,7 +67,12 @@ component Cell inherits Rectangle {
     callback selected();
     // A click, at this position in the window.
     callback clicked(position: Point);
+    // A click on an artist's name.
+    callback link-clicked(link: int, position: Point);
     callback menu(action: string);
+
+    // The link under the mouse, which `touch` doesn't see there.
+    property <int> hovered-link: -1;
 
     width: Theme.cover-cell-width;
     height: Theme.cover-cell-height;
@@ -70,7 +83,7 @@ component Cell inherits Rectangle {
         width: parent.width - 8px;
         height: parent.height - 8px;
         border-radius: Theme.selection-radius;
-        background: root.is-current ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
+        background: root.is-current ? Theme.selection(root.focused) : touch.has-hover || root.hovered-link >= 0 ? Theme.hover : transparent;
         border-width: root.is-current && root.focused ? 1px : 0px;
         border-color: Theme.selection-border;
     }
@@ -112,6 +125,11 @@ component Cell inherits Rectangle {
             allow-copy: true;
 
             touch := TouchArea {
+                changed has-hover => {
+                    if self.has-hover {
+                        root.hovered-link = -1;
+                    }
+                }
                 clicked => {
                     root.clicked({
                         x: self.absolute-position.x + self.mouse-x,
@@ -123,6 +141,58 @@ component Cell inherits Rectangle {
                         root.selected();
                         menu-area.show({ x: self.mouse-x, y: self.mouse-y });
                     }
+                }
+            }
+
+            // Over the names in `detail`, which is one text so that it's
+            // elided as one.
+            for link[number] in root.cell.links: TouchArea {
+                // An empty text has a width too.
+                property <length> start: link.before == "" ? 0px : before.preferred-width;
+
+                x: detail.x + self.start;
+                y: detail.y;
+                width: max(0px, min(name.preferred-width, detail.width - self.start));
+                height: detail.height;
+                mouse-cursor: pointer;
+                changed has-hover => {
+                    if self.has-hover {
+                        root.hovered-link = number;
+                    } else if root.hovered-link == number {
+                        root.hovered-link = -1;
+                    }
+                }
+                clicked => {
+                    root.link-clicked(number, {
+                        x: self.absolute-position.x + self.mouse-x,
+                        y: self.absolute-position.y + self.mouse-y,
+                    });
+                }
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        root.selected();
+                        menu-area.show({ x: self.x + self.mouse-x, y: self.y + self.mouse-y });
+                    }
+                }
+
+                // Only measured.
+                before := Text {
+                    visible: false;
+                    text: link.before;
+                    font-size: detail.font-size;
+                }
+
+                name := Text {
+                    visible: false;
+                    text: link.name;
+                    font-size: detail.font-size;
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Palette.foreground;
+                    visible: parent.has-hover;
                 }
             }
         }
@@ -164,7 +234,7 @@ component Cell inherits Rectangle {
             color: Palette.foreground;
         }
 
-        Text {
+        detail := Text {
             text: root.cell.detail;
             overflow: elide;
             font-size: 0.85rem;
@@ -194,8 +264,10 @@ export component CoverGrid inherits FocusScope {
     callback resized();
     callback select(index: int);
     callback activate(index: int);
+    // An artist's name in the cell's detail was clicked.
+    callback activate-link(index: int, link: int);
     // A cell was clicked, at this position in the window; `select` and
-    // `activate` follow.
+    // `activate` or `activate-link` follow.
     callback clicked(position: Point);
     callback menu(index: int, action: string);
     // A navigation key: "left", "right", "up", "down", "page-up",
@@ -277,6 +349,12 @@ export component CoverGrid inherits FocusScope {
                     root.clicked(position);
                     root.select(self.index);
                     root.activate(self.index);
+                }
+                link-clicked(link, position) => {
+                    root.focus();
+                    root.clicked(position);
+                    root.select(self.index);
+                    root.activate-link(self.index, link);
                 }
                 menu(action) => {
                     root.menu(self.index, action);

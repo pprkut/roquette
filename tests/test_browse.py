@@ -15,6 +15,7 @@ from roquette.modules.browse import (
     Found,
     Grouping,
     Kind,
+    Link,
     Page,
     Sort,
     release_header,
@@ -131,6 +132,22 @@ def test_all_releases_in_sections(library: Library) -> None:
         assert browse.summary() == "6 releases"
         cell = browse.cell(0)
         assert cell.detail == "Pink Floyd & Aphex Twin · 1994"
+        assert [(link.before, link.name) for link in cell.links] == [
+            ("", "Pink Floyd"),
+            ("Pink Floyd & ", "Aphex Twin"),
+        ]
+        assert browse.artist_page(0, 0) == Page(Kind.ARTIST, FLOYD)
+        assert browse.artist_page(0, 1) == Page(Kind.ARTIST, cell.links[1].artist)
+        assert browse.open(Page(Kind.ARTIST, cell.links[1].artist))
+        assert browse.name() == "Aphex Twin"
+        assert browse.back()
+        for nothing in [(0, 2), (0, -1), (-1, 0), (99, 0)]:
+            assert browse.artist_page(*nothing) is None
+        # Credited under a name that isn't the artist's.
+        album_id = library.albums["The Wall", "album"]
+        links = browse._links("The Floyd · 1979", "The Floyd", album_id)
+        assert links == (Link("", "The Floyd", FLOYD),)
+        assert browse._links("1979", "", album_id) == ()
         assert browse.groupings() == [
             Grouping.SECTIONS,
             Grouping.TOGETHER,
@@ -235,7 +252,12 @@ def test_an_artists_page(library: Library) -> None:
         }
         # Its artist where it isn't only this one.
         assert browse.cell(0).detail == "1994 · Pink Floyd & Aphex Twin"
+        # The other one is a link.
+        assert [(link.before, link.name) for link in browse.cell(0).links] == [
+            ("1994 · Pink Floyd & ", "Aphex Twin")
+        ]
         assert browse.cell(1).detail == "1979"
+        assert browse.cell(1).links == ()
         singletons = browse.cell(4)
         assert (singletons.detail, singletons.release) == ("1 track", 0)
         assert browse.page_of(4) == Page(Kind.TRACKS, FLOYD)

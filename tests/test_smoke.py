@@ -767,6 +767,9 @@ def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
         # The tab "Releases".
         xdotool("mousemove", "517", "20", "click", "1")
         shows("releases")
+        # The artist's name below the cover of The Wall.
+        xdotool("mousemove", "390", "340", "click", "1")
+        shows("artist Pink Floyd")
     finally:
         process.terminate()
         process.wait(timeout=20)

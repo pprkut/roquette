@@ -144,6 +144,15 @@ class Shelf:
     refs: array[int] = field(default_factory=lambda: array("I"))
 
 
+class Link(NamedTuple):
+    """An artist's name in a cell's detail, which opens their page."""
+
+    # The detail up to the name, which says where the name is.
+    before: str
+    name: str
+    artist: str
+
+
 class CellText(NamedTuple):
     title: str
     detail: str
@@ -152,6 +161,7 @@ class CellText(NamedTuple):
     cover: Path | None
     # The release's text is there: until then it may have a cover.
     read: bool
+    links: tuple[Link, ...] = ()
 
 
 class GridRow(NamedTuple):
@@ -484,7 +494,37 @@ class Browse:
         elif text.albumartist != self.name():
             parts.append(text.albumartist)
         detail = " · ".join(part for part in parts if part)
-        return CellText(text.title, detail, album_id, cover, read)
+        links = self._links(detail, text.albumartist, album_id)
+        return CellText(text.title, detail, album_id, cover, read, links)
+
+    def _links(self, detail: str, credit: str, album_id: int) -> tuple[Link, ...]:
+        """The artists credited with the release, where the detail has
+        their names; not the one whose page is shown."""
+        # The credit is the first or the last part of the detail.
+        first = self.page.kind is Kind.RELEASES
+        if not credit or not (first or detail.endswith(credit)):
+            return ()
+        start = 0 if first else len(detail) - len(credit)
+        end = start + len(credit)
+        credited = self.credited(album_id)
+        links = []
+        at = start
+        for artist, name in credited.items():
+            found = detail.find(name, at, end) if name else -1
+            if found >= 0:
+                links.append(Link(detail[:found], name, artist))
+                at = found + len(name)
+        if not links and credited:
+            # Credited under another name: all of it is the first one's.
+            links.append(Link(detail[:start], credit, next(iter(credited))))
+        return tuple(link for link in links if link.artist != self.page.artist)
+
+    def artist_page(self, cell: int, link: int) -> Page | None:
+        """The page that a link in a cell's detail opens."""
+        if not 0 <= cell < self.grid.cells:
+            return None
+        links = self.cell(cell).links
+        return Page(Kind.ARTIST, links[link].artist) if 0 <= link < len(links) else None
 
     def wait_for_cover(self, cells: Iterable[int], album_id: int) -> None:
         """The cells show the release's cover once it's loaded."""

@@ -6,10 +6,10 @@ import { Theme } from "theme.slint";
 import { AutoscrollTimer } from "autoscroll.slint";
 import { CoverBox } from "cover_box.slint";
 import { Icon, Icons } from "icons.slint";
-import { CoverGrid, GridCell, GridRow } from "browse_grid.slint";
+import { CellLink, CoverGrid, GridCell, GridRow } from "browse_grid.slint";
 import { TreeList, TreeRow } from "tree_list.slint";
 
-export { GridCell, GridRow }
+export { CellLink, GridCell, GridRow }
 
 // The Browse module's interface to roquette/ui/modules/browse.py.
 export global BrowseModule {
@@ -50,6 +50,7 @@ export global BrowseModule {
     callback resized();
     callback select(index: int);
     callback activate(index: int);
+    callback activate-link(index: int, link: int);
     callback navigate(key: string);
     // "open", "append", "play-next" or "replace".
     callback menu(index: int, action: string);
@@ -564,6 +565,9 @@ export component BrowseView inherits FocusScope {
                     }
                     activate(index) => {
                         BrowseModule.activate(index);
+                    }
+                    activate-link(index, link) => {
+                        BrowseModule.activate-link(index, link);
                     }
                     navigate(key) => {
                         BrowseModule.navigate(key);
