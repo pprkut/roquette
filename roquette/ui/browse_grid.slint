@@ -52,11 +52,13 @@ component ShelfTitle inherits HorizontalLayout {
 
 component Cell inherits Rectangle {
     in property <GridCell> cell;
-    in property <bool> selected;
+    in property <bool> is-current;
     in property <bool> focused;
     in property <data-transfer> drag-data;
-    callback clicked();
-    callback double-clicked();
+    // A right click, which opens the menu.
+    callback selected();
+    // A click, at this position in the window.
+    callback clicked(position: Point);
     callback menu(action: string);
 
     width: Theme.cover-cell-width;
@@ -68,8 +70,8 @@ component Cell inherits Rectangle {
         width: parent.width - 8px;
         height: parent.height - 8px;
         border-radius: Theme.selection-radius;
-        background: root.selected ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
-        border-width: root.selected && root.focused ? 1px : 0px;
+        background: root.is-current ? Theme.selection(root.focused) : touch.has-hover ? Theme.hover : transparent;
+        border-width: root.is-current && root.focused ? 1px : 0px;
         border-color: Theme.selection-border;
     }
 
@@ -111,14 +113,14 @@ component Cell inherits Rectangle {
 
             touch := TouchArea {
                 clicked => {
-                    root.clicked();
-                }
-                double-clicked => {
-                    root.double-clicked();
+                    root.clicked({
+                        x: self.absolute-position.x + self.mouse-x,
+                        y: self.absolute-position.y + self.mouse-y,
+                    });
                 }
                 pointer-event(event) => {
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
-                        root.clicked();
+                        root.selected();
                         menu-area.show({ x: self.mouse-x, y: self.mouse-y });
                     }
                 }
@@ -192,6 +194,9 @@ export component CoverGrid inherits FocusScope {
     callback resized();
     callback select(index: int);
     callback activate(index: int);
+    // A cell was clicked, at this position in the window; `select` and
+    // `activate` follow.
+    callback clicked(position: Point);
     callback menu(index: int, action: string);
     // A navigation key: "left", "right", "up", "down", "page-up",
     // "page-down", "home" or "end".
@@ -260,14 +265,17 @@ export component CoverGrid inherits FocusScope {
                 x: column * Theme.cover-cell-width;
                 y: 0px;
                 cell: cell;
-                selected: self.index == root.current;
+                is-current: self.index == root.current;
                 focused: root.has-focus;
                 drag-data: root.drag-data(self.index, cell.title, cell.detail);
-                clicked => {
+                selected => {
                     root.focus();
                     root.select(self.index);
                 }
-                double-clicked => {
+                clicked(position) => {
+                    root.focus();
+                    root.clicked(position);
+                    root.select(self.index);
                     root.activate(self.index);
                 }
                 menu(action) => {

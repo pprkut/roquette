@@ -87,8 +87,10 @@ are expanded at first.
 ### Adding to the playlist
 
 As in the tree: whole releases are pinned to their versions, singletons
-aren't. A double-click opens a cell instead of playing it, so playing a
-release takes its menu, dragging or its page's buttons.
+aren't. A click opens a cell instead of playing it, so playing a release takes
+its menu, dragging or its page's buttons. The second click of a
+double-click does nothing: it would open or play what the new page has at
+that place. A right click selects the cell without opening it.
 
 ### The grid
 

@@ -346,9 +346,20 @@ component TracksPage inherits VerticalLayout {
 export component BrowseView inherits FocusScope {
     property <bool> on-top: BrowseModule.page == BrowseModule.top;
     property <bool> on-tracks: BrowseModule.page == "tracks";
+    // Where a cell was clicked, in `pages`.
+    property <Point> clicked-at;
 
     focus-on-click: false;
     focus-on-tab-navigation: false;
+
+    // Runs while another click makes a double-click, as in stars.slint.
+    double-click := Timer {
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+        }
+    }
 
     // To the filter, which is on the top pages: from another, back to
     // the one it was opened from.
@@ -446,7 +457,7 @@ export component BrowseView inherits FocusScope {
             }
         }
 
-        Rectangle {
+        pages := Rectangle {
             vertical-stretch: 1;
 
             // Always there, for the grid's size and the focus.
@@ -532,6 +543,14 @@ export component BrowseView inherits FocusScope {
                             self.focus();
                         }
                     }
+                    clicked(position) => {
+                        root.clicked-at = {
+                            x: position.x - pages.absolute-position.x,
+                            y: position.y - pages.absolute-position.y,
+                        };
+                        double-click.running = true;
+                        double-click.restart();
+                    }
                     resized => {
                         BrowseModule.columns = self.columns;
                         BrowseModule.visible-height = self.visible-height;
@@ -562,6 +581,15 @@ export component BrowseView inherits FocusScope {
                 find => {
                     root.find();
                 }
+            }
+
+            // Takes the second click of a double-click, which would open
+            // or play what the new page has there.
+            if double-click.running: TouchArea {
+                x: root.clicked-at.x - self.width / 2;
+                y: root.clicked-at.y - self.height / 2;
+                width: 16px;
+                height: 16px;
             }
         }
     }
