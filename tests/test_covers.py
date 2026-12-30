@@ -187,3 +187,25 @@ def test_cache_keeps_its_minimum() -> None:
     for key in range(3):
         cache.put(key, "big", 1000)
     assert len(cache) == 3
+
+
+def test_a_cover_asked_for_again_as_it_is_delivered(tmp_path: Path) -> None:
+    path = tmp_path / "cover.png"
+    Image.new("RGB", (8, 8), "red").save(path)
+    delivered: list[str] = []
+    twice = threading.Event()
+
+    def deliver(key: str, pixels: Pixels | None) -> None:
+        delivered.append(key)
+        if len(delivered) == 1:
+            # It was dropped right away, and is shown again.
+            loader.request(key, path)
+        else:
+            twice.set()
+
+    loader = CoverLoader(8, None, deliver)
+    try:
+        loader.request("cover", path)
+        assert twice.wait(10)
+    finally:
+        loader.close()

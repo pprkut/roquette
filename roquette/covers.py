@@ -214,11 +214,12 @@ class CoverLoader[K: Hashable]:
                 pixels: Pixels | None = load_cover(path, self.size, self._thumbnails)
             except Exception:
                 pixels = None
-            # Delivered before it's no longer loading, so a request for it
-            # in between can't load it again.
-            self._deliver(key, pixels)
+            # No longer loading before it's delivered: once it is, it may be
+            # dropped and asked for again, which would be ignored. At worst
+            # a request in between loads it twice.
             with self._wake:
                 self._loading = None
+            self._deliver(key, pixels)
 
 
 class ImageCache[K: Hashable, V]:
