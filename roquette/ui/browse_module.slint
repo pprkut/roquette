@@ -80,6 +80,8 @@ export global ReleaseTracks {
     in property <int> current: -1;
     in property <int> reveal;
     in-out property <length> content-y;
+    // The view stays where it is, whether it shows `current` or not.
+    in property <bool> held;
     callback select(row: int);
     callback toggle(row: int);
     callback activate(row: int);
@@ -383,6 +385,7 @@ component TracksPage inherits VerticalLayout {
         current: ReleaseTracks.current;
         reveal: ReleaseTracks.reveal;
         content-y <=> ReleaseTracks.content-y;
+        held: ReleaseTracks.held;
         track-details: true;
         track-quality: BrowseModule.page == "tracks";
         can-rate: ReleaseTracks.can-rate;

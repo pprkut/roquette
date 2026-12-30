@@ -14,7 +14,7 @@ its best version, with all of them within it.
 from array import array
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import replace
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from roquette.library.grouping import fold
 from roquette.library.recordings import track_quality
@@ -24,6 +24,7 @@ from roquette.modules.host import Context
 from roquette.modules.rows import BLOCK, RowText
 from roquette.modules.tree import (
     _VERSION,
+    Key,
     Kind,
     Outline,
     Texts,
@@ -119,6 +120,15 @@ def recordings_outline(
     )
 
 
+class TracksLeft(NamedTuple):
+    """How a page's tracks were left: the rows expanded, the one selected,
+    and how far the view was scrolled down."""
+
+    expanded: frozenset[Key]
+    selected: Key | None
+    y: float
+
+
 class Tracklist(Tree):
     # Its media and tracks aren't within a row.
     _release_depth = -1
@@ -141,6 +151,16 @@ class Tracklist(Tree):
         )
         super().__init__(shown.collection, texts, rows_loaded, shown=shown)
         self.expand_all()
+
+    def left(self, y: float) -> TracksLeft:
+        return TracksLeft(frozenset(self._expanded), self._selected(), y)
+
+    def restore(self, left: TracksLeft) -> None:
+        """The rows are as they were left."""
+        self._expanded.clear()
+        self._expanded.update(left.expanded)
+        self._lay_out()
+        self.current = self.row_of(left.selected) if left.selected is not None else -1
 
     def show_again(self, shown: Outline, albumartist: str) -> None:
         """The library changed: the rows show their text from before until

@@ -43,6 +43,7 @@ from roquette.modules.host import Context, Module, Services
 from roquette.modules.tracklist import (
     Recordings,
     Tracklist,
+    TracksLeft,
     recordings_outline,
     release_outline,
 )
@@ -199,11 +200,29 @@ class ReleaseRows(TreeRows):
             for row in self.tree.rated(ids):
                 self.model.row_changed(row)
 
-    def show(self, tracks: Tracklist) -> None:
+    def show(self, tracks: Tracklist, y: float | None = None) -> None:
+        """Scrolled down to `y`, whether that shows the row selected or
+        not; None: as the view is, or to the row selected."""
         if self.tree is not None and self.tree is not tracks:
             self.tree.close()
         self.set_tree(tracks)
         self._show()
+        self.view.held = y is not None
+        if y is not None:
+            self.view.content_y = -y
+
+    def left(self) -> TracksLeft | None:
+        if not isinstance(self.tree, Tracklist):
+            return None
+        return self.tree.left(max(0.0, -self.view.content_y))
+
+    def _select(self, row: int) -> None:
+        self.view.held = False
+        super()._select(row)
+
+    def _navigate(self, key: str, page: int) -> None:
+        self.view.held = False
+        super()._navigate(key, page)
 
     def clear(self) -> None:
         """No page of tracks is shown."""
@@ -258,6 +277,9 @@ class BrowseModule(Module):
         self.rows: ReleaseRows | None = None
         # The page whose tracks are shown, and its release's details.
         self._tracks_of: Page | None = None
+        # The page was just opened: its tracks are shown as they were left,
+        # or from the first on.
+        self._arrived = False
         self._details: ReleaseDetails | None = None
         self.search: Search[Found | None] = Search(self._run, self._found, self._failed)
         # The filter's error, shown instead of how much the page has.
@@ -391,33 +413,42 @@ class BrowseModule(Module):
 
     # The pages
 
+    def _leave(self) -> None:
+        """Another page may be shown: keep how this one's tracks are."""
+        if self.browse.page == self._tracks_of and self.rows is not None:
+            left = self.rows.left()
+            # Not while they are still being read.
+            if left is not None:
+                self.browse.tracks = left
+
     def _show_top(self, kind: Kind) -> None:
+        self._leave()
         self.browse.show_top(kind)
+        self._arrived = True
         self._show_page()
         if self.browse.can_go_back:
             # An artist's or a release's, as when it was opened.
-            self._opened()
+            self._selected()
 
     def _show_recordings(self, shown: bool) -> None:
+        self._leave()
         self.browse.show_recordings(shown)
+        self._arrived = True
         self._show_page()
-        self._opened()
+        self._selected()
 
     def _open(self, page: Page | None) -> None:
+        self._leave()
         if page is not None and self.browse.open(page):
+            self._arrived = True
             self._show_page()
-            self._opened()
+            self._selected()
 
     def _back(self) -> None:
         if self.browse.back():
+            self._arrived = True
             self._show_page()
-            self._opened()
-
-    def _opened(self) -> None:
-        """Another page is shown: its tracks from the first on."""
-        if self.rows is not None:
-            self.rows.view.content_y = 0.0
-        self._selected()
+            self._selected()
 
     def _open_artist(self, number: int) -> None:
         """The artist `number` of those credited with the page's release."""
@@ -559,7 +590,13 @@ class BrowseModule(Module):
     def _selected(self) -> None:
         """The cell selected, or else the page, is the context of the
         modules that follow the selection."""
-        browse = self.browse
+        browse, rows = self.browse, self.rows
+        if browse.page == self._tracks_of and rows is not None:
+            tracks = rows.tree
+            if tracks is not None and tracks.current >= 0:
+                # A row that was selected when the page was left.
+                rows._selected()
+                return
         page = browse.page_of(browse.current) or browse.page
         self.services.select(browse.context(page))
 
@@ -633,13 +670,14 @@ class BrowseModule(Module):
         page, collection = self.browse.page, self.collection
         if page.kind is Kind.RECORDINGS and collection is not None:
             self._details = None
-            if page != self._tracks_of and self.rows is not None:
+            if (self._arrived or page != self._tracks_of) and self.rows is not None:
                 self.rows.clear()
             self._tracks_of = page
             self._spawn(self._read_recordings(page, collection))
             return
         if page.kind is not Kind.TRACKS or collection is None:
             self._tracks_of = None
+            self._arrived = False
             self._details = None
             if self.rows is not None:
                 self.rows.clear()
@@ -652,14 +690,15 @@ class BrowseModule(Module):
         if self.rows is None:
             self.rows = ReleaseRows(self.services, self.ui, self.browse)
         tracks = self.rows.tree
-        if page == self._tracks_of and isinstance(tracks, Tracklist):
+        again = page == self._tracks_of and not self._arrived
+        if again and isinstance(tracks, Tracklist):
             tracks.show_again(shown, artist)
+            self.rows.show(tracks)
         else:
             library, loaded = self.services.library, self.rows.model.rows_loaded
-            tracks = Tracklist(shown, library, loaded, artist)
             self._show_header(Header("", (), ()))
+            self._show_new(Tracklist(shown, library, loaded, artist))
         self._tracks_of = page
-        self.rows.show(tracks)
         if not page.release:
             self._details = None
             self._show_header(singletons_header(collection, page.artist))
@@ -691,11 +730,25 @@ class BrowseModule(Module):
         if isinstance(tracks, Recordings):
             tracks.titles = titles
             tracks.show_again(shown, name)
+            self.rows.show(tracks)
         else:
             library, loaded = self.services.library, self.rows.model.rows_loaded
             tracks = Recordings(shown, library, loaded, name)
             tracks.titles = titles
-        self.rows.show(tracks)
+            self._show_new(tracks)
+
+    def _show_new(self, tracks: Tracklist) -> None:
+        """The tracks of a page that's opened: as they were left, or from
+        the first on."""
+        assert self.rows is not None
+        left = self.browse.tracks
+        if left is not None:
+            tracks.restore(left)
+        self._arrived = False
+        self.rows.show(tracks, left.y if left is not None else 0.0)
+        if tracks.current >= 0:
+            # The context again, after the page's.
+            self.rows._selected()
 
     async def _read_details(self, page: Page) -> None:
         found = await self._read(
