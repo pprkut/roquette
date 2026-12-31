@@ -97,13 +97,19 @@ def read_playlists_config(config: confuse.LazyConfig) -> PlaylistsConfig:
 
 def _replacements(view: confuse.Subview) -> list[tuple[re.Pattern[str], str]]:
     """What beets replaces in the names of files."""
-    try:
-        return [
-            (re.compile(pattern), replacement or "")
-            for pattern, replacement in view.get(dict).items()
-        ]
-    except re.error as error:
-        raise confuse.ConfigValueError(f"{view.name}: {error}") from error
+    found = []
+    for pattern, replacement in view.get(dict).items():
+        try:
+            compiled = re.compile(pattern)
+            # Its groups are only looked at when it's used.
+            compiled.sub(replacement or "", "")
+        # Those that aren't text, and names of groups there aren't.
+        except (re.error, TypeError, IndexError) as error:
+            raise confuse.ConfigValueError(
+                f"{view.name}: {pattern!r}: {replacement!r}: {error}"
+            ) from error
+        found.append((compiled, replacement or ""))
+    return found
 
 
 def _generated(
