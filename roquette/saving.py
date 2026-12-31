@@ -35,7 +35,9 @@ def write_atomically(
     blocking. Only the user can read it, unless it isn't `private`: then
     it's as other programs make files, or as the one before was."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    # Not all of a long name: the temporary file's would be too long.
+    prefix = f".{path.name[:40]}."
+    descriptor, temporary = tempfile.mkstemp(prefix=prefix, dir=path.parent)
     written = Path(temporary)
     try:
         if not private:
