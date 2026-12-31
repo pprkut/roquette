@@ -756,6 +756,12 @@ One milestone each, in an order decided at the time:
   (see M4) aren't quieter than the rest; off by default, with a
   look-ahead so it doesn't change passages that wouldn't clip (S2
   rejected `rglimiter`'s soft knee for that).
+- Upstream (Slint): submenus open 500 ms after they're pointed at, which
+  is noticeable with "Add to Playlist". It's hard-coded in Slint's popup
+  menus (`open-sub-menu-after-timeout` in
+  `internal/compiler/widgets/common/menus.slint`, 1.19.1b1 and master in
+  December 2026). A click or the right arrow key opens them at once.
+  Shorten it there, to about 200 ms; nothing to work around in roquette.
 
 ## Conventions
 
