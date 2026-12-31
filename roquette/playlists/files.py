@@ -43,7 +43,12 @@ class PlaylistError(LibraryError):
 
 
 class PlaylistExists(PlaylistError):
-    """There is a playlist with the name, not to be replaced unasked."""
+    """There is a playlist with the name, not to be replaced unasked: the
+    one at `path`."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"there is a playlist “{title_of(path)}”")
+        self.path = path
 
 
 class PlaylistChanged(PlaylistError):
@@ -129,6 +134,11 @@ def last_changed(config: PlaylistsConfig) -> list[SavedPlaylist]:
 def _shown(name: str) -> str:
     """A file's name as text: one that isn't UTF-8 can't be shown as it is."""
     return os.fsencode(name).decode(errors="replace")
+
+
+def title_of(path: Path) -> str:
+    """A playlist's title, if no other has the same without its suffix."""
+    return _shown(without_suffix(path.name))
 
 
 def _bytes(path: Path) -> bytes:
@@ -236,14 +246,10 @@ def file_of(config: PlaylistsConfig, name: str) -> Path:
 
 
 def write(
-    config: PlaylistsConfig,
-    name: str,
-    files: Sequence[tuple[bytes, bool]],
-    *,
-    replace: bool = False,
+    config: PlaylistsConfig, name: str, files: Sequence[tuple[bytes, bool]]
 ) -> Written:
-    """Save a playlist of the files (absolute), each pinned or not, under
-    a name; over the one there is only with `replace`."""
+    """Save a new playlist of the files (absolute), each pinned or not,
+    under a name; raises `PlaylistExists` if there is one."""
     rows, left_out = _new_rows(config, files)
     try:
         path = file_of(config, name)
@@ -251,8 +257,20 @@ def write(
     except OSError as error:
         # The name is too long.
         raise _not_saved(name.strip(), error) from error
-    if exists and not replace:
-        raise PlaylistExists(f"there is a playlist “{without_suffix(path.name)}”")
+    if exists:
+        raise PlaylistExists(path)
+    _save(path, data_of(rows, (), ()))
+    return Written(path, left_out)
+
+
+def replace(
+    config: PlaylistsConfig, path: Path, files: Sequence[tuple[bytes, bool]]
+) -> Written:
+    """As `write`, over the playlist at `path`: a name may be another
+    one's too (`file_of`)."""
+    if path in config.generated:
+        raise PlaylistError(f"“{title_of(path)}” is a smart playlist's file")
+    rows, left_out = _new_rows(config, files)
     _save(path, data_of(rows, (), ()))
     return Written(path, left_out)
 
@@ -273,8 +291,7 @@ def overwrite(path: Path, data: bytes, before: bytes) -> None:
     """Save a playlist that was edited, if its file still is what it was
     `before`; raises `PlaylistChanged`."""
     if _bytes(path) != before:
-        name = _shown(without_suffix(path.name))
-        raise PlaylistChanged(f"“{name}” was changed by another program")
+        raise PlaylistChanged(f"“{title_of(path)}” was changed by another program")
     _save(path, data)
 
 
@@ -284,7 +301,7 @@ def _save(path: Path, data: bytes) -> None:
         # Into the file a link is to.
         write_atomically(path.resolve(), text, errors="surrogateescape", private=False)
     except OSError as error:
-        raise _not_saved(_shown(without_suffix(path.name)), error) from error
+        raise _not_saved(title_of(path), error) from error
 
 
 def _not_saved(name: str, error: OSError) -> PlaylistError:

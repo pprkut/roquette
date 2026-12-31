@@ -6,6 +6,7 @@ service, with a stand-in for the Slint window."""
 
 import asyncio
 import dataclasses
+import os
 import sqlite3
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -395,6 +396,15 @@ def test_saving_the_live_playlist(library: Library, lists: Path) -> None:
         v.select(1)
         assert v.question == ""
         v.menu(0, "save")
+        # Nor if it's saved under another name instead.
+        v.save("Other")
+        assert v.question == ""
+        await settled(module)
+        assert v.notice == "Saved “Other”"
+        v.answer(True)
+        await settled(module)
+        assert (lists / "Evening.m3u").read_bytes() == before
+        v.menu(0, "save")
         live.append((b"/one\ntwo.flac", False))
         v.answer(True)
         await settled(module)
@@ -641,6 +651,29 @@ def test_dragging_tracks_of_a_smart_playlist(library: Library, lists: Path) -> N
             drag = view.drag_data(1, 0, "").user_data
             assert isinstance(drag, DraggedEntries)
             assert drag.tracks().every is every
+
+    run(test)
+
+
+def test_saving_over_one_with_a_similar_name(library: Library, lists: Path) -> None:
+    """The playlist chosen is replaced, not another its name could be."""
+    spaced = write(lists, " Evening.m3u", "Xtal")
+    raw = lists / os.fsdecode(b"\xe9t\xe9.m3u")
+    write(lists, raw.name, "Xtal")
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        before = (lists / "Evening.m3u").read_bytes()
+        setup.actions.live.append((b"/new.flac", False))
+        for path, title in ((spaced, " Evening"), (raw, "\ufffdt\ufffd")):
+            v.menu(titles(module).index(title), "save")
+            assert v.question == f"Save the active playlist over “{title}”?"
+            v.answer(True)
+            await settled(module)
+            assert v.notice == f"Saved “{title}”"
+            assert lines(path) == ["/new"]
+            assert v.title == title
+        assert (lists / "Evening.m3u").read_bytes() == before
 
     run(test)
 

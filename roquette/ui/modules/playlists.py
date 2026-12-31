@@ -39,9 +39,13 @@ from roquette.modules.playlists import (
     context_of,
     summary,
 )
-from roquette.playlists.config import without_suffix
 from roquette.playlists.contents import Contents
-from roquette.playlists.files import PlaylistExists, SavedPlaylist, Written
+from roquette.playlists.files import (
+    PlaylistExists,
+    SavedPlaylist,
+    Written,
+    title_of,
+)
 from roquette.playlists.watch import PlaylistsWatch
 from roquette.queue.playlist import Entry
 from roquette.queue.versions import Versions
@@ -452,8 +456,7 @@ class PlaylistsModule(Module):
         elif action != "save":
             self._add(selected, action)
         elif isinstance(selected, SavedPlaylist):
-            # With its suffix: there may be another one with its name.
-            self._ask_to_save(selected.path.name)
+            self._ask_to_save(selected)
 
     def _add(self, playlist: Playlist | None, action: str) -> None:
         if playlist is None or self.collection is None:
@@ -514,15 +517,21 @@ class PlaylistsModule(Module):
     # Saving the live playlist
 
     def _save(self, name: str) -> None:
-        self._write(name, replace=False)
+        # One asked before is about another name.
+        self._answer(False)
+        library = self.services.library
+        self._write(lambda files: library.save_playlist(name, files))
 
-    def _ask_to_save(self, name: str) -> None:
-        """Whether to save over the playlist there is."""
-        self._ask(
-            f"Save the active playlist over “{without_suffix(name)}”?",
-            "Replace",
-            lambda: self._write(name, replace=True),
-        )
+    def _ask_to_save(self, playlist: SavedPlaylist) -> None:
+        """Whether to save over the playlist there is: that one, whichever
+        others its name could be."""
+        library = self.services.library
+
+        def replace() -> None:
+            self._write(lambda files: library.replace_playlist(playlist.path, files))
+
+        question = f"Save the active playlist over “{playlist.title}”?"
+        self._ask(question, "Replace", replace)
 
     def _ask(self, question: str, confirm: str, confirmed: Callable[[], None]) -> None:
         """Ask below the lists before `confirmed` is done; `confirm` is
@@ -540,31 +549,32 @@ class PlaylistsModule(Module):
         if confirmed and action is not None:
             action()
 
-    def _write(self, name: str, *, replace: bool) -> None:
+    def _write(
+        self,
+        save: Callable[[Sequence[tuple[bytes, bool]]], asyncio.Future[Written]],
+    ) -> None:
         files = self.services.actions.files()
         if not files:
             self._notice("The active playlist is empty", failed=True)
             return
         try:
             # On its way from here on: closing waits for it.
-            written = self.services.library.save_playlist(name, files, replace=replace)
+            written = save(files)
         except LibraryError as error:
             self._notice(str(error), failed=True)
             return
-        self._spawn(self._saved(name, len(files), written))
+        self._spawn(self._saved(len(files), written))
 
-    async def _saved(
-        self, name: str, count: int, written: asyncio.Future[Written]
-    ) -> None:
+    async def _saved(self, count: int, written: asyncio.Future[Written]) -> None:
         try:
             path, left_out = await written
-        except PlaylistExists:
-            self._ask_to_save(name)
+        except PlaylistExists as error:
+            self._ask_to_save(SavedPlaylist(title_of(error.path), error.path))
             return
         except LibraryError as error:
             self._notice(str(error), failed=True)
             return
-        title = without_suffix(path.name)
+        title = title_of(path)
         notice = f"Saved “{title}”"
         if left_out:
             # Their names have line breaks.
