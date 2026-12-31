@@ -16,7 +16,9 @@ dev/beets/ and changes the copy so that
 - the playlists of the `playlist` and `smartplaylist` plugins are
   copies in dev/beets/ too: `beet` rewrites them after commands that
   change the database (smartplaylist's `auto`, on by default) or move
-  and remove items (playlist's `auto`).
+  and remove items (playlist's `auto`),
+- there are no ListenBrainz or Last.fm credentials, and roquette doesn't
+  scrobble.
 
 The live database is opened read-only and copied with SQLite's online
 backup, so the copy is consistent even while `beet` is running.
@@ -117,6 +119,12 @@ def main() -> int:
         plugins.append("roquette")
     config["plugins"] = plugins
     config.setdefault("roquette", {}).setdefault("library", {})["writable"] = True
+
+    if "listenbrainz" in config:
+        # Without a token, the plugin can't be loaded.
+        config["listenbrainz"] = {"token": "none", "username": "none"}
+    config.pop("lastfm", None)
+    config["roquette"].pop("scrobbling", None)
 
     for plugin, directory in [
         ("playlist", "playlists"),
