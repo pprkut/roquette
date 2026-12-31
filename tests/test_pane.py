@@ -1004,7 +1004,7 @@ def test_the_library_has_a_track_on_another_release() -> None:
 def test_rows_are_the_view_s() -> None:
     """The fields of the row's struct in playlist_pane.slint, which has
     the length in two parts (`split_length`), and the cover too."""
-    source = Path(__file__).parent.parent / "roquette" / "ui" / "playlist_pane.slint"
+    source = Path(__file__).parent.parent / "roquette" / "ui" / "entry_list.slint"
     struct = source.read_text().split("export struct PlaylistRow {")[1].split("\n}")[0]
     fields = [
         line.split(":")[0].strip()

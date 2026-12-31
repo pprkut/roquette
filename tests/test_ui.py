@@ -686,7 +686,7 @@ def test_the_window_with_the_library_and_the_engine(
             ]
             # Saved from the pane's menu, in the Playlists module, which
             # says that there's no directory for them.
-            window.playlist.view.edit("save")
+            window.playlist.view.act("save")
             assert window.host.current == "playlists"
             assert window.window.module_id == "playlists"
             assert "playlist_dir" in window.window.PlaylistsModule.message

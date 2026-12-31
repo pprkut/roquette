@@ -19,12 +19,9 @@ from roquette.queue.layout import Kind
 from roquette.queue.live import LivePlaylist, QueuedSource
 from roquette.queue.pane import Marker, PlaylistPane
 from roquette.threads import Inbox
+from roquette.ui.entry_view import COVER_CACHE_BYTES, DraggedEntries
 from roquette.ui.modules import DraggedLater, DraggedTracks
-from roquette.ui.playlist import (
-    COVER_CACHE_BYTES,
-    DraggedEntries,
-    PlaylistView,
-)
+from roquette.ui.playlist import PlaylistView
 from tests.test_live import FakePlayer, playing
 from tests.test_transport import FakeRatings
 from tests.test_ui import FakeLibrary, stub_window
@@ -127,17 +124,17 @@ def test_selecting_removing_and_moving() -> None:
         v.press(3, False, True)
         assert pane_of(view).selected_indices() == [1, 2]
         assert (v.current, v.current_top) == (3, 3)
-        v.edit("move-down")
+        v.act("move-down")
         assert ids(live) == [1, 4, 2, 3, 5]
         reveal = v.reveal
-        v.edit("move-up")
-        v.edit("move-up")
+        v.act("move-up")
+        v.act("move-up")
         assert ids(live) == [2, 3, 1, 4, 5]
         assert v.reveal == reveal + 2
         # At the top, it doesn't move.
-        v.edit("move-up")
+        v.act("move-up")
         assert v.reveal == reveal + 2
-        v.edit("remove")
+        v.act("remove")
         assert ids(live) == [1, 4, 5]
         # The entry after the ones removed is selected.
         assert pane_of(view).selected_indices() == [0]
@@ -156,20 +153,20 @@ def test_selecting_removing_and_moving() -> None:
         v.navigate("select-all", 10, False)
         assert pane_of(view).selected_indices() == [0, 1, 2, 3]
         # Only the window can show where it's saved.
-        v.edit("save")
+        v.act("save")
         asked: list[bool] = []
         view.on_save = lambda: asked.append(True)
-        v.edit("save")
+        v.act("save")
         assert asked == [True]
-        v.edit("add-to-playlist")
+        v.act("add-to-playlist")
         files: list[tuple[bytes, bool]] = []
         view.on_add = files.extend
-        v.edit("add-to-playlist")
+        v.act("add-to-playlist")
         assert files == [(e.item.path, e.pinned) for e in live.playlist]
-        v.edit("clear")
+        v.act("clear")
         assert ids(live) == [] and v.current == -1
-        v.edit("remove")
-        v.edit("move-down")
+        v.act("remove")
+        v.act("move-down")
 
     run(test)
 
@@ -316,16 +313,16 @@ def test_before_the_live_playlist_is_there() -> None:
         v.navigate("down", 10, False)
         v.navigate("select-all", 10, False)
         v.activate(0)
-        v.edit("remove")
+        v.act("remove")
         v.dropped(slint.DataTransfer(), 0, True)
         assert v.drag_data(0, 0, "").user_data is None
         assert v.drop_row(3.0) == 0
-        v.show_playing()
+        v.act("show-playing")
         v.rate_row(0, 5)
         v.toggle(0)
         v.pick(0)
-        v.menu_play()
-        v.unpin()
+        v.act("play")
+        v.act("use-best")
         view.statistics_changed([1])
         view.changed()
         view.library_changed()
@@ -422,12 +419,12 @@ def test_showing_the_current_track() -> None:
         assert v.can_show
         v.press(1, False, False)
         centre = v.centre
-        v.show_playing()
+        v.act("show-playing")
         assert (v.current, v.centre) == (2, centre + 1)
         # Removed, it plays on, but isn't there to show.
         live.remove([1])
         assert not v.can_show
-        v.show_playing()
+        v.act("show-playing")
         assert v.centre == centre + 1
 
     run(test)
@@ -509,7 +506,7 @@ def test_the_menu_of_a_version() -> None:
         v.menu_opened(3)
         assert pane_of(view).selected == {first}
         assert v.menu_on_row and v.can_play
-        v.menu_play()
+        v.act("play")
         await settled(view)
         assert ids(live) == [5, 6] and first.pinned
         source = playing(player)
@@ -521,27 +518,27 @@ def test_the_menu_of_a_version() -> None:
         assert not v.can_play
         v.menu_opened(3)
         assert v.can_play
-        v.menu_play()
+        v.act("play")
         await settled(view)
         assert (len(player.played), ids(live)) == (2, [5, 6])
         # Playing the version it has anyway doesn't pin it.
         live.stop()
-        v.unpin()
+        v.act("use-best")
         await settled(view)
         v.menu_opened(2)
-        v.menu_play()
+        v.act("play")
         await settled(view)
         assert ids(live) == [4, 6] and not first.pinned
         # The rows may have changed by the time Play is chosen.
         v.menu_opened(4)
         live.move([1], 0)
-        v.menu_play()
+        v.act("play")
         await settled(view)
         assert playing(player).entry is second
         v.menu_opened(0)
         live.clear()
         played = len(player.played)
-        v.menu_play()
+        v.act("play")
         await settled(view)
         assert len(player.played) == played
 
@@ -558,7 +555,7 @@ def test_the_menu_below_the_rows() -> None:
         assert not v.menu_on_row
         # The selection stays, and there's nothing to play.
         assert pane_of(view).selected == {live.playlist[1]}
-        v.menu_play()
+        v.act("play")
         await settled(view)
         assert player.played == []
 
@@ -584,7 +581,7 @@ def test_the_versions_of_a_recording() -> None:
         assert cast(dict[str, Any], view.model.row_data(3))["chosen"]
         v.menu_opened(1)
         assert v.can_unpin
-        v.unpin()
+        v.act("use-best")
         await settled(view)
         assert ids(live) == [4, 6] and not live.playlist[0].pinned
         # The keys; again does nothing.
