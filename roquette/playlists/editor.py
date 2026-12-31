@@ -51,6 +51,8 @@ class PlaylistEditor:
     def __init__(self, contents: Contents) -> None:
         self._undo: list[_State] = []
         self._redo: list[_State] = []
+        # `data`, once it's made for the entries as they are.
+        self._made: bytes | None = None
         self._read(contents)
 
     def _read(self, contents: Contents) -> None:
@@ -64,6 +66,7 @@ class PlaylistEditor:
                 row = row._replace(pinned=entry.pinned)
             state.append(_kept(entry, row))
         self._state = self._first = tuple(state)
+        self._made = None
 
     @property
     def entries(self) -> list[Entry]:
@@ -80,7 +83,10 @@ class PlaylistEditor:
         file = self._file
         if self._state is self._first:
             return file.data
-        return files.data_of((kept.row for kept in self._state), file.head, file.tail)
+        if self._made is None:
+            rows = (kept.row for kept in self._state)
+            self._made = files.data_of(rows, file.head, file.tail)
+        return self._made
 
     def read_again(self, contents: Contents) -> bool:
         """The file was read again, as may be the library's items: whether
@@ -173,6 +179,7 @@ class PlaylistEditor:
 
     def _set(self, state: _State) -> None:
         self._state = state
+        self._made = None
         for entry, item, pinned, _ in state:
             entry.item, entry.pinned = item, pinned
 
