@@ -211,17 +211,10 @@ container's speed varies.
   the submenus "Add to Playlist"; the rest is spread. Leaving out only the
   tree or the tracks in the module's view, its buttons or its text field
   saves nothing, so there's no single part to make smaller.
-- **M13 is probably over the budget for idle**: M12 had 222.8 MiB on the
-  desktop, of 225, so it should be at 230 or 231.
-- **And over the one for the start**: the library is loaded 50 to 70 ms
-  later, nearly all of it for compiling that UI. The first version, started
-  in the same turns, was as late (457 ms), so the changes to it cost
-  nothing here; measured the day before it was 20 ms. M12 had 494 ms on the
-  desktop, of 500, so it should be between 515 and 560. The window took 330
-  of its 400 ms there with M12, and should stay below them.
-- **Both need `just measure` on the desktop**, which a cloud session can't
-  run; so do playing and the live playlist, whose pane is shared with the
-  module's now.
+- **The library is loaded 50 to 70 ms later**, nearly all of it for
+  compiling that UI. The first version, started in the same turns, was as
+  late (457 ms), so the changes to it cost nothing here; measured the day
+  before it was 20 ms.
 
 How long the tracks of a playlist take to be found, the median of 7:
 
@@ -242,11 +235,51 @@ its text was there. The lowest rates, 32 and 28, were in the first second
 or two. RSS went up to 170 and 295 MiB. An edit of that playlist keeps the
 event loop for 17 ms, which is a frame; undoing it, for 10.
 
+### On the desktop
+
+M13 (fb49720) with `just measure` on the dev library, 2026-12-31: the same
+machine as M12's (record 0017), X11 with KDE at scale 2, an Iris Xe, with
+FemtoVG. M12 is master with what followed it (v0.1.0-92), its start and idle
+measured before and after M13's with the same beets config, which has the
+`playlist` plugin now. Browse was scrolled three times with each, in turns.
+M12's other figures are from its own run. Playing is `album:Nachtflug` for
+15 s into a fakesink.
+
+| what | M12 | M13 | budget then |
+|---|---|---|---|
+| window created, ms | 334 to 346 | 361 | 400 |
+| library loaded, ms | 493 to 501 | 517 | 500 |
+| idle RSS, MiB | 222.6 to 223.0 | 231.0 | 225 |
+| idle PSS, MiB | 148.2 to 148.6 | 156.5 | 165 |
+| idle RSS, 10×, MiB | 223.2 to 223.4 | 231.2 | idle + 10 |
+| idle RSS, 11,849 entries queued | 241.5 | 251.6 | |
+| playing, shown / hidden: CPU % | 2.6 / 1.0 | 2.4 / 0.8 | |
+| playing, shown: wake-ups/s, all / main | 56.2 / 8.7 | 57.3 / 9.5 | |
+| playing, shown: RSS MiB | 234.8 | 243.1 | |
+| playlist, fps median / min (CPU %) | 60 / 60 (52) | 60 / 59 (65) | 60 |
+| tree, fps median / min (CPU %) | 60 / 60 (76) | 60 / 48 (154) | 60 |
+| tree 10×, fps median / min | 60 / 56 | 39 / 28 | |
+| Browse, cold: RSS after, MiB | 266.7 to 267.3 | 274.6 to 276.1 | idle + 42 |
+| Browse, warm: RSS after, MiB | 266.5 to 267.9 | 274.5 to 276.1 | idle + 42 |
+
+- **Idle is 8 MiB more** and was 6 over its budget, as expected from the
+  container's figures. All of it is anonymous memory.
+- **The library is loaded about 20 ms later**, 17 ms over the budget. Single
+  starts differ by 40 ms, so that's roughly.
+- **Both budgets are raised** (2026-12-31): idle RSS to 235 MiB, the
+  library loaded to 550 ms. What's over them is spread over the UI, without
+  a part to take out.
+- **Browse needs no more than before**: it ends 44 MiB above idle with both,
+  which is 2 to 3 over the budget, accepted with M12. The full run
+  before these had 280.5 and 280.2 MiB, which didn't come again.
+- **The tree's speeds aren't M13's doing**, as far as one run can tell: M12
+  had two runs, and in the second one the tree took 164 % CPU with 60 / 54
+  fps, and ten times the tree 39 / 33.
+
 ## Consequences and open issues
 
-- **Idle and the start are probably over their budgets**, see above:
-  to be measured on the desktop, and then to be decided whether the budgets
-  are raised.
+- **Idle and the start went over their budgets**, which were raised, see
+  above.
 - **Every module to come adds to idle and to the start** in the same way
   (phase 5 has more). What would help is a module's UI being compiled when
   it's first shown; Slint's `ComponentContainer` for that is experimental
