@@ -119,6 +119,16 @@ class Actions(Protocol):
         pinned to its version."""
 
 
+class AddTracks(Protocol):
+    def __call__(
+        self,
+        ids: Sequence[int],
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
+    ) -> None: ...
+
+
 class Services:
     """What the host gives a module."""
 
@@ -137,6 +147,12 @@ class Services:
     @property
     def actions(self) -> Actions:
         return self._host.actions
+
+    @property
+    def add_to_playlist(self) -> AddTracks:
+        """Adds tracks, as `Actions` has them, to the saved playlist
+        chosen in the menu."""
+        return self._host.add_to_playlist
 
     @property
     def context(self) -> Context | None:
@@ -200,6 +216,7 @@ class ModuleHost:
         self,
         modules: Sequence[ModuleInfo],
         actions: Actions,
+        add_to_playlist: AddTracks,
         *,
         drop_after: float = DROP_AFTER,
     ) -> None:
@@ -207,6 +224,7 @@ class ModuleHost:
             raise ValueError("there are no modules")
         self.infos = list(modules)
         self.actions = actions
+        self.add_to_playlist = add_to_playlist
         self.drop_after = drop_after
         self._library: LibraryService | None = None
         self._collection: Collection | None = None

@@ -574,6 +574,8 @@ class BrowseModule(Module):
             actions.play_next(ids, pinned=pinned)
         elif action == "replace":
             actions.replace(ids, pinned=pinned)
+        elif action == "add-to-playlist":
+            self.services.add_to_playlist(ids, pinned=pinned)
         else:
             actions.append(ids, pinned=pinned)
 

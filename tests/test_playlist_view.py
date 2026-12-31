@@ -161,6 +161,11 @@ def test_selecting_removing_and_moving() -> None:
         view.on_save = lambda: asked.append(True)
         v.edit("save")
         assert asked == [True]
+        v.edit("add-to-playlist")
+        files: list[tuple[bytes, bool]] = []
+        view.on_add = files.extend
+        v.edit("add-to-playlist")
+        assert files == [(e.item.path, e.pinned) for e in live.playlist]
         v.edit("clear")
         assert ids(live) == [] and v.current == -1
         v.edit("remove")

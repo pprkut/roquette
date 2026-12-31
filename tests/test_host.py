@@ -114,6 +114,7 @@ def make_host(
             ModuleInfo("b", "B", create("b"), follows),
         ],
         NoActions(),
+        lambda ids, **how: None,
         drop_after=drop_after,
     )
     return host, logs, made
@@ -242,7 +243,7 @@ def test_unknown_modules() -> None:
     with pytest.raises(RuntimeError, match="isn't loaded"):
         _ = host.collection
     with pytest.raises(ValueError, match="no modules"):
-        ModuleHost([], NoActions())
+        ModuleHost([], NoActions(), lambda ids, **how: None)
 
 
 def test_what_a_module_gets_from_the_host() -> None:

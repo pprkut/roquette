@@ -235,6 +235,8 @@ def test_what_cells_and_pages_add(library: Library) -> None:
         ]:
             module._menu(cell, action)
             assert calls.pop() == call
+        module._menu(cell, "add-to-playlist")
+        assert setup.added == [(wall, True)]
         module._menu(-1, "append")
         assert calls == []
         tracks, text = dragged(module._drag_data(cell, "The Wall", "1979"))

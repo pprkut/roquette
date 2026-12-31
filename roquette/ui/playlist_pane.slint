@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ListView, Palette } from "std-widgets.slint";
+import { AddToPlaylist } from "add_to_playlist.slint";
 import { Theme } from "theme.slint";
 import { Stars } from "stars.slint";
 import { CoverBox } from "cover_box.slint";
@@ -451,6 +452,7 @@ export component PlaylistPane inherits FocusScope {
     function open-menu(row: int, position: Point) {
         root.focus();
         Playlist.menu-opened(row);
+        AddToPlaylist.opened();
         menu-area.show({
             x: position.x - menu-area.absolute-position.x,
             y: position.y - menu-area.absolute-position.y,
@@ -639,6 +641,33 @@ export component PlaylistPane inherits FocusScope {
                         title: "Remove from Playlist";
                         activated => {
                             Playlist.edit("remove");
+                        }
+                    }
+                    if Playlist.menu-on-row: Menu {
+                        title: "Add to Playlist";
+                        enabled: AddToPlaylist.possible;
+
+                        for title[index] in AddToPlaylist.recent: MenuItem {
+                            title: title;
+                            activated => {
+                                AddToPlaylist.target = index;
+                                Playlist.edit("add-to-playlist");
+                            }
+                        }
+                        if AddToPlaylist.recent.length > 0: MenuSeparator { }
+                        MenuItem {
+                            title: "New Playlist…";
+                            activated => {
+                                AddToPlaylist.target = AddToPlaylist.new;
+                                Playlist.edit("add-to-playlist");
+                            }
+                        }
+                        MenuItem {
+                            title: "Other Playlist…";
+                            activated => {
+                                AddToPlaylist.target = AddToPlaylist.other;
+                                Playlist.edit("add-to-playlist");
+                            }
                         }
                     }
                     if Playlist.menu-on-row: MenuItem {

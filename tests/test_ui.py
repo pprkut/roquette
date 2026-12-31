@@ -154,6 +154,9 @@ def stub_window() -> SimpleNamespace:
         Transport=SimpleNamespace(),
         Playlist=SimpleNamespace(reveal=0, centre=0),
         Autoscroll=SimpleNamespace(),
+        AddToPlaylist=SimpleNamespace(
+            possible=False, target=0, new=-1, other=-2, dialog="", current=-1, notice=""
+        ),
     )
 
 
