@@ -234,7 +234,22 @@ component PlaylistList inherits FocusScope {
         accept
     }
 
+    // Above the playlists, if there are any.
+    message := Text {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        visible: self.text != "";
+        text: PlaylistsModule.message;
+        wrap: word-wrap;
+        color: Palette.foreground;
+        opacity: Theme.dim;
+    }
+
     list := ListView {
+        y: message.visible ? message.y + message.height + 8px : 0px;
+        height: parent.height - self.y;
+
         for title[i] in PlaylistsModule.playlists: PlaylistItem {
             title: title;
             selected: i == PlaylistsModule.current;
@@ -252,16 +267,6 @@ component PlaylistList inherits FocusScope {
                 PlaylistsModule.menu(i, action);
             }
         }
-    }
-
-    if PlaylistsModule.message != "": Text {
-        x: 12px;
-        y: 8px;
-        width: parent.width - 24px;
-        text: PlaylistsModule.message;
-        wrap: word-wrap;
-        color: Palette.foreground;
-        opacity: Theme.dim;
     }
 }
 

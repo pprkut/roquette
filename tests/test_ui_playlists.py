@@ -440,6 +440,46 @@ def test_a_library_that_is_only_read(library: Library, beets_dir: Path) -> None:
     run(test)
 
 
+def test_files_that_may_be_beets_own(library: Library, lists: Path) -> None:
+    """Which ones it makes of the smart playlists isn't known: all are
+    shown, and none is written."""
+    beets_dir = lists.parent
+    path = beets_dir / "config.yaml"
+    text = path.read_text().replace(
+        "smartplaylist:\n", "smartplaylist:\n  playlist_dir: lists\n"
+    )
+    path.write_text(text + "replace: {a: '\\1'}\n")
+    before = (lists / "Evening.m3u").read_bytes()
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        assert titles(module) == ["Evening", "Morning"]
+        assert "can't be saved" in v.message and not v.can_save
+        v.menu(0, "edit")
+        await settled(module)
+        assert len(tracks(module)) == 4 and not (v.can_edit or v.editing)
+        module.save_live()
+        assert not v.naming
+        setup.actions.live.append((b"/one.flac", False))
+        v.save("Mine")
+        assert v.notice_failed and "can't be saved" in v.notice
+        with pytest.raises(LibraryError, match="can't be saved"):
+            setup.service.add_to_playlist(lists / "Evening.m3u", [(b"/a", True)])
+        with pytest.raises(LibraryError, match="can't be saved"):
+            setup.service.overwrite_playlist(lists / "Evening.m3u", b"", before)
+        # The smart ones are there, with what's wrong.
+        v.show_tab("smart")
+        assert len(titles(module)) == 3 and "replace" in v.message
+        adder = AddToPlaylist(setup.window, dict)
+        adder.set_library(setup.service)
+        assert not adder.view.possible
+        adder.close()
+
+    run(test)
+    assert (lists / "Evening.m3u").read_bytes() == before
+    assert len(list(lists.iterdir())) == 2
+
+
 def test_without_a_directory(library: Library, beets_dir: Path) -> None:
     add_config(beets_dir, WRITABLE)
 

@@ -67,32 +67,46 @@ class PlaylistsConfig:
     generated_like: tuple[re.Pattern[str], ...] = ()
     error: str = ""
     smart_error: str = ""
+    # Why no playlist may be saved; "" if they may.
+    locked: str = ""
 
 
 def read_playlists_config(config: confuse.LazyConfig) -> PlaylistsConfig:
     """From the beets config, before its plugins are loaded (and add their
     defaults)."""
-    directory = base = None
+    directory = base = made_in = None
     smart: tuple[SmartPlaylist, ...] = ()
     generated: frozenset[Path] = frozenset()
     generated_like: tuple[re.Pattern[str], ...] = ()
-    error = smart_error = ""
+    error = smart_error = locked = ""
     try:
         directory, base = _directories(config)
     except confuse.ConfigError as problem:
         error = f"the playlists' settings can't be used: {problem}"
     try:
+        made_in = _made_in(config)
         smart = _smart_playlists(config["smartplaylist"]["playlists"])
-        made_in = config["smartplaylist"]["playlist_dir"]
-        if made_in.exists():
+        if made_in is not None and smart:
             generated, generated_like = _generated(
-                made_in.as_filename(), smart, _replacements(config["replace"])
+                made_in, smart, _replacements(config["replace"])
             )
     except confuse.ConfigError as problem:
         smart_error = f"the smart playlists' settings can't be used: {problem}"
+        if directory and made_in and directory.is_relative_to(made_in):
+            # Any of the files there may be one that beets makes.
+            locked = (
+                "playlists can't be saved: beets makes the smart ones in the same"
+                f" directory, and which files those are isn't known ({problem})"
+            )
     return PlaylistsConfig(
-        directory, base, smart, generated, generated_like, error, smart_error
+        directory, base, smart, generated, generated_like, error, smart_error, locked
     )
+
+
+def _made_in(config: confuse.LazyConfig) -> str | None:
+    """The directory beets makes the smart playlists in."""
+    view = config["smartplaylist"]["playlist_dir"]
+    return str(view.as_filename()) if view.exists() else None
 
 
 def _replacements(view: confuse.Subview) -> list[tuple[re.Pattern[str], str]]:

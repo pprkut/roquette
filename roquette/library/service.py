@@ -475,6 +475,12 @@ class LibraryService:
 
     # beets' playlists (`settings.playlists`)
 
+    @property
+    def playlists_writable(self) -> bool:
+        """Whether M3U playlists can be saved."""
+        settings = self.settings.playlists
+        return self.writable and settings.directory is not None and not settings.locked
+
     async def playlists(self) -> list[playlist_files.SavedPlaylist]:
         """The M3U playlists there are now; raises `PlaylistError`."""
         settings = self.settings.playlists
@@ -545,6 +551,8 @@ class LibraryService:
     def _write_playlist[T](self, write: Callable[[], T]) -> asyncio.Future[T]:
         if self._writer is None:
             raise ReadOnlyError(READ_ONLY)
+        if self.settings.playlists.locked:
+            raise playlist_files.PlaylistError(self.settings.playlists.locked)
         written = self._files.queue(write)
 
         def done(future: asyncio.Future[T]) -> None:

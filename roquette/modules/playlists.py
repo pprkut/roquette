@@ -96,12 +96,14 @@ class Playlists:
         self._selected[Tab.SAVED] = playlist
 
     def message(self) -> str:
-        """Why the tab has no playlists; "" if it has."""
+        """What's wrong with the tab's playlists, or why there are none; ""
+        if all is well."""
         config = self.config
-        if self.shown:
-            return ""
+        problem = config.smart_error if self.tab is Tab.SMART else config.locked
+        if problem or self.shown:
+            return problem
         if self.tab is Tab.SMART:
-            return config.smart_error or (
+            return (
                 "There are no smart playlists: they're set in"
                 " smartplaylist.playlists in the beets config."
             )

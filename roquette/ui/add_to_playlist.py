@@ -65,8 +65,7 @@ class AddToPlaylist:
 
     def set_library(self, library: LibraryService) -> None:
         self.library = library
-        directory = library.settings.playlists.directory
-        self.view.possible = library.writable and directory is not None
+        self.view.possible = library.playlists_writable
         library.on_playlist_written.append(self._refresh)
         self._refresh()
 
