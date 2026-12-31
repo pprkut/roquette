@@ -456,6 +456,13 @@ class LibraryService:
             lambda library: playlist_files.list_playlists(settings)
         )
 
+    async def playlists_changed_last(self) -> list[playlist_files.SavedPlaylist]:
+        """As `playlists`, the one changed last first."""
+        settings = self.settings.playlists
+        return await self._reader.run(
+            lambda library: playlist_files.last_changed(settings)
+        )
+
     async def saved_playlist(self, path: Path, collection: Collection) -> Contents:
         """The tracks of an M3U playlist; raises `PlaylistError`."""
         settings = self.settings.playlists
@@ -484,6 +491,16 @@ class LibraryService:
         settings, saved = self.settings.playlists, list(files)
         return self._written_by().submit(
             lambda library: playlist_files.write(settings, name, saved, replace=replace)
+        )
+
+    def add_to_playlist(
+        self, path: Path, files: Sequence[tuple[bytes, bool]]
+    ) -> asyncio.Future[playlist_files.Written]:
+        """Add the files, each pinned to its version or not, to the end of
+        an M3U playlist; as `save_playlist`."""
+        settings, added = self.settings.playlists, list(files)
+        return self._written_by().submit(
+            lambda library: playlist_files.add(settings, path, added)
         )
 
     # Writing

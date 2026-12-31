@@ -37,7 +37,7 @@ def saved_contents(
     path: "Path",
 ) -> Contents:
     """The tracks of a playlist's file; raises `PlaylistError`."""
-    rows = files.read(config, path)
+    rows = files.read(config, path).rows
     items = playlist_items_by_path(library, [row.path for row in rows])
     found = [(items[row.path].id, row.pinned) for row in rows if row.path in items]
     ids = [item_id for item_id, _ in found]
