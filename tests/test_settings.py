@@ -15,6 +15,7 @@ from roquette.library.config import read_config
 from roquette.settings import (
     AudioSettings,
     ReplayGainSettings,
+    ScrobblingSettings,
     SettingsError,
     UiSettings,
     read_settings,
@@ -36,6 +37,40 @@ def test_defaults() -> None:
     assert settings.ui == UiSettings("femtovg", "left")
     assert settings.audio == AudioSettings(None, 400.0, 100.0)
     assert settings.replaygain == ReplayGainSettings("auto", "beets", 4.0)
+    assert settings.scrobbling == ScrobblingSettings()
+
+
+def test_scrobbling() -> None:
+    """With what beets' plugins have in their sections; a token alone
+    turns nothing on."""
+    beets = (
+        "listenbrainz: {token: ' the-token ', username: me}\n"
+        "lastfm: {api_key: 1234, api_secret: the-secret}\n"
+    )
+    off = read_settings(section(beets)).scrobbling
+    assert off == ScrobblingSettings(False, False, "the-token", "1234", "the-secret")
+    on = "roquette:\n  scrobbling: {listenbrainz: yes, lastfm: yes}\n"
+    scrobbling = read_settings(section(beets + on)).scrobbling
+    assert scrobbling.listenbrainz and scrobbling.lastfm
+    # Nothing prints them by accident.
+    assert "the-" not in repr(scrobbling)
+
+
+@pytest.mark.parametrize(
+    ("yaml", "message"),
+    [
+        (
+            "listenbrainz: yes",
+            "roquette.scrobbling.listenbrainz: needs listenbrainz.token",
+        ),
+        ("lastfm: yes", "roquette.scrobbling.lastfm: needs lastfm.api_key"),
+        ("lastfm: maybe", "roquette.scrobbling.lastfm"),
+    ],
+)
+def test_scrobbling_needs(yaml: str, message: str) -> None:
+    beets = "listenbrainz: {token: ''}\n"
+    with pytest.raises(SettingsError, match=message):
+        read_settings(section(f"{beets}roquette:\n  scrobbling: {{{yaml}}}\n"))
 
 
 def test_from_the_beets_config(beets_dir: Path) -> None:
@@ -139,4 +174,5 @@ def test_the_readme_has_the_defaults() -> None:
     root = confuse.RootView([])
     root.set(confuse.yaml_util.load_yaml_string("\n".join(lines), "README"))
     listed = root["roquette"].get()
-    assert listed == {key: DEFAULTS[key] for key in ("ui", "audio", "replaygain")}
+    documented = ("ui", "audio", "replaygain", "scrobbling")
+    assert listed == {key: DEFAULTS[key] for key in documented}

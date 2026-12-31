@@ -30,6 +30,7 @@ from collections.abc import Sequence
 from typing import Any, ClassVar
 
 import mediafile
+from beets import config
 from beets.dbcore import query, types
 from beets.dbcore.query import FieldQueryType
 from beets.plugins import BeetsPlugin
@@ -79,6 +80,15 @@ DEFAULTS: dict[str, Any] = {
         # other sources (about -14 LUFS); the peaks limit the gain of the
         # loudest tracks (docs/PLAN.md, M4).
         "preamp": 4.0,
+    },
+    "scrobbling": {
+        # Tell ListenBrainz what's played, with `listenbrainz.token`, where
+        # beets' listenbrainz plugin has it. Off although there's a token:
+        # it may be there for the plugin, which only reads.
+        "listenbrainz": False,
+        # Tell Last.fm, with `lastfm.api_key`, where beets' plugins have
+        # it, `lastfm.api_secret` beside it, and `roquette --lastfm-login`.
+        "lastfm": False,
     },
 }
 
@@ -142,6 +152,8 @@ class RoquettePlugin(BeetsPlugin):
     def __init__(self, name: str = "roquette") -> None:
         super().__init__(name)
         self.config.add(DEFAULTS)
+        # `beet config` doesn't show it, as the key (lastgenre, lastimport).
+        config["lastfm"]["api_secret"].redact = True
         # MediaFile's fields are global; a second instance (in tests)
         # mustn't add it again.
         if self.config["rating_tag"].get(bool) and not isinstance(
