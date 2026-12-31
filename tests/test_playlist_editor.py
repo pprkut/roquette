@@ -165,3 +165,19 @@ def test_the_file_read_again(config: PlaylistsConfig) -> None:
     ids = [entry.item.id for entry in editor.entries]
     assert ids == [1, 2, 4, 3]
     assert editor.entries[1] is entries[1] and editor.entries[3] is entries[3]
+
+
+def test_a_pin_the_file_does_not_say_changes(config: PlaylistsConfig) -> None:
+    """The library changed: the release isn't there as a whole any more."""
+    editor = PlaylistEditor(read(config))
+    again = read(config)
+    again.entries[1].pinned = False
+    # That one is there now.
+    again.entries[2].item, again.entries[2].pinned = item(5, "gone.flac"), True
+    assert editor.read_again(again)
+    assert editor.data.decode() == TEXT
+    editor.remove([0])
+    lines = editor.data.decode().splitlines()
+    assert lines[lines.index("two.flac") - 1] == "#ROQUETTE:unpinned"
+    assert lines[lines.index("gone.flac") - 1] == "#ROQUETTE:pinned"
+    assert [entry.pinned for entry in editor.entries] == [False, True, False]
