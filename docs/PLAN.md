@@ -351,7 +351,7 @@ PSS on KDE with the FemtoVG renderer, from S1's measurements
 GStreamer loaded with an empty window, is about 168 MiB RSS, 108 MiB PSS
 at scale 2):
 
-- **Idle** (window open, paused, a module showing): under 225 MiB RSS and
+- **Idle** (window open, paused, a module showing): under 235 MiB RSS and
   165 MiB PSS, 0% CPU, no wake-ups beyond what the toolkit needs.
 - **Playing**: CPU dominated by decoding (FLAC: well under 1% of a core);
   no more than a few wake-ups per second for the position display, none
@@ -369,14 +369,15 @@ at scale 2):
 - **Ten times the library**: idle within 10 MiB of the library's.
 - **Long runs**: RSS flat over an 8-hour playback run.
 - **Startup**: the window under 400 ms from starting `python3`, filled
-  under 500 ms, on a warm cache; never over a second.
+  under 550 ms, on a warm cache; never over a second.
 - **Scrolling**: 60 fps through lists and grids at `just measure`'s
   speeds; CPU is recorded at every milestone.
 
-The budgets aren't raised in advance. M12 is close to the one for idle
-RSS (222.8 of 225 MiB), and M13 probably over it, by 5 or 6 MiB, and over
-the one for the start, by 15 to 60 ms (see record 0018). A milestone that goes over reports by how much
-and what uses it; whether the budget is raised is decided then.
+The budgets aren't raised in advance. A milestone that goes over reports by
+how much and what uses it; whether the budget is raised is decided then.
+Raised so far: after M13, idle RSS from 225 to 235 MiB (it's at 231) and
+the filled window from 500 to 550 ms (517), as the UI Slint compiles at the
+start grows with every module (record 0018).
 
 ### Design rules
 
@@ -668,8 +669,9 @@ ReplayGain, within the budgets, including the 8-hour run.
 - **M13 — Playlists module.** *(done: beets' M3U and smart playlists in two
   tabs, shown as the live playlist is, played from any track and edited
   beside the tree; the live playlist saved from its own menu or the module;
-  idle and the start are probably over their budgets, see
-  `docs/decisions/0018-playlists.md`)* M3U playlists in beets' `playlist_dir`
+  on the desktop idle was 6 MiB and the start 17 ms over their budgets,
+  which were raised, see `docs/decisions/0018-playlists.md`)* M3U
+  playlists in beets' `playlist_dir`
   (paths relative to the library, as the `playlist` plugin expects, so
   `beet ls playlist:name` works and beets keeps them current when files
   move), `smartplaylist` queries evaluated live, tabs, saving and loading
