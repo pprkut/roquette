@@ -37,6 +37,7 @@ from roquette.modules.playlists import (
     Playlists,
     Tab,
     context_of,
+    same,
     summary,
 )
 from roquette.playlists.contents import Contents
@@ -135,6 +136,9 @@ class PlaylistsModule(Module):
 
     def hidden(self) -> None:
         self._hidden = True
+        # Nor does it begin meanwhile: the tree would add to a playlist
+        # that isn't shown.
+        self._to_edit = None
         # On its own, it's the live playlist's again.
         self._tree_adds(False)
         self._stop_watching()
@@ -171,6 +175,7 @@ class PlaylistsModule(Module):
 
     def save_live(self) -> None:
         """Ask for the name to save the live playlist under."""
+        self._to_edit = None
         self._stop_editing()
         self._show_tab(Tab.SAVED)
         if self.view.can_save:
@@ -265,6 +270,8 @@ class PlaylistsModule(Module):
         ones there stay until then if it's the same playlist `again`."""
         self._reads += 1
         playlist = self.playlists.selected
+        if not same(self._to_edit, playlist):
+            self._to_edit = None
         if not again or not self.playlists.is_selected(self._shown):
             self._show_nothing(playlist)
         if playlist is not None and self.collection is not None:
@@ -289,6 +296,7 @@ class PlaylistsModule(Module):
             contents = await self._read(playlist, wanted)
         except (LibraryError, QueryError) as error:
             if wanted():
+                self._to_edit = None
                 self._show_nothing(playlist, str(error))
             return
         collection = self.collection
@@ -313,7 +321,7 @@ class PlaylistsModule(Module):
         self.view.can_edit = (
             contents.file is not None and self.services.library.writable
         )
-        if self._to_edit == playlist:
+        if self._to_edit is not None and same(self._to_edit, playlist):
             self._edit()
 
     async def _read(
@@ -451,7 +459,7 @@ class PlaylistsModule(Module):
         if action == "edit":
             # Once it's read, if it isn't yet.
             self._to_edit = selected
-            if selected == self._shown:
+            if same(selected, self._shown):
                 self._edit()
         elif action != "save":
             self._add(selected, action)
@@ -461,7 +469,7 @@ class PlaylistsModule(Module):
     def _add(self, playlist: Playlist | None, action: str) -> None:
         if playlist is None or self.collection is None:
             return
-        if playlist == self._shown:
+        if same(playlist, self._shown):
             self._add_to(playlist, self.tracks.contents.there, action)
         else:
             self._spawn(self._add_read(playlist, action))
@@ -508,7 +516,7 @@ class PlaylistsModule(Module):
 
     def _dragged(self, playlist: Playlist) -> DraggedTracks | None:
         entries = self.tracks.contents.there
-        if playlist != self._shown or not entries:
+        if not same(playlist, self._shown) or not entries:
             return None
         ids, pinned = _tracks(entries)
         every = isinstance(playlist, SavedPlaylist)
