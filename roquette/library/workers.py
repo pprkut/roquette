@@ -12,6 +12,9 @@ life of the process. Jobs run one after the other, and are tried
 again while the database is locked (`writes.retrying`), until the job
 is no longer wanted or the worker closes. The event loop awaits them
 without blocking: results come back through the inbox.
+
+What doesn't need the database has a thread of its own (`Jobs`), so that
+it doesn't wait for one that's locked.
 """
 
 import asyncio
@@ -24,10 +27,37 @@ from roquette.library.writes import retrying
 from roquette.threads import Inbox
 
 
-class Worker[L: beets.library.Library]:
+class Jobs:
+    """A thread that does one job after the other; it's started by the
+    first."""
+
     def __init__(self, name: str, inbox: Inbox) -> None:
         self._inbox = inbox
         self._executor = ThreadPoolExecutor(1, thread_name_prefix=f"roquette {name}")
+
+    def queue[T](self, job: Callable[[], T]) -> asyncio.Future[T]:
+        """The job is queued when this returns, so that `finish` waits for
+        it."""
+        return self._inbox.submit(self._executor, job)
+
+    def finish(self, timeout: float) -> bool:
+        """Wait for the jobs queued, at most `timeout` seconds; whether
+        they're done."""
+        try:
+            self._executor.submit(lambda: None).result(timeout)
+        except TimeoutError:
+            return False
+        return True
+
+    def close(self) -> None:
+        """Stop the thread after its current job; queued ones are
+        dropped."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+
+class Worker[L: beets.library.Library](Jobs):
+    def __init__(self, name: str, inbox: Inbox) -> None:
+        super().__init__(name, inbox)
         self._library: L | None = None
         self._closed = False
 
@@ -60,19 +90,10 @@ class Worker[L: beets.library.Library]:
                 raise RuntimeError("the worker's library isn't open")
             return retrying(lambda: job(library), stop=lambda: self._closed or stop())
 
-        return self._inbox.submit(self._executor, call)
-
-    def finish(self, timeout: float) -> bool:
-        """Wait for the jobs queued, at most `timeout` seconds; whether
-        they're done."""
-        try:
-            self._executor.submit(lambda: None).result(timeout)
-        except TimeoutError:
-            return False
-        return True
+        return self.queue(call)
 
     def close(self) -> None:
-        """Stop the thread after its current job, which stops waiting for
-        a locked database; queued ones are dropped."""
+        """As `Jobs.close`; the current job stops waiting for a locked
+        database."""
         self._closed = True
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        super().close()

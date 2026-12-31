@@ -146,6 +146,9 @@ own.
   don't move when it comes and goes.
 - **The files are written atomically**, with the mode they had, or that of
   any new file: other programs read them.
+- **On a thread of their own**, not the database's writer: while `beet` holds
+  the database's lock, changes would wait for it, and be lost if Roquette
+  quits meanwhile.
 
 ### Found on the way
 

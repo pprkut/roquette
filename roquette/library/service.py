@@ -59,7 +59,7 @@ from roquette.library.releases import (
 from roquette.library.screen import ScreenReader
 from roquette.library.statistics import TrackStatistics, read_statistics
 from roquette.library.watch import DatabaseWatch
-from roquette.library.workers import Worker
+from roquette.library.workers import Jobs, Worker
 from roquette.library.writes import WriteLibrary, store_fields
 from roquette.playlists import files as playlist_files
 from roquette.playlists.config import SmartPlaylist
@@ -181,6 +181,9 @@ class LibraryService:
         self._inbox = inbox
         self._reader: Worker[database.ReadLibrary] = Worker("reader", inbox)
         self._writer: Worker[WriteLibrary] | None = None
+        # Writes the playlists' files, also while `beet` holds the
+        # database's lock.
+        self._files = Jobs("playlists", inbox)
         self.settings = settings
         self.plugins: list[str] = []
         self._watch: DatabaseWatch | None = None
@@ -259,6 +262,13 @@ class LibraryService:
             self._preloaded = None
         self.screen.close()
         self._reader.close()
+        if not self._files.finish(FINISH_WRITES):
+            print(
+                "roquette: the playlists' directory didn't answer: the last"
+                " changes to playlists may not be saved",
+                file=sys.stderr,
+            )
+        self._files.close()
         if self._writer is not None:
             if not self._writer.finish(FINISH_WRITES):
                 print(
@@ -489,8 +499,8 @@ class LibraryService:
         it's to `replace` it. The write is queued when this returns, as
         `store`'s."""
         settings, saved = self.settings.playlists, list(files)
-        return self._written_by().submit(
-            lambda library: playlist_files.write(settings, name, saved, replace=replace)
+        return self._write_playlist(
+            lambda: playlist_files.write(settings, name, saved, replace=replace)
         )
 
     def add_to_playlist(
@@ -499,18 +509,21 @@ class LibraryService:
         """Add the files, each pinned to its version or not, to the end of
         an M3U playlist; as `save_playlist`."""
         settings, added = self.settings.playlists, list(files)
-        return self._written_by().submit(
-            lambda library: playlist_files.add(settings, path, added)
-        )
+        return self._write_playlist(lambda: playlist_files.add(settings, path, added))
 
     def overwrite_playlist(
         self, path: Path, data: bytes, before: bytes
     ) -> asyncio.Future[None]:
         """Save an M3U playlist that was edited; raises `PlaylistChanged`
         if its file isn't what it was `before`. As `save_playlist`."""
-        return self._written_by().submit(
-            lambda library: playlist_files.overwrite(path, data, before)
+        return self._write_playlist(
+            lambda: playlist_files.overwrite(path, data, before)
         )
+
+    def _write_playlist[T](self, write: Callable[[], T]) -> asyncio.Future[T]:
+        if self._writer is None:
+            raise ReadOnlyError(READ_ONLY)
+        return self._files.queue(write)
 
     # Writing
 

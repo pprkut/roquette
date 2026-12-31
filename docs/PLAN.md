@@ -325,6 +325,7 @@ same way.
   must stay smooth at 10× that.
 - beets connections are per thread; reads run on one worker thread,
   writes on another, never in parallel (S3: parallel reads are slower).
+  The playlists' files are written on a third, which needs no database.
 - Writing flexible attributes while `beet` runs on the same database (an
   import, `mbsync`) must not lose data or block the UI: short
   transactions through a `Library` of their own, retries on `database is
