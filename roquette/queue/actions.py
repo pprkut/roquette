@@ -18,7 +18,7 @@ from typing import Any, Protocol
 from roquette.library.index import PlaylistItem
 from roquette.queue.live import LivePlaylist
 from roquette.queue.playlist import Entry
-from roquette.queue.versions import Chosen, Versions, choose
+from roquette.queue.versions import Chosen, Versions, best, choose
 
 
 class Library(Protocol):
@@ -111,6 +111,36 @@ class PlaylistActions:
         every: bool = False,
     ) -> None:
         self._add(ids, "replace", pinned, play, every=every)
+
+    @property
+    def stopped(self) -> bool:
+        live = self._live()
+        return live is None or live.stopped
+
+    def jump(
+        self,
+        ids: Sequence[int],
+        play: int,
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
+    ) -> bool:
+        live = self._live()
+        if live is None or not 0 <= play < len(ids):
+            return False
+        versions = live.versions
+        chosen = choose(ids, pinned, versions, every=every)
+        # An entry that plays keeps its version when there's a better one.
+        there = [
+            (e.item.id if e.pinned else best(versions, e.item.id), e.pinned)
+            for e in live.playlist
+        ]
+        if there != list(zip(chosen.ids, chosen.pinned, strict=True)):
+            return False
+        # A replacement on its way doesn't take its place any more.
+        self._replaces += 1
+        live.play(live.playlist[chosen.places[play]])
+        return True
 
     def files(self) -> list[tuple[bytes, bool]]:
         live = self._live()

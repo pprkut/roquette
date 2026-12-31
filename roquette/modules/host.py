@@ -99,6 +99,21 @@ class Actions(Protocol):
         """Replace the live playlist with the tracks; play the one at
         `play`."""
 
+    @property
+    def stopped(self) -> bool:
+        """Whether nothing plays or is paused."""
+
+    def jump(
+        self,
+        ids: Sequence[int],
+        play: int,
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
+    ) -> bool:
+        """Play the track at `play` if the live playlist is just what
+        `replace` with the tracks would make it; whether it is."""
+
     def files(self) -> list[tuple[bytes, bool]]:
         """The files of the live playlist's entries, and whether each is
         pinned to its version."""

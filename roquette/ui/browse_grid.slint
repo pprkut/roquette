@@ -113,7 +113,7 @@ component Cell inherits Rectangle {
             }
             MenuSeparator { }
             MenuItem {
-                title: "Append to Playlist";
+                title: "Add to Active Playlist";
                 activated => {
                     root.menu("append");
                 }
@@ -125,7 +125,7 @@ component Cell inherits Rectangle {
                 }
             }
             MenuItem {
-                title: "Replace Playlist";
+                title: "Replace Active Playlist";
                 activated => {
                     root.menu("replace");
                 }

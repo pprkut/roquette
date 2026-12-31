@@ -24,8 +24,8 @@ export global PlaylistsModule {
     callback activate(index: int);
     // "up", "down", "page-up", "page-down", "home", "end".
     callback navigate(key: string, page: int);
-    // "append", "play-next", "replace", or "save": the live playlist
-    // over the saved one.
+    // "play" in the live playlist's place, "append" to it, "play-next",
+    // or "save": the live playlist over the saved one.
     callback menu(index: int, action: string);
     pure callback drag-data(index: int, title: string) -> data-transfer;
 
@@ -34,7 +34,7 @@ export global PlaylistsModule {
     in property <string> title;
     in property <string> status;
     in property <bool> failed;
-    // "append", "play-next" or "replace": all of its tracks.
+    // "play", "append" or "play-next": all of its tracks.
     callback add(action: string);
 
     // Saving the live playlist: whether it can be, the name typed, whether
@@ -43,9 +43,10 @@ export global PlaylistsModule {
     in-out property <string> save-name;
     in-out property <bool> naming;
     callback save(name: string);
-    // The playlist to be saved over, once that's confirmed.
-    in property <string> replacing;
-    callback replace(confirmed: bool);
+    // What's asked before something is replaced, and what its button says.
+    in property <string> question;
+    in property <string> confirm;
+    callback answer(confirmed: bool);
     // What came of it.
     in property <string> notice;
     in property <bool> notice-failed;
@@ -105,9 +106,9 @@ component PlaylistItem inherits Rectangle {
 
         Menu {
             MenuItem {
-                title: "Append to Playlist";
+                title: "Play";
                 activated => {
-                    root.menu("append");
+                    root.menu("play");
                 }
             }
             MenuItem {
@@ -117,14 +118,14 @@ component PlaylistItem inherits Rectangle {
                 }
             }
             MenuItem {
-                title: "Replace Playlist";
+                title: "Add to Active Playlist";
                 activated => {
-                    root.menu("replace");
+                    root.menu("append");
                 }
             }
             if root.saved: MenuSeparator { }
             if root.saved: MenuItem {
-                title: "Save the Live Playlist Here…";
+                title: "Save the Active Playlist Here…";
                 enabled: PlaylistsModule.can-save;
                 activated => {
                     root.menu("save");
@@ -297,7 +298,7 @@ export component PlaylistsView inherits Rectangle {
                 name := LineEdit {
                     width: 100%;
                     enabled: PlaylistsModule.tab == "saved";
-                    placeholder-text: "Save the live playlist as…";
+                    placeholder-text: "Save the active playlist as…";
                     text <=> PlaylistsModule.save-name;
                     accepted(text) => {
                         PlaylistsModule.save(text);
@@ -359,6 +360,7 @@ export component PlaylistsView inherits Rectangle {
                     }
 
                     AddButtons {
+                        plays: true;
                         add(action) => {
                             PlaylistsModule.add(action);
                         }
@@ -404,30 +406,30 @@ export component PlaylistsView inherits Rectangle {
             }
         }
 
-        // What came of saving, or whether to save over a playlist: below
+        // What came of saving, or whether to replace something: below
         // the lists, which stay where they are as it comes and goes.
-        if PlaylistsModule.replacing != "" || PlaylistsModule.notice != "": Rectangle {
+        if PlaylistsModule.question != "" || PlaylistsModule.notice != "": Rectangle {
             height: 1px;
             background: Theme.separator;
         }
 
-        if PlaylistsModule.replacing != "": HorizontalLayout {
+        if PlaylistsModule.question != "": HorizontalLayout {
             padding: 6px;
             padding-left: 12px;
             spacing: 6px;
 
             Text {
                 horizontal-stretch: 1;
-                text: "Save the live playlist over “" + PlaylistsModule.replacing + "”?";
+                text: PlaylistsModule.question;
                 overflow: elide;
                 vertical-alignment: center;
                 color: Palette.foreground;
             }
 
             Button {
-                text: "Replace";
+                text: PlaylistsModule.confirm;
                 clicked => {
-                    PlaylistsModule.replace(true);
+                    PlaylistsModule.answer(true);
                     list.focus();
                 }
             }
@@ -435,13 +437,13 @@ export component PlaylistsView inherits Rectangle {
             Button {
                 text: "Cancel";
                 clicked => {
-                    PlaylistsModule.replace(false);
+                    PlaylistsModule.answer(false);
                     list.focus();
                 }
             }
         }
 
-        if PlaylistsModule.replacing == "" && PlaylistsModule.notice != "": VerticalLayout {
+        if PlaylistsModule.question == "" && PlaylistsModule.notice != "": VerticalLayout {
             padding: 6px;
             padding-left: 12px;
 
