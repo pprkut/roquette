@@ -25,7 +25,7 @@ class Tab(Enum):
 type Playlist = SavedPlaylist | SmartPlaylist
 
 
-def _same(playlist: Playlist | None, other: Playlist | None) -> bool:
+def same(playlist: Playlist | None, other: Playlist | None) -> bool:
     """Whether they're the same playlist: a file's title may change, as
     another one with its name comes."""
     if isinstance(playlist, SavedPlaylist) and isinstance(other, SavedPlaylist):
@@ -58,10 +58,10 @@ class Playlists:
     def current(self) -> int:
         """The place of the one selected, -1 for none."""
         selected = self.selected
-        return next((n for n, p in enumerate(self.shown) if _same(p, selected)), -1)
+        return next((n for n, p in enumerate(self.shown) if same(p, selected)), -1)
 
     def is_selected(self, playlist: Playlist | None) -> bool:
-        return playlist is not None and _same(playlist, self.selected)
+        return playlist is not None and same(playlist, self.selected)
 
     def select(self, place: int) -> None:
         if 0 <= place < len(self.shown):
@@ -87,7 +87,7 @@ class Playlists:
         self._lists[Tab.SAVED] = saved
         selected = self._selected[Tab.SAVED]
         self._selected[Tab.SAVED] = next(
-            (playlist for playlist in saved if _same(playlist, selected)), None
+            (playlist for playlist in saved if same(playlist, selected)), None
         )
 
     def show_saved(self, playlist: SavedPlaylist) -> None:

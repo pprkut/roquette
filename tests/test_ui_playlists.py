@@ -21,7 +21,7 @@ from roquette.playlists.files import SavedPlaylist
 from roquette.queue.layout import Kind
 from roquette.ui import reading
 from roquette.ui.entry_view import DraggedEntries
-from roquette.ui.modules import DraggedTracks
+from roquette.ui.modules import DraggedLater, DraggedTracks
 from roquette.ui.modules.playlists import PlaylistsModule, create
 from tests.conftest import Library
 from tests.test_playlists import WRITABLE, add_config, enable
@@ -613,6 +613,16 @@ def test_editing_from_the_playlist_s_menu(library: Library, lists: Path) -> None
         v.select(1)
         await settled(module)
         assert (v.title, v.editing) == ("Morning", False)
+        # Another module is shown before it is: the tree stays the live
+        # playlist's.
+        v.menu(0, "edit")
+        module.hidden()
+        await settled(module)
+        assert v.title == "Evening" and not v.editing and setup.beside is None
+        module.shown()
+        await settled(module)
+        assert not v.editing
+        v.select(1)
         v.menu(0, "edit")
         await settled(module)
         assert (v.title, v.editing) == ("Evening", True)
@@ -639,6 +649,28 @@ def test_editing_from_the_playlist_s_menu(library: Library, lists: Path) -> None
     run(test)
 
 
+def test_a_playlist_whose_title_changes(library: Library, lists: Path) -> None:
+    """Another one has its name now, so they're shown with their suffixes."""
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        v.select(0)
+        await settled(module)
+        write(lists, "Evening.m3u8", "Something")
+        await until(lambda: "Evening.m3u" in titles(module))
+        await settled(module)
+        place = v.current
+        assert titles(module)[place] == "Evening.m3u"
+        drag = v.drag_data(place, "").user_data
+        assert isinstance(drag, DraggedLater)
+        tracks_dragged = drag.tracks()
+        assert tracks_dragged is not None and len(tracks_dragged.ids) == 3
+        v.menu(place, "edit")
+        assert v.editing
+
+    run(test)
+
+
 def test_dragging_tracks_of_a_smart_playlist(library: Library, lists: Path) -> None:
     """Each recording is added once, as from the menu; a saved one's all."""
 
@@ -651,6 +683,38 @@ def test_dragging_tracks_of_a_smart_playlist(library: Library, lists: Path) -> N
             drag = view.drag_data(1, 0, "").user_data
             assert isinstance(drag, DraggedEntries)
             assert drag.tracks().every is every
+
+    run(test)
+
+
+def test_an_edit_that_is_no_longer_wanted(library: Library, lists: Path) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        # The other tab is shown before the playlist is read.
+        v.menu(0, "edit")
+        v.show_tab("smart")
+        await settled(module)
+        v.show_tab("saved")
+        await settled(module)
+        assert v.title == "Evening" and v.can_edit and not v.editing
+        # It can't be read, and then it can.
+        v.select(1)
+        (lists / "Evening.m3u").unlink()
+        (lists / "Evening.m3u").symlink_to("Morning.m3u")
+        (lists / "Morning.m3u").rename(lists / "Moved.txt")
+        v.menu(0, "edit")
+        await settled(module)
+        assert not v.editing
+        write(lists, "Morning.m3u", "Xtal")
+        module.collection_changed(setup.collection)
+        await settled(module)
+        assert v.title == "Evening" and not v.editing
+        # The live playlist is to be saved instead.
+        v.select(1)
+        v.menu(0, "edit")
+        module.save_live()
+        await settled(module)
+        assert v.naming and not v.editing
 
     run(test)
 
