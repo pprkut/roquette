@@ -56,7 +56,7 @@ details behind a click on the speaker. The stars under the playing track, and th
 of the playlist's tracks, rate it in half stars (a click on the rating it has clears
 it). Space plays and
 pauses, except in the search fields. The media keys and the desktop's media controls work through
-MPRIS. The roadmap is in
+MPRIS. What's played can be scrobbled to ListenBrainz and Last.fm. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
 
 Installing
