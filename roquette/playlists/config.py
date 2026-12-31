@@ -14,13 +14,21 @@ A setting that can't be used is told where the playlists would be
 (`error`, `smart_error`), and doesn't keep roquette from starting.
 """
 
+import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import confuse
+from beets.util import sanitize_path
+from beets.util.functemplate import Template
 
 SUFFIXES = (".m3u", ".m3u8")
+
+# In a file's name, for what a field is replaced with: something beets has
+# no replacement for.
+_FIELD = "RoquetteField"
 
 
 def without_suffix(name: str) -> str:
@@ -54,6 +62,9 @@ class PlaylistsConfig:
     smart: tuple[SmartPlaylist, ...] = ()
     # The files beets makes of the smart playlists: not to be written.
     generated: frozenset[Path] = frozenset()
+    # Those of names with fields: what their paths look like. Others may
+    # look the same (`roquette.playlists.files`).
+    generated_like: tuple[re.Pattern[str], ...] = ()
     error: str = ""
     smart_error: str = ""
 
@@ -64,6 +75,7 @@ def read_playlists_config(config: confuse.LazyConfig) -> PlaylistsConfig:
     directory = base = None
     smart: tuple[SmartPlaylist, ...] = ()
     generated: frozenset[Path] = frozenset()
+    generated_like: tuple[re.Pattern[str], ...] = ()
     error = smart_error = ""
     try:
         directory, base = _directories(config)
@@ -73,11 +85,45 @@ def read_playlists_config(config: confuse.LazyConfig) -> PlaylistsConfig:
         smart = _smart_playlists(config["smartplaylist"]["playlists"])
         made_in = config["smartplaylist"]["playlist_dir"]
         if made_in.exists():
-            made = Path(made_in.as_filename())
-            generated = frozenset(made / playlist.name for playlist in smart)
+            generated, generated_like = _generated(
+                made_in.as_filename(), smart, _replacements(config["replace"])
+            )
     except confuse.ConfigError as problem:
         smart_error = f"the smart playlists' settings can't be used: {problem}"
-    return PlaylistsConfig(directory, base, smart, generated, error, smart_error)
+    return PlaylistsConfig(
+        directory, base, smart, generated, generated_like, error, smart_error
+    )
+
+
+def _replacements(view: confuse.Subview) -> list[tuple[re.Pattern[str], str]]:
+    """What beets replaces in the names of files."""
+    try:
+        return [
+            (re.compile(pattern), replacement or "")
+            for pattern, replacement in view.get(dict).items()
+        ]
+    except re.error as error:
+        raise confuse.ConfigValueError(f"{view.name}: {error}") from error
+
+
+def _generated(
+    directory: str,
+    smart: tuple[SmartPlaylist, ...],
+    replacements: list[tuple[re.Pattern[str], str]],
+) -> tuple[frozenset[Path], tuple[re.Pattern[str], ...]]:
+    """The files beets makes of the smart playlists, named as it does; and
+    what those are like whose names have fields."""
+    paths, like = set(), []
+    for playlist in smart:
+        parts = Template(playlist.name).expr.parts
+        name = "".join(p if isinstance(p, str) else _FIELD for p in parts)
+        name = sanitize_path(name, replacements)
+        path = os.path.normpath(os.path.join(directory, name))  # noqa: PTH118
+        if _FIELD in name:
+            like.append(re.compile(re.escape(path).replace(_FIELD, "[^/]*")))
+        else:
+            paths.add(Path(path))
+    return frozenset(paths), tuple(like)
 
 
 def _directories(config: confuse.LazyConfig) -> tuple[Path | None, Path | None]:

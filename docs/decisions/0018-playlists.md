@@ -38,7 +38,10 @@ own.
   Roquette from starting: they aren't its settings.
 - **The files `beet splupdate` makes aren't listed** as saved playlists, if
   both plugins use one directory, and can't be saved over: beets would
-  replace them.
+  replace them. Their names are cleaned up as beets does. For a name with
+  fields (`$artist.m3u`) any file it could be is taken for beets', unless
+  it has Roquette's `#ROQUETTE:` lines, or no entries: beets writes
+  neither. Playlists of other programs that look the same aren't listed.
 
 ### The files
 
