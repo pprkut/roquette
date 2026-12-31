@@ -232,6 +232,8 @@ with the module host. The host gives each module:
   default, pinnable per module, so "Lyrics" follows playback while you
   browse);
 - **actions** on the live playlist (append, play next, replace);
+- **another module beside it**, for the time it needs one (the tree, while
+  a playlist is edited);
 - access to the **external data services** (MusicBrainz, Wikipedia, cover
   art) with shared caching and rate limiting.
 
@@ -371,8 +373,8 @@ at scale 2):
   speeds; CPU is recorded at every milestone.
 
 The budgets aren't raised in advance. M12 is close to the one for idle
-RSS (222.8 of 225 MiB), and M13 probably just over it and the one for the
-start (see record 0018). A milestone that goes over reports by how much
+RSS (222.8 of 225 MiB), and M13 probably over it, by 5 or 6 MiB, and over
+the one for the start, by 15 to 60 ms (see record 0018). A milestone that goes over reports by how much
 and what uses it; whether the budget is raised is decided then.
 
 ### Design rules
@@ -662,16 +664,15 @@ ReplayGain, within the budgets, including the 8-hour run.
   browsing" budget is the done-criterion), `albumtypes` sections, sorting
   and filtering, a release page with tracklist, disc titles and details,
   a track's versions within it as in the tree (M11).
-- **M13 — Playlists module.** *(first version done, the changes below are
-  open: beets' M3U and smart playlists in two
-  tabs, their tracks as the tree's rows, the live playlist saved from its
-  own menu or the module; idle and the start are probably just over their
-  budgets, see `docs/decisions/0018-playlists.md`)* M3U playlists in beets' `playlist_dir`
+- **M13 — Playlists module.** *(done: beets' M3U and smart playlists in two
+  tabs, shown as the live playlist is, played from any track and edited
+  beside the tree; the live playlist saved from its own menu or the module;
+  idle and the start are probably over their budgets, see
+  `docs/decisions/0018-playlists.md`)* M3U playlists in beets' `playlist_dir`
   (paths relative to the library, as the `playlist` plugin expects, so
   `beet ls playlist:name` works and beets keeps them current when files
   move), `smartplaylist` queries evaluated live, tabs, saving and loading
-  the live playlist. After trying it on the desktop, to be done in this
-  order, and measured with `just measure` only once they are:
+  the live playlist. Changed after trying it on the desktop:
   1. **A double-click on a playlist's track plays it there**: the playlist
      replaces the live one and starts at that track; on a playlist in the
      list, at its first. It asks first if the live playlist is playing,

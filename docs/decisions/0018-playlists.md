@@ -5,7 +5,8 @@ SPDX-License-Identifier: MIT
 
 # 0018 — The Playlists module (M13)
 
-Status: accepted (2026-12-30), to be looked at on the desktop.
+Status: accepted (2026-12-30); changed after it was tried on the desktop
+(2026-12-31), those changes still to be looked at there.
 
 ## Context
 
@@ -13,6 +14,11 @@ M13 (`docs/PLAN.md`) shows beets' playlists: the M3U files in the
 `playlist` plugin's `playlist_dir` and the queries of the `smartplaylist`
 plugin. The live playlist can be saved as one and loaded from one. Roquette
 has no store of its own for them.
+
+The first version showed a playlist's tracks as the tree's rows, added
+them to the live playlist with a double click, and could only edit a
+playlist by loading it, changing the live one and saving that. Tried on the
+desktop, that was changed; the parts below say what it is now.
 
 It was built in a cloud session, without the dev library, music, a sound
 card or a desktop: tried under Xvfb on the fake library and the tests'
@@ -72,23 +78,65 @@ own.
 
 - **Two tabs, Saved and Smart**, each with the list of its playlists and
   the tracks of the one selected. Each keeps its selection.
-- **The tracks are the tree's rows**, as on a release's page: their
-  versions, ratings, keys, menu and dragging are the same code
-  (`roquette/ui/tracklist_rows.py`, taken out of Browse for it).
+- **The tracks look like the live playlist's**, not like the tree: the same
+  component (`entry_list.slint`), row model (`roquette/queue/pane.py`) and
+  code around it (`roquette/ui/entry_view.py`), grouped by release and with
+  several rows selected. Only the live one marks the track playing.
+- **A double click plays the playlist from there**, in the live one's
+  place. It asks first if something plays or is paused, unless the live
+  playlist is what loading the playlist would make it: then it only goes
+  to the track. The Tree and Browse go on adding, as the library has no
+  order of its own to play.
 - **A saved playlist is loaded as it was saved**: a track that's in it
   twice, and several versions of one, are all added. What a smart one finds
   is added like a search's: once for each recording.
+- **An entry that isn't pinned is shown as the best version**, which is what
+  plays, not as the file its line names.
 - **A playlist can be used before it's read**: a double click, a menu's
   action or a button waits for the tracks.
-- **Files that aren't in the library** are counted in the playlist's
-  status and left out. Those `beet remove --delete` deletes are among them,
+- **Files that aren't in the library** are rows with the file's name and are
+  counted in the playlist's status; they're left out of what's played or
+  added. Those `beet remove --delete` deletes are among them,
   even with `auto: yes`: beets tells the plugin before the file is gone, so
   it leaves the path. It does take out files that were gone before.
 - **The directory is watched** (inotify) while the module is shown; it's
   read again when the module is shown. The watch on beets' database is
   the same code now.
 
-### Saving
+### "Add to Playlist" in the menus
+
+- **In every menu of tracks and releases**, the live playlist's too. The
+  submenu has the 8 playlists used last, "New Playlist…" and "Other
+  Playlist…", a picker with a filter.
+- **"Used last" is changed last**, by the time of the file. Nothing is kept
+  for it: a list of what was used would be another thing to store. A
+  playlist that was only played doesn't count.
+- **The tracks are added at the end, and the rest of the file is kept** as
+  it is, with the comments of other programs.
+
+### Editing
+
+- **Edit puts the Tree module in the place of the lists**, with its search
+  and what's expanded in it: it's the same tree, not a second one, so it
+  takes no more memory. For that the host can show a module beside another
+  one (`Services.show_beside`). A double click there adds to the end of the
+  playlist edited; without that, the live playlist would change.
+- **The edits are the live playlist's**: dragging (with Ctrl it copies),
+  Delete, Alt+Up and Alt+Down, a click on a version, Use Best Version.
+- **Each change is saved right away and can be undone** (Ctrl+Z,
+  Ctrl+Shift+Z or Ctrl+Y, and buttons), 100 steps, until editing ends.
+- **Lines that aren't edited stay as they are** (`roquette/playlists/editor.py`),
+  with their comments, and entries that aren't in the library too. Only
+  whether an entry is pinned is written before each one from the first
+  change on: without it, that depends on all of the release being there.
+  Once everything is undone the file is what it was, byte for byte.
+- **What another program wrote is never overwritten**: a change is saved
+  only if the file still is what it was before it. Otherwise the change is
+  dropped, which is said below the list, and the file's entries are shown.
+  Nothing from before can be undone then.
+- **The live playlist stays a copy** of the one it was loaded from.
+
+### Saving the live playlist
 
 - **The name is typed in the module**. "Save Playlist…" in the live
   playlist's own menu goes there, with the focus in the field.
@@ -114,76 +162,79 @@ query and works with both.
 ## Measurements
 
 `just measure`'s script under Xvfb (FemtoVG on llvmpipe) on the fake
-library, 11,800 tracks and 800 releases, in the container: M13 (1ae4c73)
-and M12 with what followed it (master at the time, #66), one run each, idle
-for 8 s after 5 s. The two were measured side by side while idle and while
-scrolling with the software renderer, one after the other while scrolling
-with FemtoVG. The startup is the median of 12 starts of each in turns, with
-the software renderer.
+library, 11,800 tracks and 800 releases, in the container: the finished M13
+(617efb8) and M12 with what followed it (master at the time, #66), one run
+each, idle for 8 s after 5 s. The two were measured side by side while idle
+and while scrolling with the software renderer, one after the other while
+scrolling with FemtoVG. The startup is the median of 15 starts of each in
+turns, with the software renderer; the fastest one is in brackets, as the
+container's speed varies.
 
 | variant | what | M12 | M13 |
 |---|---|---|---|
-| software | window created, ms | 186.0 | 201.9 |
-| software | library loaded, ms | 302.8 | 322.9 |
-| software | idle RSS / PSS MiB | 137.5 / 110.4 | 140.8 / 113.7 |
-| software | idle RSS, 10× | 136.9 | 141.0 |
-| femtovg | idle RSS / PSS MiB | 257.0 / 188.5 | 260.0 / 191.5 |
-| femtovg | idle RSS, 10× | 255.9 | 257.7 |
-| software | tree, fps median / min (CPU %) | 62 / 62 (63) | 62 / 61 (63) |
-| software | tree 10×, fps median / min (CPU %) | 62 / 59 (78) | 62 / 59 (78) |
-| femtovg | tree, fps median / min (CPU %) | 62 / 60 (124) | 62 / 61 (116) |
-| femtovg | tree 10×, fps median / min (CPU %) | 57 / 42 (122) | 51 / 38 (123) |
-| software | Browse, cold / warm: RSS after MiB | 174.2 / 173.0 | 178.0 / 176.9 |
-| femtovg | Browse, cold / warm: RSS after MiB | 298.5 / 294.3 | 298.1 / 297.3 |
+| software | window created, ms | 243 (187) | 288 (237) |
+| software | library loaded, ms | 389 (308) | 457 (365) |
+| software | idle RSS / PSS MiB | 136.8 / 108.9 | 145.0 / 118.0 |
+| software | idle RSS, 10× | 136.9 | 145.1 |
+| femtovg | idle RSS / PSS MiB | 251.5 / 183.3 | 258.5 / 191.2 |
+| femtovg | idle RSS, 10× | 250.8 | 259.0 |
+| software | tree, fps median / min (CPU %) | 62 / 61 (79) | 62 / 62 (79) |
+| software | tree 10×, fps median / min (CPU %) | 57 / 48 (91) | 58 / 47 (90) |
+| femtovg | tree, fps median / min (CPU %) | 61 / 58 (136) | 59 / 51 (141) |
+| femtovg | tree 10×, fps median / min (CPU %) | 46 / 32 (123) | 41 / 34 (123) |
+| software | Browse, cold / warm: RSS after MiB | 174.1 / 172.8 | 182.0 / 181.0 |
+| femtovg | Browse, cold / warm: RSS after MiB | 295.3 / 294.1 | 302.8 / 301.9 |
 
-- **Idle is 2 to 4 MiB more**, whether the module is shown or not. With
-  the software renderer it was measured three times for parts left out:
-  it's all Slint compiling `playlists_module.slint`, 3.7 MiB, 2.6 of them
-  for the view. Leaving out the tracks, the menus or the lines for saving
-  saves 0.4 MiB at most each, so there's nothing large to take out.
+- **Idle is 7 to 8 MiB more**, whether the module is shown or not; the
+  first version had 4 of them. It's the UI that Slint compiles at the
+  start. Measured with parts left out, with the software renderer: 3.3 MiB
+  are the Playlists module's view, 1.6 the dialog to choose a playlist, 0.5
+  the submenus "Add to Playlist"; the rest is spread. Leaving out only the
+  tree or the tracks in the module's view, its buttons or its text field
+  saves nothing, so there's no single part to make smaller.
 - **M13 is probably over the budget for idle**: M12 had 222.8 MiB on the
-  desktop, of 225, so it should be at 225 to 227.
-- **And over the one for the start**: the library is loaded 20 ms later, 16
-  of them for compiling that UI. M12 had 494 ms on the desktop, of 500, so
-  it should be at 510 to 515. The window took 330 of its 400 ms there with M12.
+  desktop, of 225, so it should be at 230 or 231.
+- **And over the one for the start**: the library is loaded 50 to 70 ms
+  later, nearly all of it for compiling that UI. The first version, started
+  in the same turns, was as late (457 ms), so the changes to it cost
+  nothing here; measured the day before it was 20 ms. M12 had 494 ms on the
+  desktop, of 500, so it should be between 515 and 560. The window took 330
+  of its 400 ms there with M12, and should stay below them.
 - **Both need `just measure` on the desktop**, which a cloud session can't
-  run; so do playing and the live playlist, whose code hardly changed.
-
-The module with a saved playlist of the whole library, 11,800 tracks,
-scrolled at 8000 px/s:
-
-| variant | fps median / min | RSS after MiB |
-|---|---|---|
-| software | 62 / 42 | 158.0 |
-| femtovg | 62 / 38 | 304.9 |
-
-The memory is there once the playlist is shown and doesn't grow while it's
-scrolled. The lowest rate was in the first second of the 38, as it started.
+  run; so do playing and the live playlist, whose pane is shared with the
+  module's now.
 
 How long the tracks of a playlist take to be found, the median of 7:
 
-| playlist | tracks | ms |
-|---|---|---|
-| saved, the whole library | 11,800 | 204 |
-| saved | 200 | 11 |
-| smart, the whole library | 11,800 | 38 |
-| smart, `fmps_rating:0.9.. year+` | 963 | 7 |
-| smart, `album_query: year:1970..1979 year+` | 1,918 | 9 |
+| playlist | tracks | first version, ms | now, ms |
+|---|---|---|---|
+| saved, the whole library | 11,800 | 204 | 311 to 337 |
+| saved | 200 | 11 | 14 to 19 |
+| smart, the whole library | 11,800 | 38 | 98 to 139 |
+| smart, `fmps_rating:0.9.. year+` | 963 | 7 | 13 to 18 |
+| smart, `album_query: year:1970..1979 year+` | 1,918 | 9 | 19 to 26 |
 
-It's done on the library's reader; the window goes on meanwhile.
+The entries' release, medium and path are read too now, for the rows. It's
+done on the library's reader; the window goes on meanwhile.
+
+A saved playlist of the whole library was scrolled at 8000 px/s with a
+median of 62 fps (software) and 61 (FemtoVG), without a row shown before
+its text was there. The lowest rates, 32 and 28, were in the first second
+or two. RSS went up to 170 and 295 MiB. An edit of that playlist keeps the
+event loop for 17 ms, which is a frame; undoing it, for 10.
 
 ## Consequences and open issues
 
-- **Idle and the start are probably just over their budgets**, see above:
+- **Idle and the start are probably over their budgets**, see above:
   to be measured on the desktop, and then to be decided whether the budgets
   are raised.
 - **Every module to come adds to idle and to the start** in the same way
   (phase 5 has more). What would help is a module's UI being compiled when
   it's first shown; Slint's `ComponentContainer` for that is experimental
   (record 0017).
-- **Saved playlists can't be edited, renamed or deleted** in Roquette.
-  Editing is loading one, changing the live playlist, and saving it over
-  the old one.
+- **Saved playlists can't be renamed or deleted** in Roquette.
+- **What can be undone is gone** once editing ends, and when another program
+  (or "Add to Playlist") writes the file meanwhile.
 - **Smart playlists are made in the beets config**, not in Roquette.
 - **The tab and the playlist selected aren't kept** from one start to the
   next.
