@@ -173,6 +173,42 @@ def test_the_latest_replace_wins() -> None:
     asyncio.run(main())
 
 
+def test_jumping_keeps_what_is_being_added() -> None:
+    """Only a replacement on its way is taken back by it, with what that
+    would have taken away."""
+
+    async def main() -> None:
+        library = SlowLibrary()
+        live = LivePlaylist(library)
+        live.attach(FakePlayer())
+        actions = PlaylistActions(lambda: library, lambda: live)
+        for replaces in (False, True):
+            library.slow.set()
+            actions.replace([2, 3])
+            await settle(actions, live)
+            library.slow.clear()
+            actions.append([1])
+            if replaces:
+                actions.replace([1], play=None)
+            assert actions.jump([2, 3], 1)
+            await asyncio.sleep(0.01)
+            library.slow.set()
+            await settle(actions, live)
+            assert [e.item.id for e in live.playlist] == [2, 3, 1]
+            assert live.current is live.playlist[1]
+        # A replacement later still takes away what was added before it.
+        library.slow.clear()
+        actions.append([1])
+        actions.replace([4])
+        await asyncio.sleep(0.01)
+        library.slow.set()
+        await settle(actions, live)
+        assert [e.item.id for e in live.playlist] == [4]
+        live.close()
+
+    asyncio.run(main())
+
+
 def test_closed_while_looking_up() -> None:
     """A look-up still running is cancelled: nothing is added."""
 

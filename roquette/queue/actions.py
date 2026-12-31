@@ -61,8 +61,10 @@ class PlaylistActions:
     ) -> None:
         self._library = library
         self._live = live
-        # Counts the replaces: only the latest one's look-up plays.
-        self._replaces = 0
+        # Counts what's asked for. What was before the latest replace no
+        # longer counts; that's the one done last again once `jump` took
+        # back the one on its way.
+        self._requests = self._replace = self._replaced = 0
         self._tasks: set[asyncio.Task[None]] = set()
 
     @property
@@ -137,8 +139,9 @@ class PlaylistActions:
         ]
         if there != list(zip(chosen.ids, chosen.pinned, strict=True)):
             return False
-        # A replacement on its way doesn't take its place any more.
-        self._replaces += 1
+        # A replacement on its way doesn't take its place any more; what's
+        # being added to it still is.
+        self._replace = self._replaced
         live.play(live.playlist[chosen.places[play]])
         return True
 
@@ -167,8 +170,15 @@ class PlaylistActions:
         if not ids or library is None:
             return
         wanted = list(ids)
-        self._replaces += how == "replace"
-        request = self._replaces
+        self._requests += 1
+        request = self._requests
+        if how == "replace":
+            self._replace = request
+
+        def outdated() -> bool:
+            if how == "replace":
+                return request != self._replace
+            return request < self._replace
 
         async def add() -> None:
             live = self._live()
@@ -176,7 +186,7 @@ class PlaylistActions:
             chosen = choose(wanted, pinned, versions, every=every)
             found = await look_up(library, chosen, versions)
             live = self._live()
-            if live is None or not found or request != self._replaces:
+            if live is None or not found or outdated():
                 return
             items = list(found.values())
             flags = [chosen.pinned[place] for place in found]
@@ -190,6 +200,7 @@ class PlaylistActions:
                 offset = places.index(place) if place in found else 0
             if how == "replace":
                 # Shuffled, what plays comes first in the play order.
+                self._replaced = request
                 live.replace(items, pinned=flags, first=offset)
                 start = 0
             elif how == "next":
