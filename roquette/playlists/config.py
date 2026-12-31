@@ -99,16 +99,18 @@ def _replacements(view: confuse.Subview) -> list[tuple[re.Pattern[str], str]]:
     """What beets replaces in the names of files."""
     found = []
     for pattern, replacement in view.get(dict).items():
+        what = f"{view.name}: {pattern!r}: {replacement!r}"
+        by = replacement or ""
+        if not isinstance(pattern, str) or not isinstance(by, str):
+            raise confuse.ConfigTypeError(f"{what}: both must be text")
         try:
             compiled = re.compile(pattern)
             # Its groups are only looked at when it's used.
-            compiled.sub(replacement or "", "")
-        # Those that aren't text, and names of groups there aren't.
-        except (re.error, TypeError, IndexError) as error:
-            raise confuse.ConfigValueError(
-                f"{view.name}: {pattern!r}: {replacement!r}: {error}"
-            ) from error
-        found.append((compiled, replacement or ""))
+            compiled.sub(by, "")
+        # Also names of groups there aren't, and too many repetitions.
+        except (re.error, IndexError, OverflowError) as error:
+            raise confuse.ConfigValueError(f"{what}: {error}") from error
+        found.append((compiled, by))
     return found
 
 
