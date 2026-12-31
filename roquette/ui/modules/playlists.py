@@ -469,6 +469,7 @@ class PlaylistsModule(Module):
             self._add_to(self._shown, entries, action)
 
     def _menu(self, place: int, action: str) -> None:
+        before = self.playlists.selected
         self._select(place)
         selected = self.playlists.selected
         if action == "edit":
@@ -476,6 +477,10 @@ class PlaylistsModule(Module):
             self._to_edit = selected
             if same(selected, self._shown):
                 self._edit()
+            elif self.playlists.is_selected(before):
+                # It may have failed to be read. If it does again, it's not
+                # to be edited once it can be.
+                self._read_selected(again=True)
         elif action != "save":
             self._add(selected, action)
         elif isinstance(selected, SavedPlaylist):
