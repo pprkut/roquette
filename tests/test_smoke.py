@@ -420,7 +420,8 @@ def test_rating_and_counting(tmp_path: Path) -> None:
 
 def test_saving_the_playlist(tmp_path: Path) -> None:
     """The live playlist saved from its menu, under the name typed, and
-    over the same one again once that's confirmed."""
+    over the same one again once that's confirmed; and its track added to
+    it from the track's menu."""
     if shutil.which("xdotool") is None or not os.environ.get("DISPLAY"):
         pytest.skip("needs xdotool and X11")
     active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True)
@@ -491,6 +492,16 @@ def test_saving_the_playlist(tmp_path: Path) -> None:
         # left of the navigation, above the transport bar.
         click(width - 163 - 6 - 100, height - 64 - 22)
         wait_until(lambda: saved.read_text() == text)
+        # "Add to Playlist" is the track's third entry, the playlist saved
+        # the first one beside it.
+        click(170, 26 + 21, "3")
+        xdotool("mousemove", "210", str(26 + 21 + 84))
+        time.sleep(1.0)
+        xdotool("mousemove", "480", str(26 + 21 + 84 + 4))
+        time.sleep(0.2)
+        xdotool("click", "1")
+        added = text + text.removeprefix("#EXTM3U\n")
+        wait_until(lambda: saved.read_text() == added)
     finally:
         process.terminate()
         process.wait(timeout=20)

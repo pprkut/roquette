@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Palette, ScrollView } from "std-widgets.slint";
+import { AddToPlaylist } from "add_to_playlist.slint";
 import { Theme } from "theme.slint";
 
 // An artist's name in a cell's detail (roquette.modules.browse.Link).
@@ -130,6 +131,33 @@ component Cell inherits Rectangle {
                     root.menu("replace");
                 }
             }
+            Menu {
+                title: "Add to Playlist";
+                enabled: AddToPlaylist.possible;
+
+                for title[index] in AddToPlaylist.recent: MenuItem {
+                    title: title;
+                    activated => {
+                        AddToPlaylist.target = index;
+                        root.menu("add-to-playlist");
+                    }
+                }
+                if AddToPlaylist.recent.length > 0: MenuSeparator { }
+                MenuItem {
+                    title: "New Playlist…";
+                    activated => {
+                        AddToPlaylist.target = AddToPlaylist.new;
+                        root.menu("add-to-playlist");
+                    }
+                }
+                MenuItem {
+                    title: "Other Playlist…";
+                    activated => {
+                        AddToPlaylist.target = AddToPlaylist.other;
+                        root.menu("add-to-playlist");
+                    }
+                }
+            }
         }
 
         DragArea {
@@ -151,6 +179,7 @@ component Cell inherits Rectangle {
                 pointer-event(event) => {
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                         root.selected();
+                        AddToPlaylist.opened();
                         menu-area.show({ x: self.mouse-x, y: self.mouse-y });
                     }
                 }
@@ -183,6 +212,7 @@ component Cell inherits Rectangle {
                 pointer-event(event) => {
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                         root.selected();
+                        AddToPlaylist.opened();
                         menu-area.show({ x: self.x + self.mouse-x, y: self.y + self.mouse-y });
                     }
                 }

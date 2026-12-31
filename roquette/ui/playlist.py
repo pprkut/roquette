@@ -92,6 +92,9 @@ class PlaylistView:
         self._versions: Versions | None = None
         # Asks for a name to save the playlist under (the Playlists module).
         self.on_save: Callable[[], None] | None = None
+        # Adds the files of entries, each pinned or not, to the saved
+        # playlist chosen in the menu.
+        self.on_add: Callable[[list[tuple[bytes, bool]]], None] | None = None
         # What the menu was opened on: an entry, and the version (its
         # track's id) if it was a version's row.
         self._menu: tuple[Entry, int | None] | None = None
@@ -369,6 +372,10 @@ class PlaylistView:
         elif action == "save":
             if self.on_save is not None:
                 self.on_save()
+        elif action == "add-to-playlist":
+            if self.on_add is not None:
+                selected = [pane.entries[n] for n in pane.selected_indices()]
+                self.on_add([(e.item.path, e.pinned) for e in selected])
         else:
             # "move-up" or "move-down".
             moved = pane.moved(-1 if action == "move-up" else 1)

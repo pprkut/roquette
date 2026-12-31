@@ -103,9 +103,12 @@ class Setup:
         self.collection = collection
         self.actions = Actions()
         self.selected: list[Context | None] = []
+        # What's added to a saved playlist, by its menu.
+        self.added: list[tuple[list[int], bool | Sequence[bool]]] = []
         self.services: Any = SimpleNamespace(
             library=service,
             actions=self.actions,
+            add_to_playlist=lambda ids, pinned: self.added.append((ids, pinned)),
             select=self.selected.append,
         )
 
@@ -258,6 +261,7 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
         module._menu(6, "play-next")
         module._menu(6, "replace")
         module._activate(-1)
+        module._menu(6, "add-to-playlist")
         module._menu(99, "append")
         # The releases are pinned, the singletons aren't.
         pinned = (True,) * 8 + (False,)
@@ -267,6 +271,7 @@ def test_the_tree_s_rows_and_what_they_add(library: Library) -> None:
             ("play_next", floyd, pinned, None),
             ("replace", floyd, pinned, 0),
         ]
+        assert setup.added == [(floyd, pinned)]
         assert dragged(tree_drag(module, 6)) == (
             DraggedTracks(tuple(floyd), pinned),
             "Pink Floyd",

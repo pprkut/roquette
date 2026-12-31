@@ -34,6 +34,7 @@ from roquette.saving import StateThread
 from roquette.settings.state import StateFile, UiState
 from roquette.threads import Inbox
 from roquette.ui import about, modules
+from roquette.ui.add_to_playlist import AddToPlaylist
 from roquette.ui.checked import checked
 from roquette.ui.modules import ModuleUi
 from roquette.ui.mpris import MprisBridge
@@ -144,6 +145,9 @@ class MainWindow:
         self._tasks: set[asyncio.Task[Any]] = set()
 
         self.actions = PlaylistActions(lambda: self.library, lambda: self.live)
+        self.adder = AddToPlaylist(
+            w, lambda: self.live.versions if self.live is not None else {}
+        )
         self.host = ModuleHost(
             modules.infos(
                 ModuleUi(
@@ -156,6 +160,7 @@ class MainWindow:
                 )
             ),
             self.actions,
+            self.adder.add_tracks,
         )
         self.host.show(state.module)
         w.modules = slint.ListModel([info.title for info in self.host.infos])
@@ -177,6 +182,7 @@ class MainWindow:
 
         self.playlist = PlaylistView(w, self.actions, inbox, options.thumbnails)
         self.playlist.on_save = self._save_playlist
+        self.playlist.on_add = self.adder.add_files
 
         # The live playlist's file and the UI state's are written on it.
         self._state_thread = StateThread()
@@ -234,6 +240,7 @@ class MainWindow:
         self.mpris.close()
         self.actions.close()
         self.host.close()
+        self.adder.close()
         self.transport.close()
         self.playlist.close()
         if self.live is not None:
@@ -292,6 +299,7 @@ class MainWindow:
         self.transport.set_live(live)
         self.collection = collection
         self._show_counts(collection)
+        self.adder.set_library(library)
         self.host.open(library, collection)
 
     def set_collection(self, collection: Collection) -> None:

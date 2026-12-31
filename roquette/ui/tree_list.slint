@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ListView, Palette } from "std-widgets.slint";
+import { AddToPlaylist } from "add_to_playlist.slint";
 import { Theme } from "theme.slint";
 import { CoverBox } from "cover_box.slint";
 import { Length } from "length.slint";
@@ -274,6 +275,33 @@ component TreeItem inherits Rectangle {
                     root.menu("replace");
                 }
             }
+            Menu {
+                title: "Add to Playlist";
+                enabled: AddToPlaylist.possible;
+
+                for title[index] in AddToPlaylist.recent: MenuItem {
+                    title: title;
+                    activated => {
+                        AddToPlaylist.target = index;
+                        root.menu("add-to-playlist");
+                    }
+                }
+                if AddToPlaylist.recent.length > 0: MenuSeparator { }
+                MenuItem {
+                    title: "New Playlist…";
+                    activated => {
+                        AddToPlaylist.target = AddToPlaylist.new;
+                        root.menu("add-to-playlist");
+                    }
+                }
+                MenuItem {
+                    title: "Other Playlist…";
+                    activated => {
+                        AddToPlaylist.target = AddToPlaylist.other;
+                        root.menu("add-to-playlist");
+                    }
+                }
+            }
             MenuSeparator { }
             MenuItem {
                 title: "Expand All";
@@ -313,6 +341,7 @@ component TreeItem inherits Rectangle {
                 pointer-event(event) => {
                     if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                         root.clicked();
+                        AddToPlaylist.opened();
                         menu-area.show({ x: self.mouse-x, y: self.mouse-y });
                     }
                 }
@@ -335,6 +364,7 @@ component TreeItem inherits Rectangle {
         pointer-event(event) => {
             if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
                 root.clicked();
+                AddToPlaylist.opened();
                 menu-area.show({
                     x: self.x + self.mouse-x - menu-area.x,
                     y: self.y + self.mouse-y - menu-area.y,
@@ -360,6 +390,7 @@ component TreeItem inherits Rectangle {
         }
         menu(position) => {
             root.clicked();
+            AddToPlaylist.opened();
             menu-area.show({ x: self.x + position.x, y: self.y + position.y });
         }
     }
