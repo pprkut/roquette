@@ -131,6 +131,10 @@ own.
   playlist edited; without that, the live playlist would change.
 - **The edits are the live playlist's**: dragging (with Ctrl it copies),
   Delete, Alt+Up and Alt+Down, a click on a version, Use Best Version.
+- **"Add to Playlist" to the playlist that's edited is an edit too**, so it
+  can be undone as the others, rather than being taken for another
+  program's. If another program wrote the file meanwhile, it's added to
+  that.
 - **Each change is saved right away and can be undone** (Ctrl+Z,
   Ctrl+Shift+Z or Ctrl+Y, and buttons), 100 steps, until editing ends.
 - **Lines that aren't edited stay as they are** (`roquette/playlists/editor.py`),

@@ -15,11 +15,13 @@ from typing import Any, cast
 import pytest
 import slint
 
+from roquette.library import LibraryError
 from roquette.library.service import ReadOnlyError
 from roquette.modules.host import Context
 from roquette.playlists.files import SavedPlaylist
 from roquette.queue.layout import Kind
 from roquette.ui import reading
+from roquette.ui.add_to_playlist import AddToPlaylist
 from roquette.ui.entry_view import DraggedEntries
 from roquette.ui.modules import DraggedLater, DraggedTracks
 from roquette.ui.modules.playlists import PlaylistsModule, create
@@ -715,6 +717,99 @@ def test_an_edit_that_is_no_longer_wanted(library: Library, lists: Path) -> None
         module.save_live()
         await settled(module)
         assert v.naming and not v.editing
+
+    run(test)
+
+
+def test_adding_from_a_menu_to_the_playlist_edited(
+    library: Library, lists: Path
+) -> None:
+    items, evening = library.items, lists / "Evening.m3u"
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view = module.view, module.tracks.view
+        adder = AddToPlaylist(setup.window, lambda: setup.collection.versions)
+        adder.set_library(setup.service)
+        await until(lambda: not adder._tasks)
+        adder.view.opened()
+        target = list(adder.view.recent).index("Evening")
+        v.select(0)
+        await settled(module)
+        v.edit()
+        view.press(0, False, False)
+        view.act("remove")
+        adder.view.target = target
+        adder.add_tracks([items["Something"]], pinned=True)
+        await until(lambda: not adder._tasks)
+        assert adder.view.notice == "Added 1 track to “Evening”"
+        # From the live playlist: not in the library, or not for a file.
+        adder.add_files([(b"/new.flac", False), (b"/a\nb.flac", False)])
+        await until(lambda: not adder._tasks)
+        assert "1 track left out" in adder.view.notice
+        # Right after it.
+        view.act("remove")
+        await saved(module)
+        assert (v.notice, v.can_undo) == ("", True)
+        assert lines(evening) == ["Xtal", "gone", "*Something", "/new"]
+        assert tracks(module)[-2:] == ["Something", "new.flac"]
+        for _ in range(4):
+            v.undo()
+        await saved(module)
+        assert not v.can_undo
+        assert lines(evening) == ["Xtal", "*Hey You", "Xtal", "gone"]
+        # Another one's file is only written; as this one's once it's done.
+        adder.view.target = 1 - target
+        adder.add_tracks([items["Xtal"]])
+        await until(lambda: not adder._tasks)
+        assert lines(lists / "Morning.m3u") == ["Something", "Xtal"]
+        assert not v.can_undo
+        v.done()
+        assert setup.service.playlist_edited is None
+        adder.close()
+
+    run(test)
+
+
+def test_adding_to_the_playlist_edited_that_another_program_wrote(
+    library: Library, lists: Path
+) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view, evening = module.view, module.tracks.view, lists / "Evening.m3u"
+        v.select(0)
+        await settled(module)
+        v.edit()
+        view.press(0, False, False)
+        view.act("remove")
+        await saved(module)
+        # It isn't watched.
+        module.hidden()
+        write(lists, "Evening.m3u", "Something")
+        editing = setup.service.playlist_edited
+        assert editing is not None
+        track = library.music / "Xtal.flac"
+        written = await editing.add([(os.fsencode(track), True)])
+        assert written == (evening, 0)
+        await saved(module)
+        assert lines(evening) == ["Something", "*Xtal"]
+        assert (v.notice, v.can_undo) == ("", True)
+        module.shown()
+        await saved(module)
+        assert tracks(module) == ["Something", "Xtal"]
+        v.undo()
+        await saved(module)
+        assert lines(evening) == ["Something"] and not v.can_undo
+        # An edit that's lost is still told of; the track is added.
+        write(lists, "Evening.m3u", "Hey You")
+        view.press(0, False, False)
+        view.act("remove")
+        await editing.add([(os.fsencode(track), True)])
+        await saved(module)
+        assert "your change wasn't saved" in v.notice
+        assert lines(evening) == ["Hey You", "*Xtal"]
+        # It can't be read any more.
+        evening.unlink()
+        with pytest.raises(LibraryError, match="can't be read"):
+            await editing.add([(os.fsencode(track), True)])
 
     run(test)
 

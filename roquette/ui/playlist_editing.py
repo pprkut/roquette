@@ -8,16 +8,22 @@ meanwhile, what it wrote is shown instead.
 """
 
 import asyncio
-from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from roquette.library import LibraryError
+from roquette.library.index import PlaylistItem
 from roquette.library.service import LibraryService
 from roquette.modules.rows import counted
-from roquette.playlists import files
 from roquette.playlists.contents import Contents
 from roquette.playlists.editor import New, PlaylistEditor
-from roquette.playlists.files import SavedPlaylist
+from roquette.playlists.files import (
+    PlaylistChanged,
+    SavedPlaylist,
+    Written,
+    new_row,
+)
 from roquette.queue.actions import look_up
 from roquette.queue.playlist import Entry
 from roquette.queue.versions import Versions, choose, follow_best
@@ -36,11 +42,14 @@ class PlaylistEditing:
         playlist: SavedPlaylist,
         contents: Contents,
         versions: Callable[[], Versions],
+        read: Callable[[], Awaitable[Contents]],
     ) -> None:
+        """`read` reads the playlist again; raises `LibraryError`."""
         self.library = library
         self.playlist = playlist
         self.editor = PlaylistEditor(contents)
         self._versions = versions
+        self._read_file = read
         self.changed: Callable[[], None] = lambda: None
         self.failed: Callable[[str], None] = lambda message: None
         self.outdated: Callable[[], None] = lambda: None
@@ -83,6 +92,10 @@ class PlaylistEditing:
         self._data = self.editor.data
         return True
 
+    @property
+    def path(self) -> Path:
+        return self.playlist.path
+
     # The edits
 
     def remove(self, indices: Sequence[int]) -> None:
@@ -112,7 +125,7 @@ class PlaylistEditing:
             new = [
                 New(item, row)
                 for place, item in found.items()
-                if (row := files.new_row(config, item.path, chosen.pinned[place]))
+                if (row := new_row(config, item.path, chosen.pinned[place]))
             ]
             left_out = len(found) - len(new)
             if left_out:
@@ -124,13 +137,51 @@ class PlaylistEditing:
 
         self._spawn(insert())
 
+    async def add(self, files: Sequence[tuple[bytes, bool]]) -> Written:
+        """Add files, each pinned or not, at the end, from a menu ("Add to
+        Playlist"): as `LibraryService.add_to_playlist`, but an edit like
+        the others. Once it's saved; raises `LibraryError` if it isn't. If
+        another program wrote the file, it's added to what that wrote."""
+        items = await self.library.playlist_items_by_path([p for p, _ in files])
+        try:
+            return await self._add(files, items)
+        except PlaylistChanged:
+            contents = await self._read_file()
+            self.editor.read_again(contents)
+            self._data = self.editor.data
+            self.changed()
+            return await self._add(files, items)
+
+    async def _add(
+        self,
+        files: Sequence[tuple[bytes, bool]],
+        items: Mapping[bytes, PlaylistItem],
+    ) -> Written:
+        config = self.library.settings.playlists
+        # Those not in the library are told apart, as `saved_contents`'.
+        unknown = min([0, *(entry.item.id for entry in self.editor.entries)])
+        new = []
+        for path, pinned in files:
+            row = new_row(config, path, pinned)
+            if row is None:
+                continue
+            item = items.get(path)
+            if item is None:
+                unknown -= 1
+                item = PlaylistItem(unknown, 0, 0, 0, path)
+            new.append(New(item, row))
+        written = self._edited(self.editor.insert(new, None), reported=True)
+        if written is not None:
+            await asyncio.shield(written)
+        return Written(self.path, len(files) - len(new))
+
     def pick(self, entry: Entry, version: int) -> None:
         """Pin the entry to a version of its recording."""
 
         async def pick() -> None:
             items = await self.library.playlist_items([version])
             config = self.library.settings.playlists
-            row = files.new_row(config, items[0].path, True) if items else None
+            row = new_row(config, items[0].path, True) if items else None
             if row is not None:
                 self._edited(self.editor.pin(entry, New(items[0], row)))
 
@@ -158,9 +209,13 @@ class PlaylistEditing:
 
     # Saving
 
-    def _edited(self, changed: bool) -> None:
+    def _edited(
+        self, changed: bool, *, reported: bool = False
+    ) -> asyncio.Future[None] | None:
+        """Save it, if it `changed`: the write, if there's one. If that
+        fails, `failed` tells, unless it's `reported` by the caller."""
         if not changed:
-            return
+            return None
         before, self._data = self._data, self.editor.data
         self.changed()
         self.writes += 1
@@ -172,21 +227,23 @@ class PlaylistEditing:
         except LibraryError as error:
             self.failed(str(error))
             self.outdated()
-            return
+            return None
         self._writing += 1
-        self._spawn(self._write(written))
+        self._spawn(self._write(written, reported))
+        return written
 
-    async def _write(self, written: asyncio.Future[None]) -> None:
+    async def _write(self, written: asyncio.Future[None], reported: bool) -> None:
         try:
             # It isn't cancelled with this task.
             await asyncio.shield(written)
         except LibraryError as error:
             # Those after it fail too, as the file isn't what they expect.
-            if not self._failed:
-                changed = isinstance(error, files.PlaylistChanged)
+            if not self._failed and not reported:
+                changed = isinstance(error, PlaylistChanged)
                 more = ": your change wasn't saved" if changed else ""
                 self.failed(f"{error}{more}")
-            self._read = self._failed = True
+                self._failed = True
+            self._read = True
         finally:
             self._writing -= 1
         if self._read and not self._writing:
