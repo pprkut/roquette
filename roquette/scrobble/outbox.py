@@ -6,8 +6,8 @@ each, in roquette's state directory.
 
 A listen is written, and on disk, as soon as it's counted, before it's
 sent; it leaves the file once the service has taken it. If Roquette ends
-in between, it's sent again at the next start, which both services
-notice: a listen of the same track at the same time is one.
+in between, it's sent again at the next start, with the same time, by
+which the services can tell that it's the same one.
 """
 
 import contextlib
