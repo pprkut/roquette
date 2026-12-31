@@ -141,6 +141,18 @@ def list_outputs() -> int:
     return 0
 
 
+def lastfm_account(args: argparse.Namespace) -> int:
+    """`--lastfm-login` and `--lastfm-logout`."""
+    try:
+        _, settings = read_settings(args)
+    except (LibraryError, SettingsError) as error:
+        print(f"roquette: {error}", file=sys.stderr)
+        return 1
+    from roquette.scrobble import login
+
+    return login.run(settings.scrobbling, remove=args.lastfm_logout)
+
+
 def measuring(args: argparse.Namespace) -> bool:
     return bool(args.measure or args.floor or args.autoscroll or args.scale != 1)
 
@@ -208,6 +220,8 @@ def claim_instance(args: argparse.Namespace) -> "tuple[int | None, Instance | No
 def run(args: argparse.Namespace) -> int:
     if args.list_outputs:
         return list_outputs()
+    if args.lastfm_login or args.lastfm_logout:
+        return lastfm_account(args)
     # Before anything heavy: a second start ends here.
     status, instance = claim_instance(args)
     if status is not None:
@@ -317,6 +331,8 @@ def run_window(args: argparse.Namespace, instance: "Instance | None") -> int:
         replaygain_source=settings.replaygain.source,
         playlist_file=state_dir() / "playlist.m3u8",
         statistics=not measuring(args),
+        scrobbling=settings.scrobbling,
+        scrobble_dir=state_dir(),
     )
     window: ui.MainWindow | None = None
     library: LibraryService | None = None

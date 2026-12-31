@@ -16,7 +16,7 @@ a change takes effect at the next start.
 
 import math
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import confuse
@@ -59,10 +59,25 @@ class ReplayGainSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class ScrobblingSettings:
+    """What the services need is outside of roquette's section, where
+    beets' plugins for them have it; None if it isn't there."""
+
+    listenbrainz: bool = False
+    lastfm: bool = False
+    # `listenbrainz.token`.
+    listenbrainz_token: str | None = field(default=None, repr=False)
+    # `lastfm.api_key`, and `lastfm.api_secret`, which beets has no use for.
+    lastfm_api_key: str | None = field(default=None, repr=False)
+    lastfm_api_secret: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class Settings:
     ui: UiSettings
     audio: AudioSettings
     replaygain: ReplayGainSettings
+    scrobbling: ScrobblingSettings = field(default_factory=ScrobblingSettings)
 
 
 def read_settings(section: confuse.ConfigView) -> Settings:
@@ -88,6 +103,7 @@ def read_settings(section: confuse.ConfigView) -> Settings:
                 replaygain["source"].get(confuse.Choice(REPLAYGAIN_SOURCES)),
                 _number(replaygain["preamp"]),
             ),
+            _scrobbling(section),
         )
     except confuse.ConfigError as error:
         raise SettingsError(str(error)) from error
@@ -113,6 +129,35 @@ def _unknown(view: confuse.ConfigView, known: Mapping[str, Any]) -> Iterator[str
             yield view[key].name
         elif isinstance(known[key], Mapping) and isinstance(view[key].get(), dict):
             yield from _unknown(view[key], known[key])
+
+
+def _scrobbling(section: confuse.ConfigView) -> ScrobblingSettings:
+    view = section["scrobbling"]
+    beets = section.root()
+    settings = ScrobblingSettings(
+        view["listenbrainz"].get(bool),
+        view["lastfm"].get(bool),
+        _secret(beets["listenbrainz"]["token"]),
+        _secret(beets["lastfm"]["api_key"]),
+        _secret(beets["lastfm"]["api_secret"]),
+    )
+    for wanted, needed, value in [
+        ("listenbrainz", "listenbrainz.token", settings.listenbrainz_token),
+        ("lastfm", "lastfm.api_key", settings.lastfm_api_key),
+        ("lastfm", "lastfm.api_secret", settings.lastfm_api_secret),
+    ]:
+        if getattr(settings, wanted) and value is None:
+            raise confuse.ConfigValueError(f"{view[wanted].name}: needs {needed}")
+    return settings
+
+
+def _secret(view: confuse.ConfigView) -> str | None:
+    """A key or token; errors don't show it."""
+    if not view.exists():
+        return None
+    value = view.get()
+    # YAML has one of digits only as a number.
+    return (str(value).strip() or None) if value is not None else None
 
 
 def _number(view: confuse.ConfigView) -> float:

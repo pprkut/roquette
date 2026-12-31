@@ -61,6 +61,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="remove what --install-desktop installed, and quit",
     )
+    lastfm = parser.add_mutually_exclusive_group()
+    lastfm.add_argument(
+        "--lastfm-login",
+        action="store_true",
+        help="let Roquette scrobble to your Last.fm account: opens Last.fm in the"
+        " browser, keeps the key it gets in the desktop's wallet or keyring, and"
+        " quits (needs lastfm.api_key and lastfm.api_secret in the beets config)",
+    )
+    lastfm.add_argument(
+        "--lastfm-logout",
+        action="store_true",
+        help="remove the key --lastfm-login got, and quit",
+    )
     playback = parser.add_argument_group(
         "playback",
         "The options with a setting in brackets set that setting of the beets"

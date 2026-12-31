@@ -16,8 +16,9 @@ import asyncio
 import contextlib
 import os
 import queue
+import threading
 from collections.abc import Callable
-from concurrent.futures import Executor
+from concurrent.futures import Executor, Future
 from typing import Any
 
 
@@ -82,6 +83,56 @@ class Inbox:
                 self._loop.call_exception_handler(
                     {"message": f"Exception in {callback!r}", "exception": error}
                 )
+
+
+class DaemonThread(Executor):
+    """A thread that runs one job after the other, started by the first.
+    Python doesn't wait for it when it exits, as it does for a
+    `ThreadPoolExecutor`'s: for jobs that may take long and may be cut off,
+    such as requests to a server that doesn't answer."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._jobs: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
+        self._thread: threading.Thread | None = None
+        self._closed = False
+
+    def submit[**P, T](
+        self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs
+    ) -> Future[T]:
+        if self._closed:
+            raise RuntimeError(f"{self._name} is closed")
+        future: Future[T] = Future()
+
+        def job() -> None:
+            if self._closed or not future.set_running_or_notify_cancel():
+                return
+            try:
+                result = fn(*args, **kwargs)
+            except BaseException as error:
+                future.set_exception(error)
+            else:
+                future.set_result(result)
+
+        self._jobs.put(job)
+        if self._thread is None:
+            self._thread = threading.Thread(
+                target=self._run, name=self._name, daemon=True
+            )
+            self._thread.start()
+        return future
+
+    def shutdown(self, wait: bool = False, *, cancel_futures: bool = True) -> None:
+        """End the thread after the job it's at; those after it are
+        dropped."""
+        self._closed = True
+        self._jobs.put(None)
+        if wait and self._thread is not None:
+            self._thread.join()
+
+    def _run(self) -> None:
+        while (job := self._jobs.get()) is not None:
+            job()
 
 
 def _set_result[T](future: asyncio.Future[T], result: T) -> None:

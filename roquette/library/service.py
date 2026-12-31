@@ -47,6 +47,7 @@ from roquette.library.index import (
     release_text,
     track_text,
 )
+from roquette.library.listens import ListenedTrack, read_listened_track
 from roquette.library.query import Query, Stopped, parse, query_ids, query_releases
 from roquette.library.ratings import FIELD, field_value, read_ratings
 from roquette.library.recordings import VersionText, read_version_text
@@ -422,6 +423,14 @@ class LibraryService:
         return await self._reader.run(
             lambda library: playlist_items_by_path(library, wanted)
         )
+
+    async def listened_track(self, item_id: int) -> ListenedTrack | None:
+        """What a listen says of a track, None if it's not there."""
+
+        def read(library: beets.library.Library) -> ListenedTrack | None:
+            return read_listened_track(library._connection(), item_id)
+
+        return await self._reader.run(read)
 
     async def ratings(self, ids: Iterable[int]) -> dict[int, int]:
         """The ratings of the tracks `ids` in half stars, 0 for "not

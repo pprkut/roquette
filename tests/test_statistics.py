@@ -27,7 +27,7 @@ class Tracked:
     """A tracker, and what it counted. The time of day is the clock's
     plus 1000."""
 
-    def __init__(self) -> None:
+    def __init__(self, settled: Callable[[int], None] | None = None) -> None:
         self.clock = 0.0
         self.timers: list[FakeTimer] = []
         self.plays: list[tuple[int, float]] = []
@@ -37,6 +37,7 @@ class Tracked:
             lambda: 1000 + self.clock,
             lambda track, at: self.plays.append((track, at)),
             self.skips.append,
+            settled,
         )
 
     def time(self) -> float:
@@ -160,3 +161,33 @@ def test_started_paused() -> None:
     tracked.tracker.state_changed(PAUSED)
     tracked.wait(100)
     assert (tracked.plays, tracked.running) == ([], [])
+
+
+def test_settled() -> None:
+    """Told once a track has played for a few seconds, pauses aside."""
+    settled: list[int] = []
+    tracked = Tracked(settled.append)
+    tracked.tracker.started("a", 1, 100.0)
+    tracked.tracker.state_changed(PLAYING)
+    tracked.wait(3)
+    tracked.tracker.state_changed(PAUSED)
+    tracked.wait(10)
+    tracked.tracker.state_changed(PLAYING)
+    assert settled == []
+    assert len(tracked.running) == 1
+    tracked.wait(2)
+    assert settled == [1]
+    # The play is counted when it is without it.
+    tracked.wait(44.9)
+    assert tracked.plays == []
+    tracked.wait(0.2)
+    assert (tracked.plays, settled) == ([(1, 1000.0)], [1])
+    # Left before, and a track whose play comes before.
+    tracked.tracker.started("b", 2, 100.0)
+    tracked.wait(4)
+    tracked.tracker.left("b", skipped=True)
+    tracked.tracker.started("c", 3, 6.0)
+    tracked.wait(10)
+    assert settled == [1, 3]
+    assert [track for track, _ in tracked.plays] == [1, 3]
+    assert tracked.running == []

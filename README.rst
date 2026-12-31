@@ -56,7 +56,7 @@ details behind a click on the speaker. The stars under the playing track, and th
 of the playlist's tracks, rate it in half stars (a click on the rating it has clears
 it). Space plays and
 pauses, except in the search fields. The media keys and the desktop's media controls work through
-MPRIS. The roadmap is in
+MPRIS. What's played can be scrobbled to ListenBrainz and Last.fm. The roadmap is in
 `docs/PLAN.md <docs/PLAN.md>`_.
 
 Installing
@@ -215,6 +215,10 @@ one. These are the defaults::
         # (about -18 LUFS), quieter than most other sources; the peaks keep
         # the loudest tracks from clipping.
         preamp: 4.0
+      scrobbling:
+        # Tell ListenBrainz and Last.fm what's played; see "Scrobbling".
+        listenbrainz: no
+        lastfm: no
 
 Write ``mode: 'off'`` in quotes or not: YAML reads an unquoted ``off`` as
 false, which Roquette takes for ``off``. A value Roquette can't use stops it
@@ -225,7 +229,45 @@ reported, as they're likely typos. The playback options (``--audio-sink``,
 What Roquette was left with is kept in ``$XDG_STATE_HOME/roquette/``
 (``~/.local/state/roquette/``): the live playlist (``playlist.m3u8``) and the
 window's state (``state.json``: the volume, repeat and shuffle, the module
-shown, the sizes of the window and its panes).
+shown, the sizes of the window and its panes), and the listens that weren't sent
+yet, if it scrobbles (``listens-listenbrainz.jsonl``, ``listens-lastfm.jsonl``).
+
+Scrobbling
+----------
+
+Roquette can tell `ListenBrainz <https://listenbrainz.org/>`_ and `Last.fm
+<https://www.last.fm/>`_ what's playing and what was listened to: the plays it
+counts (see above), also from a library it doesn't write to. Listens made offline
+are sent later. It's off unless you turn it on, also if beets has your token
+already, and both services can be on::
+
+    listenbrainz:
+      token: YOUR-TOKEN
+    lastfm:
+      api_key: YOUR-KEY
+      api_secret: YOUR-SECRET
+    roquette:
+      scrobbling:
+        listenbrainz: yes
+        lastfm: yes
+
+- **ListenBrainz**: the token of your account (`its settings
+  <https://listenbrainz.org/settings/>`_) goes where beets' ``listenbrainz``
+  plugin has it. Listens have the MusicBrainz ids beets knows.
+- **Last.fm**: the key and the secret of an `API account
+  <https://www.last.fm/api/account/create>`_, the key where beets' ``lastgenre``
+  and ``lastimport`` plugins have it. Then ``roquette --lastfm-login`` opens
+  Last.fm in the browser, where you allow Roquette to use your account; the key it
+  gets is kept in the desktop's wallet or keyring (``roquette --lastfm-logout``
+  removes it). Last.fm takes no tracks of 30 seconds or less.
+
+If a service doesn't accept your account, Roquette says so below the modules, and
+keeps the listens until the next start.
+
+beets' plugins do the other direction: ``beet lbimport`` and ``beet lastimport``
+import how often you listened to each track, into fields of their own
+(``listenbrainz_play_count``, ``lastfm_play_count``). Roquette's plays aren't
+counted twice.
 
 Development
 -----------

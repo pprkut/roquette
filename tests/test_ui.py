@@ -573,6 +573,95 @@ def test_plays_and_skips_are_stored(
     )
 
 
+@pytest.mark.parametrize(
+    ("statistics", "may_write"), [(True, False), (True, True), (False, True)]
+)
+def test_plays_are_scrobbled(
+    library: Any,
+    beets_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    statistics: bool,
+    may_write: bool,
+) -> None:
+    """From the engine to the service, though the library may be read-only
+    (then only that), unless it's measured; a token refused shows in the
+    window."""
+    from roquette.library.config import read_config
+    from roquette.library.service import LibraryService
+    from roquette.queue import statistics as rules
+    from roquette.scrobble import setup
+    from roquette.scrobble.service import Refused
+    from roquette.settings import ScrobblingSettings
+    from tests import test_live
+    from tests.test_library_ratings import fields
+    from tests.test_library_service import writable
+    from tests.test_scrobbler import FakeService
+    from tests.test_transport import FakeEngine
+
+    if may_write:
+        writable(beets_dir)
+    fake = FakeService()
+    monkeypatch.setattr(setup, "services", lambda settings: [(fake, "listens-fake")])
+
+    async def main() -> None:
+        inbox = Inbox(asyncio.get_running_loop())
+        service = LibraryService(inbox, read_config())
+        options = WindowOptions(
+            statistics=statistics,
+            scrobbling=ScrobblingSettings(listenbrainz=True),
+            scrobble_dir=tmp_path / "state",
+        )
+        window = ui.MainWindow(COMPILED, options, Stopwatch(False), inbox)
+        engine: Any = FakeEngine()
+        engine.attach = lambda loop: None
+        engine.close = lambda: None
+        engine.sink_name = lambda: "none"
+        try:
+            await service.open()
+            window.set_engine(engine)
+            window.set_library(service, await service.collection())
+            assert (window.scrobbler is not None) is statistics
+            live = window.live
+            assert live is not None
+            window.play([library.items[name] for name in ("Hey You", "Xtal")])
+            await settle(window)
+            await live.settle()
+            monkeypatch.setattr(rules, "SKIP_AFTER", 0.0)
+            monkeypatch.setattr(rules, "PLAYED_SECONDS", 0.05)
+            engine.start(test_live.playing(engine))
+            engine.on_state_changed(State.PLAYING)
+            await asyncio.sleep(0.5)
+            expected = ["Hey You"] if statistics else []
+            assert (fake.playing, fake.taken) == (expected, expected)
+            assert window.window.status.endswith("releases")
+            # Played again, and skipped: that's no listen.
+            monkeypatch.setattr(rules, "PLAYED_SECONDS", 100.0)
+            engine.start(test_live.playing(engine))
+            live.next()
+            await live.settle()
+            assert fake.taken == expected
+            if window.scrobbler is not None:
+                fake.errors = [Refused("doesn't accept the token")]
+                window.scrobbler.played(library.items["Xtal"], 1.0)
+                await asyncio.sleep(0.5)
+                assert window.window.status.endswith(
+                    "\nNot scrobbling: Fake doesn't accept the token"
+                )
+        finally:
+            window.close()
+            service.close()
+            inbox.close()
+
+    asyncio.run(main())
+    stored = {k for k in fields(library, "Hey You") if k.endswith("_count")}
+    counted = statistics and may_write
+    assert stored == ({"play_count", "skip_count"} if counted else set())
+    # What wasn't taken is there for the next start.
+    left = tmp_path / "state" / "listens-fake.jsonl"
+    assert left.exists() is statistics
+
+
 def test_a_rating_shows_everywhere(library: Any, beets_dir: Path) -> None:
     """Given in the transport bar or the playlist, it's in both at once."""
     from roquette.library.config import read_config

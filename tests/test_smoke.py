@@ -929,3 +929,97 @@ def test_browsing(beets_dir: Path, tmp_path: Path) -> None:
         process.terminate()
         process.wait(timeout=20)
     assert problems(output.read_text()) == []
+
+
+# Starts roquette with ListenBrainz at another address.
+OTHER_LISTENBRAINZ = """
+import sys
+from roquette.__main__ import main
+from roquette.scrobble import listenbrainz
+
+listenbrainz.ListenBrainz.__init__.__defaults__ = (sys.argv.pop(1),)
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def test_scrobbling(tmp_path: Path) -> None:
+    """What plays now and the listen reach ListenBrainz, here a server of
+    the test's own, on a library Roquette may not write to; one it can't
+    send is there at the next start."""
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    beets_dir = playable_library(tmp_path / "playable")
+    with (beets_dir / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write(
+            "listenbrainz:\n  token: not-a-real-one\n"
+            "roquette:\n  scrobbling:\n    listenbrainz: yes\n"
+        )
+    received: list[tuple[str | None, dict[str, Any]]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            received.append((self.headers["Authorization"], json.loads(data)))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status": "ok"}')
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    outbox = tmp_path / "state" / "roquette" / "listens-listenbrainz.jsonl"
+
+    def play(url: str, until: Callable[[], bool]) -> str:
+        output = tmp_path / "output"
+        environ = environment(beets_dir, tmp_path, "software")
+        with output.open("w") as file:
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    OTHER_LISTENBRAINZ,
+                    url,
+                    "--play",
+                    "title:Hey",
+                    "--audio-sink",
+                    "fakesink sync=true",
+                ],
+                cwd=REPOSITORY,
+                env={**environ, "no_proxy": "127.0.0.1"},
+                stdout=file,
+                stderr=subprocess.STDOUT,
+            )
+        try:
+            deadline = time.monotonic() + 40
+            while not until() and process.poll() is None:
+                assert time.monotonic() < deadline, output.read_text()
+                time.sleep(0.1)
+        finally:
+            process.terminate()
+            assert process.wait(timeout=20) == 0
+        assert problems(output.read_text()) == []
+        return output.read_text()
+
+    # Nobody listens there.
+    printed = play("http://127.0.0.1:1/", outbox.exists)
+    assert "scrobbling: ListenBrainz" in printed
+    assert outbox.read_text().count("\n") == 1
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        play(url, lambda: len(received) >= 3 and not outbox.exists())
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert {token for token, _ in received} == {"Token not-a-real-one"}
+    kinds = [sent["listen_type"] for _, sent in received]
+    assert sorted(kinds) == ["playing_now", "single", "single"]
+    titles = {
+        listen["track_metadata"]["track_name"]
+        for _, sent in received
+        for listen in sent["payload"]
+    }
+    assert titles == {"Hey You"}

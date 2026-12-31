@@ -67,7 +67,7 @@ and the music files (`/mnt/media/Music`) are **read-only** for development:
   development build pointed at the live config by accident can't change
   anything. Only the `dev/` copy enables writing.
 - Scrobbling is off unless configured, and the development config never
-  holds real ListenBrainz/Last.fm credentials (see M13).
+  holds real ListenBrainz/Last.fm credentials (see M14).
 
 ## Technology choices
 
@@ -83,9 +83,9 @@ Initial picks, validated by the spikes in phase 1; pivots are recorded in
 | UI fallback    | **PySide6 + Qt Quick (QML)** | If S1 fails: mature, LGPL, Qt 6 has a `TreeView` again; heavier. Qt Widgets is not considered: the emby-like browse and the multi-line playlist are custom-drawn either way. No GTK. |
 | Playback       | **GStreamer `playbin3`** via PyGObject | Gapless through `about-to-finish`, ReplayGain via `rgvolume`/`rglimiter` or a `volume` element driven from beets' values, PipeWire/Pulse output, every format beets imports. The beets `replaygain` plugin already uses GStreamer here. |
 | MPRIS          | **dbus-fast** (asyncio) | Media keys, Plasma's media controls; asyncio fits Slint's loop. |
-| HTTP           | **aiohttp** or **httpx** (decided in S1) | Scrobbling, MusicBrainz, Wikipedia; asyncio-native. |
+| HTTP           | **urllib**, on a thread (decided in M14) | Scrobbling, later MusicBrainz and Wikipedia. aiohttp and httpx cost 10 to 13 MiB (`docs/decisions/0019-scrobbling.md`). |
 | Settings       | The **`roquette:` section of the beets config** | One config file for beets and roquette, read through beets' own config layer (confuse), overridable the same way as any beets setting. |
-| Secrets        | In the beets config where a beets plugin already keeps them (`listenbrainz.token`); the Last.fm session key in the Secret Service via `keyring` | Follow beets' convention; the session key is created by roquette and has no beets equivalent. |
+| Secrets        | In the beets config where a beets plugin already keeps them (`listenbrainz.token`, `lastfm.api_key`); the Last.fm session key in the Secret Service via dbus-fast (`keyring` costs 17 MiB) | Follow beets' convention; the session key is created by roquette and has no beets equivalent. |
 | Tooling        | `pyproject.toml`, ruff (lint + format), mypy, pytest, `just` | |
 
 ### What lives where
@@ -109,8 +109,8 @@ Initial picks, validated by the spikes in phase 1; pivots are recorded in
   - `$XDG_STATE_HOME/roquette/`: the UI state (`state.json`: the
     volume, repeat and shuffle, the window layout, the dynamic playlist's
     settings), the live playlist (an
-    M3U8 file), the scrobble outbox (listens not yet submitted, one JSON
-    line each).
+    M3U8 file), the scrobble outboxes (listens not yet submitted, one JSON
+    line each, a file for each service).
   - `$XDG_CACHE_HOME/roquette/`: responses from MusicBrainz, Wikidata,
     Wikipedia. Cover thumbnails use the shared freedesktop thumbnail cache
     (`$XDG_CACHE_HOME/thumbnails/`) instead of a private one.
@@ -392,8 +392,8 @@ start grows with every module (record 0018).
   them; nothing is materialised for rows that aren't on screen.
 - **Modules are lazy.** A module is imported and built when first shown;
   hidden modules get no updates and drop their caches (covers, fetched
-  articles) after a while. Heavy imports (aiohttp, dbus-fast, the
-  external sources) happen on first use, not at startup.
+  articles) after a while. Heavy imports (dbus-fast, the external
+  sources) happen on first use, not at startup.
 - **Images at display size.** Covers are decoded off the UI thread
   straight to the size they're shown at (freedesktop thumbnails of the
   size class that fits the physical size: 256 px "large" for grids at
@@ -695,8 +695,11 @@ ReplayGain, within the budgets, including the 8-hour run.
      dragged in, moved and removed. Each change is saved right away, and
      can be undone. Entries that aren't in the library stay in the file.
      The live playlist loaded from a saved one stays a copy.
-- **M14 — Scrobbling.** ListenBrainz (the token from the `listenbrainz`
-  plugin's config; now-playing and listens, with MusicBrainz IDs) and
+- **M14 — Scrobbling.** *(done: off unless `roquette.scrobbling` turns a
+  service on, with the credentials where beets' plugins have them; a listen
+  is a play that's counted; not tried with the services themselves yet, see
+  `docs/decisions/0019-scrobbling.md`)* ListenBrainz (the token from the
+  `listenbrainz` plugin's config; now-playing and listens, with MusicBrainz IDs) and
   Last.fm (desktop auth, session key in the Secret Service), both through
   the outbox so offline listens are submitted later. Tests against fakes
   only; the development config never has real credentials.
@@ -851,7 +854,7 @@ The project stays **MIT**, like beets, and follows the
   attribution, e.g. Slint's `AboutSlint` element in the about dialog).
   The about dialog shows the attribution either way.
 - The fallback, PySide6, is LGPL; PyGObject and GStreamer are LGPL;
-  dbus-fast, keyring, aiohttp/httpx are MIT/Apache/BSD. All fine with MIT.
+  dbus-fast is MIT. All fine with MIT.
 - beets brings **mutagen** (through mediafile) and **Unidecode**, which
   are GPL-2.0-or-later: beets, MIT itself, is in the same position. As
   roquette doesn't bundle its dependencies, its own code stays MIT; the

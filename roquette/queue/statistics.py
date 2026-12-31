@@ -13,6 +13,9 @@
   going through the playlist to find a track skips none. Previous, Stop,
   quitting and errors aren't skips, nor is seeking to the end.
 
+- A track is **settled** on once `SKIP_AFTER` seconds of it played, or
+  once it's a play: what scrobbling says is playing now.
+
 One timer runs while a track plays that isn't counted yet; nothing is
 polled.
 """
@@ -56,13 +59,16 @@ class PlayTracker:
         now: Callable[[], float],
         played: Callable[[int, float], None],
         skipped: Callable[[int], None],
+        settled: Callable[[int], None] | None = None,
     ) -> None:
         """`now` is the time of day (`time.time`); `played` gets the
-        track and when it was started, `skipped` the track."""
+        track and when it was started, `skipped` and `settled` the
+        track."""
         self._loop = loop
         self._now = now
         self._played = played
         self._skipped = skipped
+        self._settled = settled
         self._state = State.STOPPED
         # The source that plays (compared by identity), and its track.
         self._source: object | None = None
@@ -74,6 +80,8 @@ class PlayTracker:
         self._listened = 0.0
         self._since: float | None = None
         self._counted = False
+        # Whether `settled` is still to be told.
+        self._unsettled = False
         self._timer: Timer | None = None
 
     def started(self, source: object, track: int, length: float) -> None:
@@ -86,6 +94,7 @@ class PlayTracker:
         self._needed = played_after(length)
         self._listened = 0.0
         self._counted = False
+        self._unsettled = self._settled is not None
         if self._state is State.PLAYING:
             self._run()
 
@@ -116,9 +125,11 @@ class PlayTracker:
         if self._source is None or self._counted or self._since is not None:
             return
         self._since = self._loop.time()
-        self._timer = self._loop.call_later(
-            max(0.0, self._needed - self._listened), self._count
-        )
+        if self._unsettled and self._needed > SKIP_AFTER:
+            mark, reached = SKIP_AFTER, self._settle
+        else:
+            mark, reached = self._needed, self._count
+        self._timer = self._loop.call_later(max(0.0, mark - self._listened), reached)
 
     def _hold(self) -> None:
         if self._timer is not None:
@@ -128,8 +139,19 @@ class PlayTracker:
             self._listened += self._loop.time() - self._since
             self._since = None
 
+    def _settle(self) -> None:
+        self._hold()
+        self._tell_settled()
+        self._run()
+
+    def _tell_settled(self) -> None:
+        if self._unsettled and self._settled is not None:
+            self._unsettled = False
+            self._settled(self._track)
+
     def _count(self) -> None:
         self._hold()
+        self._tell_settled()
         self._counted = True
         self._played(self._track, self._started_at)
 

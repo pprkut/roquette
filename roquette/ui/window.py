@@ -31,6 +31,7 @@ from roquette.queue.m3u import PlaylistFile
 from roquette.queue.playlist import Repeat, Shuffle
 from roquette.queue.statistics import PlayTracker
 from roquette.saving import StateThread
+from roquette.settings import ScrobblingSettings
 from roquette.settings.state import StateFile, UiState
 from roquette.threads import Inbox
 from roquette.ui import about, modules
@@ -44,6 +45,7 @@ from roquette.ui.transport import TransportControls
 if TYPE_CHECKING:
     # Imports GStreamer; the engine is made on a worker thread.
     from roquette.playback.engine import Engine
+    from roquette.scrobble.scrobbler import Scrobbler
 
 UI_DIR = Path(__file__).resolve().parent
 
@@ -95,9 +97,14 @@ class WindowOptions:
     replaygain_source: str = "beets"
     # Where the live playlist is kept, or None not to keep it.
     playlist_file: Path | None = None
-    # Count plays and skips, if the library may be written to; measured
-    # runs don't.
+    # Count plays and skips, if the library may be written to, and
+    # scrobble; measured runs don't.
     statistics: bool = True
+    scrobbling: ScrobblingSettings = dataclasses.field(
+        default_factory=ScrobblingSettings
+    )
+    # Where the listens to be sent are kept, or None not to scrobble.
+    scrobble_dir: Path | None = None
 
 
 class MainWindow:
@@ -140,8 +147,9 @@ class MainWindow:
         self.library: LibraryService | None = None
         self.collection: Collection | None = None
         self.live: LivePlaylist | None = None
-        # Counts plays and skips, if they're kept.
+        # Counts plays and skips, if they're kept or scrobbled.
         self.tracker: PlayTracker | None = None
+        self.scrobbler: Scrobbler | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
 
         self.actions = PlaylistActions(lambda: self.library, lambda: self.live)
@@ -250,6 +258,9 @@ class MainWindow:
         if self.state_file is not None:
             # After the event loop: no timer, written now.
             self.state_file.close(self.ui_state())
+        # Its files are written on the state thread.
+        if self.scrobbler is not None:
+            self.scrobbler.close()
         self._state_thread.close()
         if self.engine is not None:
             self.engine.close()
@@ -283,13 +294,8 @@ class MainWindow:
         if self.engine is not None:
             live.attach(self.engine)
         self.live = live
-        if library.writable and options.statistics:
-            self.tracker = PlayTracker(
-                asyncio.get_running_loop(),
-                time.time,
-                library.count_play,
-                library.count_skip,
-            )
+        if options.statistics:
+            self._follow_plays(library)
         library.on_rated = self._rated
         library.on_played = self._played
         self.transport.set_ratings(library)
@@ -298,15 +304,55 @@ class MainWindow:
         self.transport.release_text = library.release_text
         self.transport.set_live(live)
         self.collection = collection
-        self._show_counts(collection)
+        self._show_status()
         self.adder.set_library(library)
         self.host.open(library, collection)
+
+    def _follow_plays(self, library: LibraryService) -> None:
+        """Count plays and skips, if the library may be written to, and
+        scrobble, if that's set up: that needs no library to write to."""
+        options = self.options
+        wanted = options.scrobbling
+        scrobbler = None
+        if options.scrobble_dir and (wanted.listenbrainz or wanted.lastfm):
+            from roquette.scrobble import setup
+
+            scrobbler = self.scrobbler = setup.scrobbler(
+                wanted,
+                library.listened_track,
+                self.inbox,
+                options.scrobble_dir,
+                self._state_thread,
+                self._show_status,
+            )
+            self._spawn(scrobbler.start())
+        writable = library.writable
+        if not writable and scrobbler is None:
+            return
+
+        def played(track: int, at: float) -> None:
+            if writable:
+                library.count_play(track, at)
+            if scrobbler is not None:
+                scrobbler.played(track, at)
+
+        def skipped(track: int) -> None:
+            if writable:
+                library.count_skip(track)
+
+        self.tracker = PlayTracker(
+            asyncio.get_running_loop(),
+            time.time,
+            played,
+            skipped,
+            scrobbler.playing if scrobbler is not None else None,
+        )
 
     def set_collection(self, collection: Collection) -> None:
         """The library's index again, after the library changed: the
         module shown and the live playlist read it again."""
         self.collection = collection
-        self._show_counts(collection)
+        self._show_status()
         self.host.set_collection(collection)
         self.transport.library_changed()
         live = self.live
@@ -315,11 +361,18 @@ class MainWindow:
             self.playlist.library_changed()
             self._spawn(live.reload(before))
 
-    def _show_counts(self, collection: Collection) -> None:
+    def _show_status(self) -> None:
+        """The library's size, and what's wrong with scrobbling."""
+        collection = self.collection
+        if collection is None:
+            return
         scale = self.options.scale
         index = collection.index
         tracks, releases = len(index.tracks) * scale, len(index.releases) * scale
-        self.window.status = f"{tracks:,} tracks\n{releases:,} releases"
+        lines = [f"{tracks:,} tracks", f"{releases:,} releases"]
+        if self.scrobbler is not None:
+            lines += [f"Not scrobbling: {why}" for why in self.scrobbler.problems]
+        self.window.status = "\n".join(lines)
 
     def start_mpris(self) -> None:
         """Put the player on the session bus, for the desktop's media
