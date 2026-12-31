@@ -997,6 +997,39 @@ def test_an_edit_that_can_t_be_made(library: Library, lists: Path) -> None:
     run(test)
 
 
+def test_editing_what_could_not_be_read(library: Library, lists: Path) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, service = module.view, cast(Any, setup.service)
+        saved_playlist = service.saved_playlist
+
+        async def fails(*args: Any) -> Any:
+            raise LibraryError("no")
+
+        service.saved_playlist = fails
+        v.select(0)
+        await settled(module)
+        assert v.failed
+        # It still can't: it isn't edited once it can.
+        v.menu(0, "edit")
+        await settled(module)
+        assert (v.failed, v.status) == (True, "no")
+        service.saved_playlist = saved_playlist
+        module.collection_changed(setup.collection)
+        await settled(module)
+        assert v.can_edit and not v.editing
+        # It can meanwhile.
+        service.saved_playlist = fails
+        module.collection_changed(setup.collection)
+        await settled(module)
+        assert v.failed
+        service.saved_playlist = saved_playlist
+        v.menu(0, "edit")
+        await settled(module)
+        assert not v.failed and v.editing
+
+    run(test)
+
+
 def test_an_edit_after_a_missing_track_was_imported(
     library: Library, lists: Path
 ) -> None:
