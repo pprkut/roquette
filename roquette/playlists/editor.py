@@ -44,6 +44,15 @@ def _kept(entry: Entry, row: files.Row) -> _Kept:
     return _Kept(entry, entry.item, entry.pinned, row)
 
 
+def _with_pin(row: files.Row, in_file: files.Row, entry: Entry) -> files.Row:
+    """The row of an entry, whose pin `in_file` may not say: of a release
+    that's there as a whole the entries are pinned without it, and stay so
+    when some of them are removed."""
+    if in_file.pinned is not None:
+        return row
+    return row._replace(pinned=entry.pinned if is_there(entry) else None)
+
+
 class PlaylistEditor:
     """The edits change `entries`, and return whether they changed
     anything; `data` is what the file is to have then."""
@@ -60,11 +69,7 @@ class PlaylistEditor:
         self._file = contents.file
         state = []
         for entry, row in zip(contents.entries, contents.file.rows, strict=True):
-            # Of a release that's there as a whole the entries are pinned
-            # without saying so: they stay when some of them are removed.
-            if row.pinned is None and is_there(entry):
-                row = row._replace(pinned=entry.pinned)
-            state.append(_kept(entry, row))
+            state.append(_kept(entry, _with_pin(row, row, entry)))
         self._state = self._first = tuple(state)
         self._made = None
 
@@ -96,8 +101,15 @@ class PlaylistEditor:
         entries = self.entries
         if contents.file.data == self.data and len(contents.entries) == len(entries):
             state = tuple(
-                kept._replace(item=now.item, pinned=now.pinned)
-                for kept, now in zip(self._state, contents.entries, strict=True)
+                kept._replace(
+                    item=now.item,
+                    pinned=now.pinned,
+                    # Which are there as a whole may have changed too.
+                    row=_with_pin(kept.row, in_file, now),
+                )
+                for kept, now, in_file in zip(
+                    self._state, contents.entries, contents.file.rows, strict=True
+                )
             )
             if self._state is self._first:
                 self._first = state
