@@ -86,6 +86,10 @@ class SavedPlaylistView(EntryView):
         if self.pane is not None:
             self._show_again(self.pane.around_shown())
 
+    def _every(self) -> bool:
+        # Not a smart one's, which has no file.
+        return self.contents.file is not None
+
     def _selected(self) -> None:
         focus = self.pane.focus if self.pane is not None else None
         if focus is not None and is_there(focus) and self.on_selected is not None:

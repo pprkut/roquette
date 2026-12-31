@@ -40,17 +40,20 @@ COVER_CACHE_BYTES = 1 << 20
 
 class DraggedEntries(NamedTuple):
     """Rows of a pane dragged: the entries they are once they're dropped
-    (the selection, or the row the drag started on)."""
+    (the selection, or the row the drag started on). `every` as
+    `DraggedTracks`'."""
 
     pane: PlaylistPane
     entries: Callable[[], list[int]]
+    every: bool = True
 
     def tracks(self) -> DraggedTracks:
-        """For another playlist: those in the library, all of them."""
+        """For another playlist: those in the library."""
         entries = [self.pane.entries[n] for n in self.entries()]
         there = [entry for entry in entries if entry.item.id > 0]
         ids = tuple(entry.item.id for entry in there)
-        return DraggedTracks(ids, tuple(entry.pinned for entry in there), True)
+        pinned = tuple(entry.pinned for entry in there)
+        return DraggedTracks(ids, pinned, self.every)
 
 
 def dragged_tracks(dragged: object) -> DraggedTracks | None:
@@ -285,9 +288,16 @@ class EntryView:
         entries = pane.row_entries(row) if pane is not None else []
         if pane is not None and entries:
             entry, header = entries[0], len(entries) > 1
-            data.user_data = DraggedEntries(pane, lambda: pane.dragged(entry, header))
+            data.user_data = DraggedEntries(
+                pane, lambda: pane.dragged(entry, header), self._every()
+            )
             data.plain_text = pane.plain_text(row)
         return data
+
+    def _every(self) -> bool:
+        """Whether all the entries dragged are added, as they are, or each
+        recording once."""
+        return True
 
     def _drop_row(self, position: float) -> int:
         """The row something dropped at `position` (in rows) goes before."""
