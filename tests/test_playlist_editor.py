@@ -181,3 +181,20 @@ def test_a_pin_the_file_does_not_say_changes(config: PlaylistsConfig) -> None:
     assert lines[lines.index("two.flac") - 1] == "#ROQUETTE:unpinned"
     assert lines[lines.index("gone.flac") - 1] == "#ROQUETTE:pinned"
     assert [entry.pinned for entry in editor.entries] == [False, True, False]
+
+
+def test_a_pin_that_is_new_after_an_edit(config: PlaylistsConfig) -> None:
+    """The file doesn't have it before the next edit, and is still the one
+    that was edited."""
+    editor = PlaylistEditor(read(config))
+    editor.remove([0])
+    text = editor.data
+    for _ in range(2):
+        again = read(config, text.decode())
+        # It's in the library now.
+        again.entries[1].item = item(5, "gone.flac")
+        assert editor.read_again(again)
+        assert editor.data == text and editor.can_undo
+    editor.remove([0])
+    lines = editor.data.decode().splitlines()
+    assert lines[lines.index("gone.flac") - 1] == "#ROQUETTE:pinned"

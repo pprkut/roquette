@@ -55,12 +55,13 @@ def _with_pin(row: files.Row, in_file: files.Row, entry: Entry) -> files.Row:
 
 class PlaylistEditor:
     """The edits change `entries`, and return whether they changed
-    anything; `data` is what the file is to have then."""
+    anything; `data` is what the file is to have then, and what it has
+    once it's read again."""
 
     def __init__(self, contents: Contents) -> None:
         self._undo: list[_State] = []
         self._redo: list[_State] = []
-        # `data`, once it's made for the entries as they are.
+        # `data`, once it's made for the entries as they are, or read.
         self._made: bytes | None = None
         self._read(contents)
 
@@ -114,6 +115,8 @@ class PlaylistEditor:
             if self._state is self._first:
                 self._first = state
             self._set(state)
+            # Of a pin that's new, the file has nothing before the next edit.
+            self._made = contents.file.data
             return True
         self._undo.clear()
         self._redo.clear()
