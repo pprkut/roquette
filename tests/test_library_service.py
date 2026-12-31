@@ -22,6 +22,7 @@ from roquette.library.search import Search
 from roquette.library.service import Collection, LibraryService, ReadOnlyError
 from roquette.threads import Inbox
 from tests.conftest import Library
+from tests.test_playlists import WRITABLE, add_config, enable
 
 
 def run[T](main: Callable[[Inbox], Awaitable[T]]) -> T:
@@ -242,6 +243,35 @@ def test_service_writes(library: Library, beets_dir: Path) -> None:
             service.close()
 
     assert run(main) == 1
+
+
+def test_service_writes_playlists_while_the_database_is_locked(
+    library: Library, beets_dir: Path
+) -> None:
+    enable(beets_dir, "playlist")
+    add_config(beets_dir, WRITABLE + "playlist:\n  playlist_dir: lists\n")
+    (beets_dir / "lists").mkdir()
+    other = sqlite3.connect(beets_dir / "library.db", isolation_level=None)
+
+    async def main(inbox: Inbox) -> None:
+        service = LibraryService(inbox, read_config())
+        try:
+            await service.open()
+            other.execute("BEGIN EXCLUSIVE")
+            service.rate([library.items["Xtal"]], 8)
+            for name in ("One", "Two"):
+                service.save_playlist(name, [(b"/a.flac", False)])
+        finally:
+            service.close()
+
+    try:
+        run(main)
+    finally:
+        other.close()
+    assert {path.name for path in (beets_dir / "lists").iterdir()} == {
+        "One.m3u",
+        "Two.m3u",
+    }
 
 
 def test_service_reports_outside_changes(library: Library, beets_dir: Path) -> None:
