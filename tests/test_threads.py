@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from roquette.threads import Inbox
+from roquette.threads import DaemonThread, Inbox
 
 
 def test_post_from_a_thread() -> None:
@@ -72,3 +72,35 @@ def test_run() -> None:
         inbox.close()
 
     asyncio.run(main())
+
+
+def test_daemon_thread() -> None:
+    """Python doesn't wait for its job when it exits."""
+
+    def fail() -> None:
+        raise ValueError("no")
+
+    thread = DaemonThread("test thread")
+    seen = thread.submit(threading.current_thread).result(5)
+    assert (seen.name, seen.daemon) == ("test thread", True)
+    with pytest.raises(ValueError, match="no"):
+        thread.submit(fail).result(5)
+    # The thread goes on; one job after the other.
+    assert thread.submit(threading.current_thread).result(5) is seen
+    started, end = threading.Event(), threading.Event()
+
+    def wait() -> bool:
+        started.set()
+        return end.wait(5)
+
+    current = thread.submit(wait)
+    dropped = thread.submit(lambda: None)
+    started.wait(5)
+    thread.shutdown()
+    end.set()
+    assert current.result(5)
+    seen.join(5)
+    assert not seen.is_alive()
+    assert not dropped.done()
+    with pytest.raises(RuntimeError):
+        thread.submit(fail)
