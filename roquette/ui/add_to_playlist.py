@@ -123,7 +123,11 @@ class AddToPlaylist:
             files = await added.files()
             library = self.library
             assert library is not None
-            written = await library.add_to_playlist(playlist.path, files)
+            edited = library.playlist_edited
+            if edited is not None and edited.path == playlist.path:
+                written = await edited.add(files)
+            else:
+                written = await library.add_to_playlist(playlist.path, files)
         except (LibraryError, OSError) as error:
             self._notice(str(error), failed=True)
         else:

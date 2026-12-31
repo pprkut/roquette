@@ -364,14 +364,20 @@ class PlaylistsModule(Module):
         assert isinstance(playlist, SavedPlaylist)
         self._answer(False)
         self._notice("")
+
+        async def read() -> Contents:
+            again = await self._read(playlist, lambda: True)
+            assert again is not None
+            return again
+
         editing = PlaylistEditing(
-            self.services.library, playlist, contents, self._versions
+            self.services.library, playlist, contents, self._versions, read
         )
         editing.changed = self._show_edited
         editing.failed = lambda message: self._notice(message, failed=True)
         editing.outdated = lambda: self._read_selected(again=True)
         self._edited = [e for e in self._edited if e.busy] + [editing]
-        self._editing = editing
+        self._editing = self.services.library.playlist_edited = editing
         self.tracks.edit(editing)
         self._show_steps()
         self._tree = cast(TreeRows, self.services.show_beside("tree"))
@@ -398,6 +404,7 @@ class PlaylistsModule(Module):
         editing, self._editing = self._editing, None
         if editing is None:
             return
+        self.services.library.playlist_edited = None
         editing.leave()
         self.tracks.edit(None)
         self.view.editing = False

@@ -27,7 +27,7 @@ from array import array
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import beets.library
 
@@ -175,6 +175,17 @@ def _failed(future: asyncio.Future[None], what: str) -> bool:
     return error is not None
 
 
+class EditedPlaylist(Protocol):
+    """A playlist while it's edited (`roquette.ui.playlist_editing`)."""
+
+    @property
+    def path(self) -> Path: ...
+
+    async def add(
+        self, files: Sequence[tuple[bytes, bool]]
+    ) -> playlist_files.Written: ...
+
+
 class LibraryService:
     def __init__(self, inbox: Inbox, settings: config.LibraryConfig) -> None:
         """On the beets config `config.read_config` read."""
@@ -199,6 +210,9 @@ class LibraryService:
         self.on_played: Callable[[Sequence[int]], None] | None = None
         # Called when a playlist's file was written, or couldn't be.
         self.on_playlist_written: list[Callable[[], None]] = []
+        # The playlist that's edited, if one is: what's added to it is an
+        # edit too.
+        self.playlist_edited: EditedPlaylist | None = None
         # The ratings on their way to the database.
         self._rating: dict[int, _NewRating] = {}
         # The versions of recordings (`Collection.versions`), which are
