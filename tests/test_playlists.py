@@ -38,6 +38,11 @@ def enable(beets_dir: Path, plugin: str) -> None:
     path.write_text(text.replace("info]", f"info, {plugin}]"), encoding="utf-8")
 
 
+def entries(config: PlaylistsConfig, path: Path) -> list[Row]:
+    """Without their lines in the file."""
+    return [row._replace(lines=()) for row in files.read(config, path).rows]
+
+
 # The settings
 
 
@@ -156,7 +161,7 @@ def test_a_playlist_written_is_read(tmp_path: Path) -> None:
     impossible = [(music + b"/a\nb.flac", False), (music + b"/space ", False)]
     path, left_out = files.write(config, " Mine ", [*saved, *impossible])
     assert (path, left_out) == (tmp_path / "lists" / "Mine.m3u", 2)
-    assert files.read(config, path) == [Row(*row) for row in saved]
+    assert entries(config, path) == [Row(*row) for row in saved]
     lines = path.read_bytes().splitlines()
     assert lines[:5] == [
         b"#EXTM3U",
@@ -170,7 +175,7 @@ def test_a_playlist_written_is_read(tmp_path: Path) -> None:
     beside = config_in(tmp_path, "lists")
     path, _ = files.write(beside, "Beside", saved)
     assert path.read_bytes().splitlines()[2] == b"../music/A/one.flac"
-    assert files.read(beside, path) == [Row(*row) for row in saved]
+    assert entries(beside, path) == [Row(*row) for row in saved]
 
 
 def test_playlists_others_made(tmp_path: Path) -> None:
@@ -184,7 +189,7 @@ def test_playlists_others_made(tmp_path: Path) -> None:
         b"#ROQUETTE:pinned\n#ROQUETTE:unpinned\n/three.flac\n"
         b"#ROQUETTE:item=4 pinned current\n#EXTINF:3,Four\nfour.flac"
     )
-    assert files.read(config, path) == [
+    assert entries(config, path) == [
         Row(music + b"/one.flac"),
         # As beets reads it: only the end of a line is stripped.
         Row(music + b"/  sub/../two.flac".replace(b"  sub/../", b"")),
@@ -193,6 +198,44 @@ def test_playlists_others_made(tmp_path: Path) -> None:
     ]
     with pytest.raises(PlaylistError, match=r"gone\.m3u can't be read"):
         files.read(config, tmp_path / "gone.m3u")
+
+
+def test_adding_to_a_playlist(tmp_path: Path) -> None:
+    config = config_in(tmp_path)
+    music = os.fsencode(tmp_path / "music")
+    path = tmp_path / "lists" / "Mine.m3u"
+    path.parent.mkdir()
+    before = b"\xef\xbb\xbf#EXTM3U\r\n#EXTINF:3,One\r\none.flac\r\n/\xff.flac\n# end\n"
+    path.write_bytes(before)
+    added = [(music + b"/two.flac", True), (b"/a\nb.flac", False)]
+    assert files.add(config, path, added) == (path, 1)
+    assert path.read_bytes() == before.replace(
+        b"# end", b"#ROQUETTE:pinned\ntwo.flac\n# end"
+    )
+    # Nothing that can be written.
+    changed = path.stat().st_mtime_ns
+    assert files.add(config, path, added[1:]) == (path, 1)
+    assert path.stat().st_mtime_ns == changed
+    # Without a header, or the end of the last line.
+    for start in (b"one.flac", b"\xef\xbb\xbfone.flac"):
+        path.write_bytes(start)
+        files.add(config, path, [(b"/two.flac", False)])
+        assert path.read_bytes().removeprefix(b"\xef\xbb\xbf") == (
+            b"#EXTM3U\none.flac\n#ROQUETTE:unpinned\n/two.flac\n"
+        )
+    path.unlink()
+    with pytest.raises(PlaylistError, match="can't be read"):
+        files.add(config, path, added)
+
+
+def test_the_playlists_changed_last(tmp_path: Path) -> None:
+    config = config_in(tmp_path)
+    assert files.last_changed(config) == []
+    for name, when in (("a", 5), ("b", 9), ("c", 5), ("d", 1)):
+        path, _ = files.write(config, name, [])
+        os.utime(path, (when, when))
+    found = files.last_changed(config)
+    assert [playlist.title for playlist in found] == ["b", "a", "c", "d"]
 
 
 def test_the_file_of_a_name(tmp_path: Path) -> None:
@@ -229,7 +272,7 @@ def test_a_playlist_is_not_replaced_unasked(tmp_path: Path) -> None:
     link.symlink_to(path)
     files.write(config, "Link", [(b"/two.flac", True)], replace=True)
     assert link.is_symlink()
-    assert files.read(config, path) == [Row(b"/two.flac", True)]
+    assert entries(config, path) == [Row(b"/two.flac", True)]
     with pytest.raises(PlaylistError, match="can't be saved: File name too long"):
         files.write(config, "a" * 300, [])
     path.unlink()

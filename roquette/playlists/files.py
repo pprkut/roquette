@@ -34,6 +34,7 @@ from roquette.saving import write_atomically
 
 HEADER = "#EXTM3U"
 TAG = "#ROQUETTE:"
+BOM = b"\xef\xbb\xbf"
 
 
 class PlaylistError(LibraryError):
@@ -58,6 +59,20 @@ class Row(NamedTuple):
     path: bytes
     # None if the file doesn't say.
     pinned: bool | None = None
+    # What's in the file for it, but the `TAG`: comments and what other
+    # programs have there (`#EXTINF`), and its own line.
+    lines: tuple[bytes, ...] = ()
+
+
+class Document(NamedTuple):
+    """A playlist's file."""
+
+    rows: list[Row]
+    # The `HEADER`, if it has one, and comments after the last entry.
+    head: tuple[bytes, ...]
+    tail: tuple[bytes, ...]
+    # All of it.
+    data: bytes
 
 
 class Written(NamedTuple):
@@ -93,33 +108,59 @@ def list_playlists(config: PlaylistsConfig) -> list[SavedPlaylist]:
     return sorted(found, key=lambda playlist: (playlist.title.casefold(), playlist))
 
 
+def last_changed(config: PlaylistsConfig) -> list[SavedPlaylist]:
+    """The playlists, the one changed last first."""
+
+    def changed(playlist: SavedPlaylist) -> int:
+        try:
+            return playlist.path.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    # Of those changed at the same time, by title.
+    return sorted(list_playlists(config), key=changed, reverse=True)
+
+
 def _shown(name: str) -> str:
     """A file's name as text: one that isn't UTF-8 can't be shown as it is."""
     return os.fsencode(name).decode(errors="replace")
 
 
-def read(config: PlaylistsConfig, path: Path) -> list[Row]:
-    """The entries of a playlist's file, their paths absolute, read as the
-    `playlist` plugin reads them."""
+def _bytes(path: Path) -> bytes:
     try:
-        data = path.read_bytes()
+        return path.read_bytes()
     except OSError as error:
         raise PlaylistError(
             f"{_shown(path.name)} can't be read: {error.strerror}"
         ) from error
+
+
+def read(config: PlaylistsConfig, path: Path) -> Document:
+    """A playlist's file, its entries' paths absolute, read as the
+    `playlist` plugin reads them."""
+    data = _bytes(path)
     below = _below(config.base or path.parent)
-    rows = []
+    rows: list[Row] = []
     pinned: bool | None = None
     tag = TAG.encode()
-    for line in data.removeprefix(b"\xef\xbb\xbf").split(b"\n"):
+    head: list[bytes] = []
+    above: list[bytes] = []
+    for number, line in enumerate(data.removeprefix(BOM).split(b"\n")):
         text = line.rstrip()
         if text.startswith(tag):
             pinned = b"pinned" in text[len(tag) :].split()
         elif text and not text.startswith(b"#"):
             full = text if text.startswith(b"/") else below + text
-            rows.append(Row(normpath(full), pinned))
+            rows.append(Row(normpath(full), pinned, (*above, line)))
             pinned = None
-    return rows
+            above = []
+        elif not number and text.upper() == HEADER.encode():
+            head.append(line)
+        elif text:
+            above.append(line)
+    if data.startswith(BOM):
+        head = [BOM + (head[0] if head else HEADER.encode())]
+    return Document(rows, tuple(head), tuple(above), data)
 
 
 def _below(directory: Path) -> bytes:
@@ -142,20 +183,28 @@ def _line(config: PlaylistsConfig, path: bytes) -> str | None:
     return os.fsdecode(line)
 
 
-def dumps(
+def _new_rows(
     config: PlaylistsConfig, files: Iterable[tuple[bytes, bool]]
-) -> tuple[str, int]:
-    """The text of a playlist of the files (absolute), each pinned or not,
-    and how many had to be left out."""
-    lines = [HEADER]
-    left_out = 0
-    for path, pinned in files:
-        line = _line(config, path)
-        if line is None:
-            left_out += 1
-            continue
-        lines += [f"{TAG}{'pinned' if pinned else 'unpinned'}", line]
-    return "\n".join(lines) + "\n", left_out
+) -> tuple[list[Row], int]:
+    """The rows for the files (absolute), each pinned or not, and how many
+    had to be left out."""
+    found = [(path, pinned, _line(config, path)) for path, pinned in files]
+    rows = [
+        Row(path, pinned, (os.fsencode(line),))
+        for path, pinned, line in found
+        if line is not None
+    ]
+    return rows, len(found) - len(rows)
+
+
+def _data(rows: Iterable[Row], head: Sequence[bytes], tail: Sequence[bytes]) -> bytes:
+    lines = [*(head or [HEADER.encode()])]
+    for _, pinned, (*above, line) in rows:
+        lines += above
+        if pinned is not None:
+            lines.append(f"{TAG}{'pinned' if pinned else 'unpinned'}".encode())
+        lines.append(line)
+    return b"\n".join([*lines, *tail]) + b"\n"
 
 
 def file_of(config: PlaylistsConfig, name: str) -> Path:
@@ -186,15 +235,39 @@ def write(
 ) -> Written:
     """Save a playlist of the files (absolute), each pinned or not, under
     a name; over the one there is only with `replace`."""
-    text, left_out = dumps(config, files)
+    rows, left_out = _new_rows(config, files)
     try:
         path = file_of(config, name)
-        if path.exists() and not replace:
-            raise PlaylistExists(f"there is a playlist “{without_suffix(path.name)}”")
+        exists = path.exists()
+    except OSError as error:
+        # The name is too long.
+        raise _not_saved(name.strip(), error) from error
+    if exists and not replace:
+        raise PlaylistExists(f"there is a playlist “{without_suffix(path.name)}”")
+    _save(path, _data(rows, (), ()))
+    return Written(path, left_out)
+
+
+def add(
+    config: PlaylistsConfig, path: Path, files: Sequence[tuple[bytes, bool]]
+) -> Written:
+    """Add the files (absolute), each pinned or not, to the end of a
+    playlist; the rest of its file stays as it is."""
+    there = read(config, path)
+    rows, left_out = _new_rows(config, files)
+    if rows:
+        _save(path, _data([*there.rows, *rows], there.head, there.tail))
+    return Written(path, left_out)
+
+
+def _save(path: Path, data: bytes) -> None:
+    text = data.decode(errors="surrogateescape")
+    try:
         # Into the file a link is to.
         write_atomically(path.resolve(), text, errors="surrogateescape", private=False)
     except OSError as error:
-        raise PlaylistError(
-            f"“{name.strip()}” can't be saved: {error.strerror}"
-        ) from error
-    return Written(path, left_out)
+        raise _not_saved(_shown(without_suffix(path.name)), error) from error
+
+
+def _not_saved(name: str, error: OSError) -> PlaylistError:
+    return PlaylistError(f"“{name}” can't be saved: {error.strerror}")
