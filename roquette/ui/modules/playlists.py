@@ -11,7 +11,7 @@ on a track of it, plays it from there in the live playlist's place, which
 is asked about first while something plays; unless it's what the live
 playlist has already. The context menu and the buttons above its tracks
 add it to the live playlist, and it can be dragged there, as the rows of
-its tracks (`roquette.ui.tracklist_rows`, in the global `PlaylistTracks`).
+its tracks (`roquette.ui.saved_playlist`).
 
 The live playlist is saved under a name, or over one of the saved ones,
 which is asked about first.
@@ -31,22 +31,27 @@ from roquette.modules.host import Module, Services
 from roquette.modules.playlists import (
     Playlist,
     Playlists,
-    PlaylistTracks,
     Tab,
-    playlist_outline,
+    context_of,
     summary,
 )
 from roquette.playlists.config import without_suffix
 from roquette.playlists.contents import Contents
 from roquette.playlists.files import PlaylistExists, SavedPlaylist, Written
 from roquette.playlists.watch import PlaylistsWatch
+from roquette.queue.playlist import Entry
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
 from roquette.ui.reading import read_until
-from roquette.ui.tracklist_rows import TracklistRows
+from roquette.ui.saved_playlist import SavedPlaylistView
 
 
 def create(services: Services, ui: ModuleUi) -> "PlaylistsModule":
     return PlaylistsModule(services, ui)
+
+
+def _tracks(entries: Sequence[Entry]) -> tuple[list[int], list[bool]]:
+    """The entries' tracks, and whether each is pinned to its version."""
+    return [e.item.id for e in entries], [e.pinned for e in entries]
 
 
 class PlaylistsModule(Module):
@@ -55,15 +60,15 @@ class PlaylistsModule(Module):
         self.ui = ui
         self.view: Any = ui.window.PlaylistsModule
         self.playlists = Playlists(services.library.settings.playlists)
-        tracks = ui.window.PlaylistTracks
-        self.rows = TracklistRows(services, ui, tracks)
-        tracks.activate = lambda row: self._activate_track(
-            self.rows.model.tree_row(row)
+        self.tracks = SavedPlaylistView(
+            ui.window, services.library, ui.inbox, ui.thumbnails
         )
+        self.tracks.on_play = self._play_from
+        self.tracks.on_add = self._add_entries
+        self.tracks.on_selected = self._entry_selected
         self.collection: Collection | None = None
         # The playlist whose tracks are shown, once they're read.
         self._shown: Playlist | None = None
-        self._contents: Contents | None = None
         # Counts the reads of a tab's selected playlist, and of the list of
         # the saved ones: only the latest one's result counts.
         self._reads = self._lists = 0
@@ -96,30 +101,33 @@ class PlaylistsModule(Module):
     def collection_changed(self, collection: Collection) -> None:
         """The tracks show their text from before until they're read again."""
         self.collection = collection
+        self.tracks.library_changed()
         self._reload()
 
     def shown(self) -> None:
-        self.rows.hidden = False
         if self._hidden:
             # The files may have changed meanwhile.
             self._hidden = False
             self._reload()
 
     def hidden(self) -> None:
-        self._hidden = self.rows.hidden = True
+        self._hidden = True
         self._stop_watching()
 
     def drop_caches(self) -> None:
-        self.rows.drop_rows()
+        self.tracks.drop_rows()
 
     def rated(self, ids: Sequence[int]) -> None:
-        self.rows.rated(ids)
+        self.tracks.statistics_changed(ids)
+
+    def played(self, ids: Sequence[int]) -> None:
+        self.tracks.statistics_changed(ids)
 
     def close(self) -> None:
         self._stop_watching()
         for task in self._tasks:
             task.cancel()
-        self.rows.close_rows()
+        self.tracks.close()
 
     def prepare_autoscroll(self) -> None:
         """The autoscroll measurement scrolls through the first playlist."""
@@ -132,12 +140,7 @@ class PlaylistsModule(Module):
         self._spawn(select_first())
 
     def measurements(self) -> str:
-        tracks = self.rows.tree
-        if tracks is None:
-            return ""
-        return f"playlist rows read: {tracks.reads} ({tracks.empty} empty) of " + str(
-            len(tracks)
-        )
+        return self.tracks.measurements()
 
     def save_live(self) -> None:
         """Ask for the name to save the live playlist under."""
@@ -239,8 +242,8 @@ class PlaylistsModule(Module):
             self._spawn(self._show(playlist, self._reads))
 
     def _show_nothing(self, playlist: Playlist | None, error: str = "") -> None:
-        self._shown = self._contents = None
-        self.rows.clear()
+        self._shown = None
+        self.tracks.show(Contents([]), {})
         self.view.title = playlist.title if playlist is not None else ""
         self.view.status = error
         self.view.failed = bool(error)
@@ -258,21 +261,15 @@ class PlaylistsModule(Module):
         collection = self.collection
         if contents is None or collection is None or not wanted():
             return
-        outlined = playlist_outline(collection, contents, self.ui.scale)
         self.view.title = playlist.title
-        self.view.status = summary(outlined[0] if outlined else None, contents)
+        self.view.status = summary(collection, contents)
         self.view.failed = False
-        tracks = self.rows.tree
-        if outlined is None:
-            self.rows.clear()
-        elif self._shown is not None and isinstance(tracks, PlaylistTracks):
-            # The same playlist, or others would have been cleared.
-            tracks.show_playlist_again(*outlined)
-            self.rows._show_again()
+        if self._shown is not None:
+            # The same playlist, or it would have been cleared.
+            self.tracks.show_again(contents, collection.versions)
         else:
-            library, loaded = self.services.library, self.rows.model.rows_loaded
-            self.rows.show(PlaylistTracks(*outlined, library, loaded), 0.0)
-        self._shown, self._contents = playlist, contents
+            self.tracks.show(contents, collection.versions)
+        self._shown = playlist
 
     async def _read(
         self, playlist: Playlist, wanted: Callable[[], bool]
@@ -302,27 +299,21 @@ class PlaylistsModule(Module):
         self._select(place)
         self._add(self.playlists.selected, "play")
 
-    def _activate_track(self, row: int) -> None:
-        """Play the playlist from the row's track."""
-        playlist, tracks = self._shown, self.rows.tree
-        if (
-            playlist is not None
-            and isinstance(tracks, PlaylistTracks)
-            and 0 <= row < len(tracks)
-        ):
-            ids, pinned = tracks.playlist()
-            self._play(playlist, ids, pinned, tracks.place(row))
+    def _play_from(self, entry: Entry) -> None:
+        """Play the playlist from an entry of it."""
+        if self._shown is not None:
+            self._play(self._shown, self.tracks.contents.there, entry)
 
-    def _play(
-        self, playlist: Playlist, ids: Sequence[int], pinned: Sequence[bool], start: int
-    ) -> None:
+    def _play(self, playlist: Playlist, entries: Sequence[Entry], first: Entry) -> None:
         """The playlist takes the place of the live one, which plays from
-        the track at `start`. If that's what's in it already, it only goes
-        to the track; else it asks first while something plays (or is
+        its entry `first`. If that's what's in it already, it only goes to
+        the track; else it asks first while something plays (or is
         paused)."""
         self._answer(False)
         self._notice("")
         actions = self.services.actions
+        ids, pinned = _tracks(entries)
+        start = entries.index(first)
         # A saved one as it was.
         every = isinstance(playlist, SavedPlaylist)
         if actions.jump(ids, start, pinned=pinned, every=every):
@@ -337,6 +328,16 @@ class PlaylistsModule(Module):
             question = f"Replace the active playlist with “{playlist.title}”?"
             self._ask(question, "Play", play)
 
+    def _entry_selected(self, entry: Entry) -> None:
+        # What's read while another module is shown isn't the user's
+        # selection.
+        if self.collection is not None and not self._hidden:
+            self.services.select(context_of(self.collection, entry.item.id))
+
+    def _add_entries(self, entries: Sequence[Entry], action: str) -> None:
+        if self._shown is not None:
+            self._add_to(self._shown, entries, action)
+
     def _menu(self, place: int, action: str) -> None:
         self._select(place)
         selected = self.playlists.selected
@@ -349,8 +350,8 @@ class PlaylistsModule(Module):
     def _add(self, playlist: Playlist | None, action: str) -> None:
         if playlist is None or self.collection is None:
             return
-        if playlist == self._shown and self._contents is not None:
-            self._add_contents(playlist, self._contents, action)
+        if playlist == self._shown:
+            self._add_to(playlist, self.tracks.contents.there, action)
         else:
             self._spawn(self._add_read(playlist, action))
 
@@ -362,21 +363,24 @@ class PlaylistsModule(Module):
             # Shown instead of its tracks.
             return
         if contents is not None:
-            self._add_contents(playlist, contents, action)
+            self._add_to(playlist, contents.there, action)
 
-    def _add_contents(
-        self, playlist: Playlist, contents: Contents, action: str
+    def _add_to(
+        self, playlist: Playlist, entries: Sequence[Entry], action: str
     ) -> None:
-        ids, pinned, _ = contents
-        if not ids:
+        """What a menu or a button does with entries of a playlist."""
+        if not entries:
             return
+        ids, pinned = _tracks(entries)
         actions = self.services.actions
         # A saved one as it was.
         every = isinstance(playlist, SavedPlaylist)
         if action == "play":
-            self._play(playlist, ids, pinned, 0)
+            self._play(playlist, entries, entries[0])
         elif action == "play-next":
             actions.play_next(ids, pinned=pinned, every=every)
+        elif action == "add-to-playlist":
+            self.services.add_to_playlist(ids, pinned=pinned, every=every)
         else:
             actions.append(ids, pinned=pinned, every=every)
 
@@ -392,11 +396,12 @@ class PlaylistsModule(Module):
         return data
 
     def _dragged(self, playlist: Playlist) -> DraggedTracks | None:
-        contents = self._contents
-        if contents is None or playlist != self._shown or not contents.ids:
+        entries = self.tracks.contents.there
+        if playlist != self._shown or not entries:
             return None
+        ids, pinned = _tracks(entries)
         every = isinstance(playlist, SavedPlaylist)
-        return DraggedTracks(tuple(contents.ids), tuple(contents.pinned), every)
+        return DraggedTracks(tuple(ids), tuple(pinned), every)
 
     # Saving the live playlist
 

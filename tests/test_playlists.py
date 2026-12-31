@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -18,11 +19,14 @@ import pytest
 
 from roquette.library import LibraryError
 from roquette.library.config import load_plugins, read_config
+from roquette.library.index import PlaylistItem
 from roquette.library.query import QueryError, Stopped
 from roquette.library.service import Collection, LibraryService, ReadOnlyError
 from roquette.playlists import files
 from roquette.playlists.config import PlaylistsConfig, SmartPlaylist
+from roquette.playlists.contents import Contents, keep_entries
 from roquette.playlists.files import PlaylistError, PlaylistExists, Row, SavedPlaylist
+from roquette.queue.playlist import Entry
 from roquette.threads import Inbox
 from tests.conftest import PLAYLIST_QUERY, Library
 
@@ -41,6 +45,14 @@ def enable(beets_dir: Path, plugin: str) -> None:
 def entries(config: PlaylistsConfig, path: Path) -> list[Row]:
     """Without their lines in the file."""
     return [row._replace(lines=()) for row in files.read(config, path).rows]
+
+
+def there(contents: Contents) -> tuple[list[int], list[bool], int]:
+    """The tracks in the library, whether each is pinned, and how many
+    files aren't in it."""
+    found = contents.there
+    missing = len(contents.entries) - len(found)
+    return [e.item.id for e in found], [e.pinned for e in found], missing
 
 
 # The settings
@@ -320,23 +332,47 @@ def test_saved_playlists(library: Library, beets_dir: Path) -> None:
         assert left_out == 0
         assert await service.playlists() == [("Mine", path)]
         contents = await service.saved_playlist(path, collection)
-        assert contents == (ids, flags, 0)
+        assert there(contents) == (ids, flags, 0)
         # What beets' plugin finds.
         found = sorted(await service.query("playlist:Mine"))
         assert found == (sorted(set(ids)) if PLAYLIST_QUERY else [])
         with pytest.raises(PlaylistExists):
             await service.save_playlist("Mine", saved)
         await service.save_playlist("Mine", saved[:1], replace=True)
-        assert (await service.saved_playlist(path, collection)).ids == ids[:1]
+        contents = await service.saved_playlist(path, collection)
+        assert there(contents) == (ids[:1], [True], 0)
         # Without the pins: a whole medium has them.
         lines = [os.fsdecode(p) for p, _ in saved] + ["/gone.flac", "gone.flac"]
         path.write_text("\n".join(lines))
         contents = await service.saved_playlist(path, collection)
-        assert contents == (ids, [False, True, True, False, False], 2)
+        assert there(contents) == (ids, [False, True, True, False, False], 2)
+        # Those are entries too, each its own.
+        gone = contents.entries[-2:]
+        names = [Path(os.fsdecode(entry.item.path)).name for entry in gone]
+        assert names == ["gone.flac"] * 2 and gone[0].item.id != gone[1].item.id
+        # One that isn't pinned is the best version, as it would play.
+        first, second, best = ids[0], wall[0], ids[-1]
+        versions: dict[int, tuple[int, ...]] = {i: (best, i) for i in (first, second)}
+        better = replace(collection, versions=versions)
+        contents = await service.saved_playlist(path, better)
+        assert there(contents)[0] == [best, *wall, best, best]
         path.write_text("")
-        assert await service.saved_playlist(path, collection) == ([], [], 0)
+        assert (await service.saved_playlist(path, collection)).entries == []
 
     run(main)
+
+
+def test_a_playlist_read_again_keeps_its_entries() -> None:
+    def entry(item_id: int, path: bytes = b"", *, pinned: bool = False) -> Entry:
+        return Entry(PlaylistItem(item_id, 0, 0, 0, path), pinned)
+
+    before = [entry(1), entry(2), entry(1), entry(-4, b"/a"), entry(-5, b"/b")]
+    # 3 is new, one of the two of 1 and /a are gone.
+    now = [entry(2, pinned=True), entry(3), entry(1, b"/moved"), entry(-4, b"/b")]
+    kept = keep_entries(before, now)
+    assert kept == [before[1], now[1], before[0], before[4]]
+    assert before[1].pinned and before[0].item.path == b"/moved"
+    assert before[4].item.id == -4
 
 
 def beet(beets_dir: Path, *args: str) -> str:
@@ -383,7 +419,7 @@ def test_beets_keeps_the_files_current(library: Library, beets_dir: Path) -> Non
 
     async def read(service: LibraryService, collection: Collection) -> None:
         contents = await service.saved_playlist(saved[0], collection)
-        assert contents == (ids[1:], [False, True], 0)
+        assert there(contents) == (ids[1:], [False, True], 0)
 
     run(read)
 
@@ -451,18 +487,17 @@ def test_smart_playlists_find_what_beets_finds(
             )
             found = await service.smart_playlist(playlist, collection)
             # The order of tracks with the same year is the collection's.
-            assert sorted(found.ids) == sorted(expected), smart
-            assert len(found.pinned) == len(found.ids)
+            assert sorted(there(found)[0]) == sorted(expected), smart
         titles = {item_id: name for name, item_id in library.items.items()}
         both = SmartPlaylist("x", ("title:hey", "title:hey"), ("abbey year+",))
         found = await service.smart_playlist(both, collection)
-        assert [titles[i] for i in found.ids] == [
+        assert [titles[i] for i in there(found)[0]] == [
             "Hey You",
             "Come Together",
             "Something",
             "Octopus's Garden",
         ]
-        assert found.pinned == [False, True, True, True]
+        assert there(found)[1] == [False, True, True, True]
         with pytest.raises(QueryError):
             await service.smart_playlist(SmartPlaylist("x", ("year:abc",)), collection)
         with pytest.raises(Stopped):

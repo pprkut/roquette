@@ -291,7 +291,7 @@ class MainWindow:
                 library.count_skip,
             )
         library.on_rated = self._rated
-        library.on_played = self.playlist.statistics_changed
+        library.on_played = self._played
         self.transport.set_ratings(library)
         self.playlist.set_ratings(library)
         self.playlist.set_live(live, library)
@@ -476,6 +476,10 @@ class MainWindow:
         self.transport.rated(ids)
         self.playlist.statistics_changed(ids)
         self.host.rated(ids)
+
+    def _played(self, ids: Sequence[int]) -> None:
+        self.playlist.statistics_changed(ids)
+        self.host.played(ids)
 
     def _left(self, source: QueuedSource, skipped: bool) -> None:
         if self.tracker is not None:

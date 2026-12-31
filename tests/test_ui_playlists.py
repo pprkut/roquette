@@ -14,6 +14,7 @@ import pytest
 
 from roquette.modules.host import Context
 from roquette.playlists.files import SavedPlaylist
+from roquette.queue.layout import Kind
 from roquette.ui import reading
 from roquette.ui.modules.playlists import PlaylistsModule, create
 from tests.conftest import Library
@@ -76,11 +77,11 @@ def titles(module: PlaylistsModule) -> list[str]:
 
 
 def tracks(module: PlaylistsModule) -> list[str]:
-    rows = module.rows
-    if rows.tree is None:
-        assert rows.model.row_count() == 0
-        return []
-    return [rows.tree.row(n).title for n in range(len(rows.tree))]
+    """The titles of the rows, but the headers'."""
+    pane, model = module.tracks.pane, module.tracks.model
+    assert pane is not None and model.row_count() == len(pane)
+    rows = [pane.row(row) for row in range(len(pane))]
+    return [row.title for row in rows if row.kind != Kind.HEADER]
 
 
 def test_the_playlists_and_their_tracks(library: Library, lists: Path) -> None:
@@ -95,7 +96,7 @@ def test_the_playlists_and_their_tracks(library: Library, lists: Path) -> None:
         v.select(0)
         assert (v.current, v.title, v.status) == (0, "Evening", "")
         await settled(module)
-        assert tracks(module) == ["Xtal", "Hey You", "Xtal"]
+        assert tracks(module) == ["Xtal", "Hey You", "Xtal", "gone.flac"]
         assert v.status == "3 tracks · 5:36 · 1 file not in the library"
         v.navigate("down", 10)
         await settled(module)
@@ -128,7 +129,7 @@ def test_the_playlists_and_their_tracks(library: Library, lists: Path) -> None:
         v.select(1)
         v.select(0)
         await settled(module)
-        assert (v.title, len(tracks(module))) == ("Evening", 3)
+        assert (v.title, len(tracks(module))) == ("Evening", 4)
 
     run(test)
 
@@ -182,7 +183,7 @@ def test_playing_a_playlist(library: Library, lists: Path) -> None:
     pinned = [False, True, False]
 
     async def test(setup: Setup, module: PlaylistsModule) -> None:
-        v, actions, tracks = module.view, setup.actions, module.rows.view
+        v, actions, tracks = module.view, setup.actions, module.tracks.view
         # Before it's read, too.
         v.activate(0)
         await settled(module)
@@ -229,17 +230,22 @@ def test_the_tracks_rows(library: Library, lists: Path) -> None:
     items = library.items
 
     async def test(setup: Setup, module: PlaylistsModule) -> None:
-        view = module.rows.view
+        view, pane = module.tracks.view, module.tracks.pane
+        assert pane is not None
         module.view.select(0)
         await settled(module)
         # A track that's there twice is two rows.
-        view.select(2)
+        view.press(2, False, False)
         assert view.current == 2
         assert setup.selected[-1] == Context(track=items["Xtal"], artist="Aphex Twin")
-        view.rate(1, 9)
+        # Not in the library: nobody follows it.
+        view.press(3, False, False)
+        assert len(setup.selected) == 1
+        view.press(2, False, False)
+        assert view.can_rate
+        view.rate_row(1, 9)
         module.rated([items["Hey You"]])
-        assert module.rows.tree is not None
-        assert module.rows.tree.row(1).rating == 9
+        assert pane.row(1).rating == 9
         # The library changed, and the file: the row selected stays.
         write(lists, "Evening.m3u", "*Hey You", "Xtal", "Something", "Xtal")
         module.collection_changed(await setup.service.collection())
@@ -248,7 +254,67 @@ def test_the_tracks_rows(library: Library, lists: Path) -> None:
         titles = ["Hey You", "Xtal", "Something", "Xtal"]
         await until(lambda: tracks(module) == titles)
         assert view.current == 3
-        assert view.held
+        assert pane.selected_indices() == [3]
+        # Shown again after a while.
+        module.hidden()
+        module.drop_caches()
+        module.played([items["Xtal"]])
+        module.shown()
+        await settled(module)
+        await until(lambda: tracks(module) == titles)
+
+    run(test)
+
+
+def test_what_the_tracks_menu_does(library: Library, lists: Path) -> None:
+    items = library.items
+    xtal, hey = items["Xtal"], items["Hey You"]
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        view, calls = module.tracks.view, setup.actions.calls
+        # Before a playlist is shown.
+        view.menu_opened(0)
+        view.act("play")
+        view.act("append")
+        module.view.select(0)
+        await settled(module)
+        view.press(0, False, False)
+        view.press(1, False, True)
+        view.menu_opened(1)
+        assert view.menu_on_row and view.can_play
+        for action in ("append", "play-next", "add-to-playlist"):
+            view.act(action)
+        assert calls == [
+            ("append", [xtal, hey], [False, True], None),
+            ("play_next", [xtal, hey], [False, True], None),
+        ]
+        assert setup.added == [([xtal, hey], [False, True])]
+        # It's played from the track the menu is on.
+        view.act("play")
+        both = [xtal, hey, xtal]
+        assert calls[-1] == ("replace", both, [False, True, False], 1)
+        calls.clear()
+        # A file that isn't in the library.
+        view.menu_opened(3)
+        assert view.menu_on_row and not view.can_play
+        view.act("play")
+        view.act("append")
+        view.activate(3)
+        assert calls == []
+        view.menu_opened(-1)
+        assert not view.menu_on_row
+        view.act("play")
+        # What's shown stays as it is.
+        for action in ("remove", "move-up", "move-down"):
+            view.act(action)
+        view.pick(0)
+        view.dropped(view.drag_data(0, 0, ""), 3.0, False)
+        assert len(tracks(module)) == 4
+        # Dragged to the live playlist: without the file that's gone.
+        view.navigate("select-all", 10, False)
+        found, _ = dragged(view.drag_data(1, 0, ""))
+        assert found == (tuple(both), (False, True, False), True)
+        assert calls == []
 
     run(test)
 
@@ -351,7 +417,8 @@ def test_a_library_that_is_only_read(library: Library, beets_dir: Path) -> None:
         # There's nothing to scroll or select.
         module.prepare_autoscroll()
         v.navigate("down", 10)
-        assert (v.current, module.measurements()) == (-1, "")
+        assert v.current == -1
+        assert " of 0," in module.measurements()
 
     run(test)
 
@@ -398,7 +465,7 @@ def test_what_cannot_be_read(
         service.saved_playlist = locked
         v.select(0)
         await settled(module)
-        assert (failures, len(tracks(module))) == ([], 3)
+        assert (failures, len(tracks(module))) == ([], 4)
         # The directory became a file.
         for path in lists.iterdir():
             path.unlink()
@@ -422,6 +489,6 @@ def test_closed_while_reading(library: Library, lists: Path) -> None:
         module.prepare_autoscroll()
         module.close()
         await asyncio.sleep(0)
-        assert module.measurements() == ""
+        assert " of 0," in module.measurements()
 
     run_setup(main)

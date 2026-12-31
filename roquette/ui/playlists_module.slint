@@ -6,7 +6,7 @@ import { Theme } from "theme.slint";
 import { AutoscrollTimer } from "autoscroll.slint";
 import { AddButtons, Tab } from "controls.slint";
 import { Splitter } from "splitter.slint";
-import { TreeList, TreeRow } from "tree_list.slint";
+import { EntryList, PlaylistRow } from "entry_list.slint";
 
 // The Playlists module's interface to roquette/ui/modules/playlists.py.
 export global PlaylistsModule {
@@ -52,21 +52,33 @@ export global PlaylistsModule {
     in property <bool> notice-failed;
 }
 
-// The tracks of the playlist selected: the tree's rows (tree_module.slint).
+// The tracks of the playlist selected, as the live playlist's
+// (playlist_pane.slint has what's what).
 export global PlaylistTracks {
-    in property <bool> can-rate;
-    callback rate(row: int, rating: int);
-    in property <[TreeRow]> rows;
+    in property <[PlaylistRow]> rows;
     in property <int> current: -1;
+    in property <int> current-top: -1;
+    in property <int> current-last: -1;
     in property <int> reveal;
+    in property <bool> can-rate;
+    in property <bool> menu-on-row;
+    in property <bool> can-play;
+    // Kept while another module is shown.
     in-out property <length> content-y;
-    in property <bool> held;
-    callback select(row: int);
+    callback press(row: int, ctrl: bool, shift: bool);
+    callback release(row: int, ctrl: bool, shift: bool);
+    callback menu-opened(row: int);
+    callback rate-row(row: int, rating: int);
     callback toggle(row: int);
+    callback pick(row: int);
     callback activate(row: int);
-    callback navigate(key: string, page: int);
-    callback menu(row: int, action: string);
-    pure callback drag-data(row: int, title: string, detail: string) -> data-transfer;
+    callback navigate(key: string, page: int, shift: bool);
+    // "play", "play-next", "append" to the live playlist, or
+    // "add-to-playlist".
+    callback act(action: string);
+    pure callback drag-data(row: int, key: int, title: string) -> data-transfer;
+    pure callback drop-row(position: float) -> int;
+    callback dropped(data: data-transfer, position: float, copy: bool);
 }
 
 component PlaylistItem inherits Rectangle {
@@ -372,35 +384,52 @@ export component PlaylistsView inherits Rectangle {
                     background: Theme.separator;
                 }
 
-                tracks := TreeList {
+                tracks := EntryList {
                     vertical-stretch: 1;
                     rows: PlaylistTracks.rows;
                     current: PlaylistTracks.current;
+                    current-top: PlaylistTracks.current-top;
+                    current-last: PlaylistTracks.current-last;
                     reveal: PlaylistTracks.reveal;
                     content-y <=> PlaylistTracks.content-y;
-                    held: PlaylistTracks.held;
-                    track-details: true;
                     can-rate: PlaylistTracks.can-rate;
-                    rate(row, rating) => {
-                        PlaylistTracks.rate(row, rating);
+                    menu-on-row: PlaylistTracks.menu-on-row;
+                    can-play: PlaylistTracks.can-play;
+                    press(row, ctrl, shift) => {
+                        PlaylistTracks.press(row, ctrl, shift);
                     }
-                    select(row) => {
-                        PlaylistTracks.select(row);
+                    release(row, ctrl, shift) => {
+                        PlaylistTracks.release(row, ctrl, shift);
+                    }
+                    menu-opened(row) => {
+                        PlaylistTracks.menu-opened(row);
+                    }
+                    rate-row(row, rating) => {
+                        PlaylistTracks.rate-row(row, rating);
                     }
                     toggle(row) => {
                         PlaylistTracks.toggle(row);
                     }
+                    pick(row) => {
+                        PlaylistTracks.pick(row);
+                    }
                     activate(row) => {
                         PlaylistTracks.activate(row);
                     }
-                    navigate(key, page) => {
-                        PlaylistTracks.navigate(key, page);
+                    navigate(key, page, shift) => {
+                        PlaylistTracks.navigate(key, page, shift);
                     }
-                    menu(row, action) => {
-                        PlaylistTracks.menu(row, action);
+                    act(action) => {
+                        PlaylistTracks.act(action);
                     }
-                    drag-data(row, title, detail) => {
-                        return PlaylistTracks.drag-data(row, title, detail);
+                    drag-data(row, key, title) => {
+                        return PlaylistTracks.drag-data(row, key, title);
+                    }
+                    drop-row(position) => {
+                        return PlaylistTracks.drop-row(position);
+                    }
+                    dropped(data, position, copy) => {
+                        PlaylistTracks.dropped(data, position, copy);
                     }
                 }
             }
@@ -459,6 +488,8 @@ export component PlaylistsView inherits Rectangle {
 
     AutoscrollTimer {
         scroll-range: tracks.scroll-range;
+        // Not before the tracks are there.
+        fits: tracks.fits && PlaylistTracks.rows.length > 0;
         content-y <=> tracks.content-y;
     }
 }

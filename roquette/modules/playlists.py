@@ -2,25 +2,16 @@
 # SPDX-License-Identifier: MIT
 
 """The Playlists module: beets' playlists (`roquette.playlists`), the
-saved ones and the smart ones, each in a tab, and the tracks of the one
-selected.
-
-The tracks are a list as an artist's recordings
-(`roquette.modules.tracklist`), but in the playlist's order, and a track
-is there as often as the playlist has it. Each shows its artist, and is
-added pinned to its version if the playlist has it so.
+saved ones and the smart ones, each in a tab, and how much the one
+selected has.
 """
 
-from array import array
-from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from enum import Enum
 
 from roquette.library.service import Collection
 from roquette.modules.host import Context
 from roquette.modules.rows import counted, format_length
-from roquette.modules.tracklist import Tracklist, TracklistTexts
-from roquette.modules.tree import Key, Kind, Outline
 from roquette.playlists.config import PlaylistsConfig, SmartPlaylist
 from roquette.playlists.contents import Contents
 from roquette.playlists.files import SavedPlaylist
@@ -122,120 +113,31 @@ class Playlists:
         return f"There are no playlists in {config.directory}."
 
 
-def playlist_outline(
-    collection: Collection, contents: Contents, copies: int = 1
-) -> tuple[Outline, list[bool]] | None:
-    """The tracks of a playlist in its order, for `PlaylistTracks`, and
-    whether each is pinned; None if none is in the collection."""
-    wanted = set(contents.ids)
-    ids = collection.index.tracks.ids
-    places = {i: place for place, i in enumerate(ids) if i in wanted}
-    # Without the tracks added since the collection was loaded.
-    tracks = [
-        (places[i], pin)
-        for i, pin in zip(contents.ids, contents.pinned, strict=True)
-        if i in places
-    ]
-    if not tracks:
-        return None
-    positions = array("I", (place for place, _ in tracks))
-    # As singletons: they aren't one release's, nor one artist's.
-    outline = Outline(
-        collection,
-        positions,
-        array("I", [collection.groups.of_track(positions[0])]),
-        array("q", [0]),
-        array("I", [0, len(positions)]),
-        array("I", [0]),
-        array("I", [0, 1]),
-        [None],
-        max(map(len, collection.versions.values()), default=1),
-        copies=max(1, copies),
-    )
-    return outline, [pin for _, pin in tracks]
-
-
-def summary(outline: Outline | None, contents: Contents) -> str:
+def summary(collection: Collection, contents: Contents) -> str:
     """How much a playlist has."""
-    parts = [counted(len(outline.positions) if outline is not None else 0, "track")]
-    if outline is not None:
-        lengths = outline.collection.index.tracks.lengths
-        parts.append(format_length(sum(lengths[p] for p in outline.positions)))
-    if contents.missing:
-        files = counted(contents.missing, "file")
-        parts.append(f"{files} not in the library")
+    there = [entry.item.id for entry in contents.there]
+    parts = [counted(len(there), "track")]
+    if there:
+        wanted, tracks = set(there), collection.index.tracks
+        lengths = {
+            item_id: tracks.lengths[position]
+            for position, item_id in enumerate(tracks.ids)
+            if item_id in wanted
+        }
+        # Without those added since the collection was loaded.
+        parts.append(format_length(sum(lengths.get(i, 0.0) for i in there)))
+    missing = len(contents.entries) - len(there)
+    if missing:
+        parts.append(f"{counted(missing, 'file')} not in the library")
     return " · ".join(parts)
 
 
-class PlaylistTracks(Tracklist):
-    def __init__(
-        self,
-        shown: Outline,
-        pinned: Sequence[bool],
-        texts: TracklistTexts,
-        rows_loaded: Callable[[list[int]], None],
-    ) -> None:
-        self._set(shown, pinned)
-        super().__init__(shown, texts, rows_loaded, "")
-
-    def show_playlist_again(self, shown: Outline, pinned: Sequence[bool]) -> None:
-        """The library or the playlist changed; as `show_again`."""
-        selected = self._selected()
-        self._set(shown, pinned)
-        # The row selected is what it was before.
-        self.current = -1
-        self.show_again(shown, "")
-        self.current = self.row_of(selected) if selected is not None else -1
-
-    def tracks_of(self, row: int) -> tuple[list[int], bool | tuple[bool, ...]]:
-        ids, pinned = super().tracks_of(row)
-        if self.kind(row) is Kind.TRACK:
-            pinned = self._pinned[self._refs[row] % self.outline.size]
-        return ids, pinned
-
-    def place(self, row: int) -> int:
-        """The place in the playlist of the row's track, a version's too."""
-        track = self.parent(row) if self.kind(row) is Kind.VERSION else row
-        return self._refs[track] % self.outline.size
-
-    def playlist(self) -> tuple[list[int], list[bool]]:
-        """All the tracks, and whether each is pinned."""
-        ids = self.outline.collection.index.tracks.ids
-        return [ids[place] for place in self.outline.positions], list(self._pinned)
-
-    def context(self, row: int) -> Context:
-        """A track's, or a version's, own release and album artist."""
-        track = super().context(row).track
-        collection = self.outline.collection
-        position = collection.position(track) if track is not None else None
-        if position is None:
-            return Context()
-        groups = collection.groups
-        artist = collection.index.artists[groups.artists[groups.of_track(position)]]
-        release = collection.index.tracks.album_ids[position] or None
-        return Context(track=track, release=release, artist=artist or None)
-
-    def _all_rows(
-        self, kinds: array[int], refs: array[int], depths: array[int]
-    ) -> None:
-        # One for each of the copies.
-        for group in range(self.outline.group_count):
-            self._release_children(group, kinds, refs, depths)
-
-    def _set(self, shown: Outline, pinned: Sequence[bool]) -> None:
-        self._pinned = pinned
-        # How many times each track was there before.
-        seen: Counter[int] = Counter()
-        self._times = array("I")
-        for position in shown.positions:
-            self._times.append(seen[position])
-            seen[position] += 1
-
-    def _key(self, kind: Kind, ref: int) -> Key:
-        """A track that's there several times is as many rows, each with
-        its versions."""
-        key = super()._key(kind, ref)
-        if kind is Kind.TRACK or kind is Kind.VERSION:
-            offset = ref // self.outline.stride if kind is Kind.VERSION else ref
-            return (*key, self._times[offset % self.outline.size])
-        return key
+def context_of(collection: Collection, track: int) -> Context:
+    """A track, its release and its album artist."""
+    position = collection.position(track)
+    if position is None:
+        return Context()
+    groups = collection.groups
+    artist = collection.index.artists[groups.artists[groups.of_track(position)]]
+    release = collection.index.tracks.album_ids[position] or None
+    return Context(track=track, release=release, artist=artist or None)

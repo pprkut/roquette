@@ -234,6 +234,8 @@ class PlaylistPane:
         self.anchor: list[Entry] = []
         self.marked: Entry | None = None
         self.marker = Marker.NONE
+        # Versions are only shown: another one can't be picked.
+        self.fixed = False
         # Pressed while they were selected: they're selected alone once
         # they're released, unless they were dragged.
         self._pressed: list[Entry] = []
@@ -324,6 +326,13 @@ class PlaylistPane:
         for text in self.texts:
             text.close()
 
+    def drop_text(self) -> None:
+        """Let go of the rows' text: it's read again when they're shown."""
+        for text in self.texts:
+            text.clear()
+        self._waiting.clear()
+        self._block = -1
+
     @property
     def texts(self) -> tuple[RowText[Any], ...]:
         """All that's read for the rows."""
@@ -408,8 +417,10 @@ class PlaylistPane:
             key,
             chosen=chosen,
             note=", ".join(note for note in notes if note),
-            locked=entry is self.marked
-            and self.marker in (Marker.PLAYING, Marker.PAUSED),
+            locked=self.fixed
+            or (
+                entry is self.marked and self.marker in (Marker.PLAYING, Marker.PAUSED)
+            ),
         )
 
     def _header(self, entry: Entry, key: int) -> Row:

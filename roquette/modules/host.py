@@ -197,6 +197,9 @@ class Module:
     def rated(self, ids: Sequence[int]) -> None:
         """The tracks `ids` were rated; hidden modules hear of it too."""
 
+    def played(self, ids: Sequence[int]) -> None:
+        """Plays of the tracks `ids` were counted; as `rated`."""
+
     def close(self) -> None:
         """roquette closes."""
 
@@ -307,6 +310,11 @@ class ModuleHost:
         """The ratings of the tracks `ids` changed."""
         for module in self._modules.values():
             module.rated(ids)
+
+    def played(self, ids: Sequence[int]) -> None:
+        """Plays of the tracks `ids` were counted."""
+        for module in self._modules.values():
+            module.played(ids)
 
     # The context
 
