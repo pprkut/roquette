@@ -174,11 +174,14 @@ def test_the_files_beets_makes(library: Library, beets_dir: Path) -> None:
     assert entries(config, path) == [Row(b"/b.flac", False)]
 
 
-def test_a_replacement_that_cannot_be_used(beets_dir: Path) -> None:
+@pytest.mark.parametrize(
+    "replacement", ["'(': ''", "1: a", "a: 1", "a: '\\1'", "a: '\\g<b>'", "a: [b]"]
+)
+def test_a_replacement_that_cannot_be_used(beets_dir: Path, replacement: str) -> None:
     add_config(
         beets_dir,
         "smartplaylist:\n  playlist_dir: .\n  playlists: [{name: a}]\n"
-        "replace: {'(': ''}\n",
+        f"replace: {{{replacement}}}\n",
     )
     config = read_config().playlists
     assert "replace" in config.smart_error and len(config.smart) == 1
