@@ -2,66 +2,42 @@
 # SPDX-License-Identifier: MIT
 
 """The live playlist's pane (`playlist_pane.slint`, its global
-`Playlist`): the rows of `roquette.queue.pane`, edited through the live
-playlist.
+`Playlist`): its entries (`roquette.ui.entry_view`), edited through the
+live playlist.
 
-- Entries of a release after one another are grouped under a header with
-  its cover; an entry on its own shows its release itself.
-- A click selects a row, Ctrl+click adds it to the selection or takes
-  it out, Shift+click selects the rows from the last one clicked; the
-  arrow and page keys, Home and End too, with Shift; Ctrl+A all. A
-  header stands for its group: clicked, dragged, or in the menu.
 - A double-click, Return or the menu's Play plays the entry ("jump to
   track"), on a header the group's first.
 - Delete (or Backspace, or the menu) removes the selection; Alt+Up and
   Alt+Down move it an entry; dragging rows moves them where they're
   dropped, with Ctrl copies them there. Tracks dragged from a module are
   added where they're dropped.
-- The stars of a row rate its track.
-- An entry whose recording has several versions in the library has a
-  triangle, which shows them below it (as Right and Left do); a click on
-  one pins the entry to it, the menu's Use Best Version undoes that. The
-  playing entry keeps its version. A version's menu is its track's, but
-  Play plays that version. Below the last row, the menu is only about the
-  playlist.
+- A click on a version pins the entry to it, the menu's Use Best Version
+  undoes that. The playing entry keeps its version. A version's menu is its
+  track's, but Play plays that version. Below the last row, the menu is
+  only about the playlist.
 - The entry playing is marked when the transport bar shows it, so a
   track that follows gapless is marked once it's heard; while nothing
   plays, the entry Play would play. The menu's Show Current Track
   scrolls to it.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
-import slint
-
-from roquette.library.ratings import Ratings
 from roquette.playback.source import State
 from roquette.queue.actions import PlaylistActions
 from roquette.queue.live import LivePlaylist
-from roquette.queue.pane import Change, Marker, PlaylistPane, Texts
+from roquette.queue.pane import Marker, Texts
 from roquette.queue.playlist import Entry
-from roquette.queue.versions import Versions
 from roquette.threads import Inbox
-from roquette.ui.models import PlaylistModel
-from roquette.ui.modules import DraggedLater, DraggedTracks
-
-# The decoded covers kept, in bytes, at 1× (36 px): about 270. At 2×,
-# four times as much, so that as many fit.
-COVER_CACHE_BYTES = 1 << 20
+from roquette.ui.entry_view import EntryView, count_of
+from roquette.ui.modules import DraggedTracks
 
 _MARKERS = {State.PLAYING: Marker.PLAYING, State.PAUSED: Marker.PAUSED}
 
 
-class DraggedEntries(NamedTuple):
-    """Rows of the pane dragged: the entries they are once they're
-    dropped (the selection, or the row the drag started on)."""
-
-    entries: Callable[[], list[int]]
-
-
-class PlaylistView:
+class PlaylistView(EntryView):
     """On the event loop; the live playlist comes later (`set_live`),
     with the library."""
 
@@ -72,24 +48,13 @@ class PlaylistView:
         inbox: Inbox,
         thumbnails: Path | None = None,
     ) -> None:
-        """`inbox` brings the covers from their worker."""
-        self.window = window
-        self.view: Any = window.Playlist
-        self.inbox = inbox
-        self.thumbnails = thumbnails
+        super().__init__(window, window.Playlist, inbox, thumbnails)
         self.actions = actions
         self.live: LivePlaylist | None = None
-        self.pane: PlaylistPane | None = None
-        self.ratings: Ratings | None = None
-        self.model = PlaylistModel()
-        # Given to Slint empty, then filled (see LazyModel).
-        self.view.rows = self.model
         self.view.count = ""
         # The entry the transport bar shows, and the engine's state.
         self._shown: Entry | None = None
         self._state = State.STOPPED
-        # The recordings' versions the pane has.
-        self._versions: Versions | None = None
         # Asks for a name to save the playlist under (the Playlists module).
         self.on_save: Callable[[], None] | None = None
         # Adds the files of entries, each pinned or not, to the saved
@@ -99,66 +64,11 @@ class PlaylistView:
         # track's id) if it was a version's row.
         self._menu: tuple[Entry, int | None] | None = None
 
-        v = self.view
-        v.press = self._press
-        v.release = self._release
-        v.menu_opened = self._menu_opened
-        v.menu_play = self._menu_play
-        v.rate_row = self._rate_row
-        v.activate = self._activate
-        v.navigate = self._navigate
-        v.edit = self._edit
-        v.toggle = self._toggle
-        v.pick = self._pick
-        v.unpin = self._unpin
-        v.drag_data = self._drag_data
-        v.drop_row = self._drop_row
-        v.dropped = self._dropped
-        v.show_playing = lambda: self.reveal(self._marked)
-
-    def set_ratings(self, ratings: Ratings) -> None:
-        """What reads and sets the ratings: the library."""
-        self.ratings = ratings
-        self.view.can_rate = ratings.writable
-
     def set_live(self, live: LivePlaylist, texts: Texts) -> None:
         """The live playlist, and the library's reads of its text."""
         self.live = live
-        self.pane = pane = PlaylistPane(texts, self.model.rows_loaded)
-        # Pillow is imported here, once the window is shown (and has its
-        # scale).
-        from roquette.ui.covers import ReleaseCovers
-
-        scale = self.window.scale_factor
-        self.model.covers = ReleaseCovers(
-            round(self.window.Theme.playlist_cover_size * scale),
-            self.thumbnails,
-            self.inbox,
-            round(COVER_CACHE_BYTES * max(1.0, scale) ** 2),
-            pane.cover_loaded,
-        )
-        self.model.pane = pane
+        self.set_texts(texts)
         self.changed()
-
-    def close(self) -> None:
-        if self.pane is not None:
-            self.pane.close()
-        if self.model.covers is not None:
-            self.model.covers.close()
-
-    def measurements(self) -> str:
-        pane, covers = self.pane, self.model.covers
-        if pane is None or covers is None:
-            return ""
-        now = sum(t.reads_now for t in pane.texts)
-        reads = sum(t.reads for t in pane.texts)
-        count, size = covers.cached
-        return (
-            f"playlist rows read: {pane.reads} ({pane.empty} empty) of {len(pane)},"
-            f" text reads: {now} right away, {reads} through the reader,"
-            f" covers loaded: {covers.loaded}, cached: {count}"
-            f" ({size / 2**20:.1f} MiB)"
-        )
 
     # From the window
 
@@ -168,43 +78,15 @@ class PlaylistView:
         live, pane = self.live, self.pane
         if live is None or pane is None:
             return
-        known, self._versions = self._versions, live.versions
-        change = pane.update(live.playlist.entries, live.versions)
-        if change is not None:
-            self._rows_changed(change)
-        if live.versions is not known:
-            # A row has a triangle if its track has other versions.
-            for row in pane.around_shown():
-                self.model.notify_row_changed(row)
-        count = len(pane.entries)
-        self.view.count = f"{count:,} track{'' if count == 1 else 's'}" if count else ""
+        self.update(live.playlist.entries, live.versions)
+        self.view.count = count_of(pane.entries)
         self._mark()
-        self._show_focus(pane)
-
-    def _rows_changed(self, change: Change) -> None:
-        self.model.rows_changed(change.start, -change.removed)
-        self.model.rows_changed(change.start, change.inserted)
-
-    def _show_focus(self, pane: PlaylistPane) -> None:
-        self.view.current_top = pane.focus_top
-        self.view.current_last = pane.focus_last
-        self.view.current = pane.focus_row
+        self.show_focus()
 
     def library_changed(self) -> None:
-        """The rows show their text from before until it's read again."""
-        if self.model.covers is not None:
-            self.model.covers.retry()
         # The recordings' versions first: the rows shown have them.
         self.changed()
-        if self.pane is not None:
-            for row in self.pane.library_changed():
-                self.model.notify_row_changed(row)
-
-    def statistics_changed(self, ids: Sequence[int]) -> None:
-        """The tracks `ids` were rated, or a play of them was counted."""
-        if self.pane is not None:
-            for row in self.pane.statistics_changed(ids):
-                self.model.notify_row_changed(row)
+        super().library_changed()
 
     def shown(self, entry: Entry | None) -> None:
         """The transport bar shows the track of `entry`."""
@@ -224,7 +106,7 @@ class PlaylistView:
         if pane is None or entry is None or pane.index(entry) < 0:
             return
         pane.focus, pane.anchor = entry, [entry]
-        self._show_focus(pane)
+        self.show_focus()
         self.view.centre += 1
 
     @property
@@ -241,41 +123,19 @@ class PlaylistView:
             entry = live.current
         # A track removed while it plays isn't in the pane.
         self.view.can_show = pane.index(entry) >= 0
-        for row in pane.set_marker(entry, marker or Marker.STOPPED):
-            self.model.notify_row_changed(row)
+        self._show_again(pane.set_marker(entry, marker or Marker.STOPPED))
 
     # From the view
 
-    def _changed_rows(self, pane: PlaylistPane, rows: list[int]) -> None:
-        for row in rows:
-            self.model.notify_row_changed(row)
-        self._show_focus(pane)
-
-    def _press(self, row: int, ctrl: bool, shift: bool) -> None:
-        pane = self.pane
-        if pane is not None:
-            self._changed_rows(pane, pane.press(row, ctrl=ctrl, shift=shift))
-
-    def _release(self, row: int, ctrl: bool, shift: bool) -> None:
-        pane = self.pane
-        if pane is not None:
-            self._changed_rows(pane, pane.release(row, ctrl=ctrl, shift=shift))
-
-    def _menu_opened(self, row: int) -> None:
-        """On a row, or below the last one (-1), which leaves the selection
-        as it is."""
-        live, pane = self.live, self.pane
-        entry = pane.entry(row) if pane is not None else None
+    def _menu_on(self, entry: Entry | None, version: int | None) -> None:
+        live = self.live
         self._menu = None
-        self.view.menu_on_row = entry is not None
-        if live is None or pane is None or entry is None:
+        if live is None or entry is None:
             return
-        self._changed_rows(pane, pane.select_for_menu(row))
         self.view.can_unpin = bool(self._pinned())
-        version = pane.version(row)
         # The one it plays anyway isn't picked, which would pin it.
-        other = version is not None and version[1] != live.playlist.version(entry).id
-        self._menu = entry, version[1] if version is not None and other else None
+        other = version is not None and version != live.playlist.version(entry).id
+        self._menu = entry, version if other else None
         self.view.can_play = not other or live.changeable(entry)
 
     def _menu_play(self) -> None:
@@ -292,37 +152,11 @@ class PlaylistView:
         else:
             live.pick(entry, version, play=True)
 
-    def _rate_row(self, row: int, rating: int) -> None:
-        """Rate the row's track, selected or not."""
-        ratings, live = self.ratings, self.live
-        entry = self.pane.entry(row) if self.pane is not None else None
-        if (
-            ratings is not None
-            and ratings.writable
-            and live is not None
-            and entry is not None
-        ):
-            ratings.rate([live.playlist.version(entry).id], rating)
-
-    # The versions
-
-    def _toggle(self, row: int) -> None:
-        """Show or hide the versions of the row's track, which is selected,
-        and scroll to them."""
-        pane = self.pane
-        entry = pane.entry(row) if pane is not None else None
-        if pane is None or entry is None:
-            return
-        change = pane.toggle(entry)
-        if change is None:
-            return
-        self._rows_changed(change)
-        self.model.notify_row_changed(row)
-        self._changed_rows(pane, pane.select_for_menu(row))
-        self.view.reveal += 1
+    def _track(self, entry: Entry) -> int:
+        live = self.live
+        return live.playlist.version(entry).id if live is not None else entry.item.id
 
     def _pick(self, row: int) -> None:
-        """Have the entry play the version in the row."""
         live, pane = self.live, self.pane
         version = pane.version(row) if pane is not None else None
         if live is not None and version is not None:
@@ -331,26 +165,10 @@ class PlaylistView:
     def _pinned(self) -> list[Entry]:
         """The entries selected that could play another version, and are
         pinned to theirs."""
-        live, pane = self.live, self.pane
-        if live is None or pane is None:
+        live = self.live
+        if live is None:
             return []
-        entries = [pane.entries[n] for n in pane.selected_indices()]
-        return [e for e in entries if live.can_unpin(e)]
-
-    def _unpin(self) -> None:
-        if self.live is not None:
-            self.live.unpin(self._pinned())
-
-    def _navigate(self, key: str, page: int, shift: bool) -> None:
-        pane = self.pane
-        if pane is not None and key in ("left", "right"):
-            if pane.is_expanded(pane.focus) == (key == "left"):
-                self._toggle(pane.focus_row)
-            return
-        if pane is not None:
-            self._changed_rows(pane, pane.navigate(key, page, shift=shift))
-            if key != "select-all":
-                self.view.reveal += 1
+        return [e for e in self.selected_entries() if live.can_unpin(e)]
 
     def _activate(self, row: int) -> None:
         """Play the row's entry; a header's, the first of its group."""
@@ -359,11 +177,17 @@ class PlaylistView:
         if live is not None and entry is not None:
             live.play(entry)
 
-    def _edit(self, action: str) -> None:
+    def _act(self, action: str) -> None:
         live, pane = self.live, self.pane
         if live is None or pane is None:
             return
-        if action == "remove":
+        if action == "play":
+            self._menu_play()
+        elif action == "show-playing":
+            self.reveal(self._marked)
+        elif action == "use-best":
+            live.unpin(self._pinned())
+        elif action == "remove":
             entries = pane.removal()
             if entries:
                 live.remove(entries)
@@ -374,53 +198,25 @@ class PlaylistView:
                 self.on_save()
         elif action == "add-to-playlist":
             if self.on_add is not None:
-                selected = [pane.entries[n] for n in pane.selected_indices()]
+                selected = self.selected_entries()
                 self.on_add([(e.item.path, e.pinned) for e in selected])
-        else:
-            # "move-up" or "move-down".
+        elif action in ("move-up", "move-down"):
             moved = pane.moved(-1 if action == "move-up" else 1)
             if moved is not None:
                 live.move(*moved)
                 self.view.reveal += 1
 
-    def _drag_data(self, row: int, key: int, title: str) -> slint.DataTransfer:
-        """What dragging the row carries, made for every row shown: the
-        rows it moves are worked out when it's dropped."""
-        data = slint.DataTransfer()
-        pane = self.pane
-        entries = pane.row_entries(row) if pane is not None else []
-        if pane is not None and entries:
-            entry, header = entries[0], len(entries) > 1
-            data.user_data = DraggedEntries(lambda: pane.dragged(entry, header))
-            data.plain_text = pane.plain_text(row)
-        return data
-
-    def _drop_row(self, position: float) -> int:
-        """The row something dropped at `position` (in rows) goes before."""
-        return self.pane.drop_at(position)[1] if self.pane is not None else 0
-
-    def _dropped(self, data: slint.DataTransfer, position: float, copy: bool) -> None:
+    def _move(self, entries: list[int], to: int, *, copy: bool) -> None:
         live, pane = self.live, self.pane
         if live is None or pane is None:
             return
-        at, _ = pane.drop_at(position)
-        dragged = data.user_data
-        if isinstance(dragged, DraggedEntries):
-            moved = dragged.entries()
-            if not moved:
-                return
-            if copy:
-                entries = [pane.entries[n] for n in moved]
-                live.insert(
-                    at, [e.item for e in entries], pinned=[e.pinned for e in entries]
-                )
-            else:
-                live.move(moved, at)
-            return
-        if isinstance(dragged, DraggedLater):
-            dragged = dragged.tracks()
-        if isinstance(dragged, DraggedTracks):
-            before = pane.entries[at] if at < len(pane.entries) else None
-            self.actions.insert(
-                dragged.ids, before, pinned=dragged.pinned, every=dragged.every
-            )
+        if copy:
+            copied = [pane.entries[n] for n in entries]
+            live.insert(to, [e.item for e in copied], pinned=[e.pinned for e in copied])
+        else:
+            live.move(entries, to)
+
+    def _insert(self, tracks: DraggedTracks, before: Entry | None) -> None:
+        self.actions.insert(
+            tracks.ids, before, pinned=tracks.pinned, every=tracks.every
+        )

@@ -1,0 +1,686 @@
+// SPDX-FileCopyrightText: Copyright 2026  Heinz Wiesinger, Amsterdam, The Netherlands
+// SPDX-License-Identifier: MIT
+
+import { ListView, Palette } from "std-widgets.slint";
+import { AddToPlaylist } from "add_to_playlist.slint";
+import { Theme } from "theme.slint";
+import { Stars } from "stars.slint";
+import { CoverBox } from "cover_box.slint";
+import { Length } from "length.slint";
+import { Icon, Icons } from "icons.slint";
+
+// A row of the pane (roquette.queue.pane.Row, and its cover).
+export struct PlaylistRow {
+    // roquette.queue.layout.Kind: 0 a track of the group it's in, 1 the
+    // header of a group, its release, 2 a track on its own, with its
+    // release, 3 a version of the recording of the track above.
+    kind: int,
+    title: string,
+    // The second line.
+    detail: string,
+    // A track's number in its group.
+    number: string,
+    // A length up to its last colon, and the seconds after it.
+    length: string,
+    seconds: string,
+    // In half stars, 0 if it isn't rated.
+    rating: int,
+    // roquette.queue.pane.Marker: 0 none, 1 playing, 2 paused, 3 the
+    // current entry while nothing plays.
+    marker: int,
+    selected: bool,
+    // Not in the library (any more): the title is the file's name.
+    missing: bool,
+    // Changes when something else is in the row.
+    key: int,
+    // How many versions the track's recording has, 0 if it's the only
+    // one; whether they're shown below it.
+    versions: int,
+    expanded: bool,
+    // A version's: whether it's the one that plays, "best" or "pinned",
+    // and whether another can't be picked, as the track is playing.
+    chosen: bool,
+    note: string,
+    locked: bool,
+    // The release's, once it's loaded; whether there's one to show (or
+    // to wait for) rather than the placeholder.
+    cover: image,
+    has-cover: bool,
+}
+
+// A version of the recording of the track above it: its release, with the
+// cover, and what's different about it; a click has the track play it.
+component PlaylistVersion inherits Rectangle {
+    in property <PlaylistRow> entry;
+    callback picked();
+    // A right click, at this position in the window.
+    callback menu-opened(position: Point);
+
+    background: touch.has-hover && !root.entry.locked ? Theme.hover : transparent;
+
+    HorizontalLayout {
+        // Below the title of the track.
+        padding-left: Theme.row-padding + Theme.playlist-cover-size + 8px;
+        padding-right: Theme.row-padding + 10px;
+        spacing: 8px;
+
+        // As a radio button.
+        Rectangle {
+            width: 12px;
+
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: root.entry.chosen ? Palette.accent-background : Palette.foreground;
+                opacity: root.entry.locked && !root.entry.chosen ? 0.35 : 1;
+
+                if root.entry.chosen: Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Palette.accent-background;
+                }
+            }
+        }
+
+        CoverBox {
+            y: (parent.height - self.height) / 2;
+            size: Theme.playlist-cover-size;
+            cover: root.entry.cover;
+            has-cover: root.entry.has-cover;
+            opacity: root.entry.locked && !root.entry.chosen ? 0.5 : 1;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            opacity: root.entry.locked && !root.entry.chosen ? 0.5 : 1;
+
+            HorizontalLayout {
+                spacing: 6px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.entry.title;
+                    overflow: elide;
+                    color: Palette.foreground;
+                }
+
+                Length {
+                    length: root.entry.length;
+                    seconds: root.entry.seconds;
+                }
+            }
+
+            // Without it, the release is in the middle.
+            if root.entry.detail != "" || root.entry.note != "": HorizontalLayout {
+                spacing: 6px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.entry.detail;
+                    overflow: elide;
+                    font-size: 0.85rem;
+                    color: Palette.foreground;
+                    opacity: Theme.dim;
+                }
+
+                Text {
+                    text: root.entry.note;
+                    font-size: 0.85rem;
+                    color: Palette.foreground;
+                    opacity: Theme.dim;
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            if !root.entry.locked {
+                root.picked();
+            }
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.menu-opened({
+                    x: self.absolute-position.x + self.mouse-x,
+                    y: self.absolute-position.y + self.mouse-y,
+                });
+            }
+        }
+    }
+}
+
+component PlaylistEntry inherits Rectangle {
+    in property <PlaylistRow> entry;
+    // The pane has the keyboard's focus, and the row has the pane's.
+    in property <bool> active;
+    in property <bool> focused;
+    in property <data-transfer> drag-data;
+    // Whether dragging it can move it, and the stars can be set.
+    in property <bool> movable;
+    in property <bool> can-rate;
+    callback pressed(ctrl: bool, shift: bool);
+    callback released(ctrl: bool, shift: bool);
+    callback double-clicked();
+    // A right click, at this position in the window.
+    callback menu-opened(position: Point);
+    callback rated(rating: int);
+    callback toggled();
+
+    // The modifiers of the press, for its release.
+    property <bool> ctrl;
+    property <bool> shift;
+
+    property <bool> header: root.entry.kind == 1;
+    // The stars take the pointer from the row's touch area.
+    property <bool> hovered: touch.has-hover || stars.has-hover || versions.has-hover;
+    property <string> marker-shape: root.entry.marker == 2 ? Icons.pause : Icons.play;
+    // Empty stars show only below the pointer.
+    property <bool> stars-shown: stars.visible && (root.entry.rating > 0 || root.hovered);
+    // Clear of the list's scroll bar.
+    property <length> right-margin: Theme.row-padding + 10px;
+
+    background: root.header ? Theme.alternate-row : transparent;
+
+    Rectangle {
+        x: 2px;
+        width: parent.width - 4px;
+        border-radius: Theme.selection-radius;
+        background: root.entry.selected ? Theme.selection(root.active) : root.hovered ? Theme.hover : transparent;
+        border-width: root.focused ? 1px : 0px;
+        border-color: Theme.selection-border;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.row-padding;
+        padding-right: root.right-margin;
+        spacing: 8px;
+
+        // The cover, or as wide the track's number (or the marker) next
+        // to the title, so that the titles are below each other.
+        Rectangle {
+            width: Theme.playlist-cover-size;
+
+            if root.entry.kind != 0: CoverBox {
+                size: Theme.playlist-cover-size;
+                cover: root.entry.cover;
+                has-cover: root.entry.has-cover;
+            }
+
+            if root.entry.kind != 0 && root.entry.marker != 0: Rectangle {
+                width: Theme.playlist-cover-size;
+                height: Theme.playlist-cover-size;
+                background: #000000a0;
+
+                Icon {
+                    size: 22px;
+                    shape: root.marker-shape;
+                    outline: root.entry.marker == 3;
+                    color: white;
+                }
+            }
+
+            if root.entry.kind == 0 && root.entry.marker != 0: Icon {
+                x: parent.width - self.width;
+                y: first-line.y + (first-line.height - self.height) / 2;
+                size: 16px;
+                shape: root.marker-shape;
+                outline: root.entry.marker == 3;
+                color: Palette.accent-background;
+            }
+
+            if root.entry.kind == 0 && root.entry.marker == 0: Text {
+                y: first-line.y;
+                width: 100%;
+                text: root.entry.number;
+                horizontal-alignment: right;
+                color: Palette.foreground;
+                opacity: Theme.dim;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+
+            first-line := HorizontalLayout {
+                spacing: 6px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.entry.title;
+                    overflow: elide;
+                    font-weight: root.header || root.entry.marker != 0 ? 600 : 400;
+                    font-italic: root.entry.missing;
+                    color: Palette.foreground;
+                    opacity: root.entry.missing ? Theme.dim : 1;
+                }
+
+                // Room for the triangle, which is on top.
+                if root.entry.versions > 0: Rectangle {
+                    width: versions.width;
+                }
+
+                // Empty for a header.
+                length := Length {
+                    length: root.entry.length;
+                    seconds: root.entry.seconds;
+                }
+            }
+
+            HorizontalLayout {
+                // Clear of the stars.
+                padding-right: root.stars-shown ? stars.width + 6px : 0px;
+
+                Text {
+                    min-width: 0px;
+                    text: root.entry.detail;
+                    overflow: elide;
+                    font-size: 0.85rem;
+                    font-italic: root.entry.missing;
+                    color: Palette.foreground;
+                    opacity: Theme.dim;
+                }
+            }
+        }
+    }
+
+    // Moves the rows within the list; copies them with Ctrl.
+    DragArea {
+        data: root.drag-data;
+        allow-move: root.movable;
+        allow-copy: true;
+
+        touch := TouchArea {
+            double-clicked => {
+                root.double-clicked();
+            }
+            clicked => {
+                root.released(root.ctrl, root.shift);
+            }
+            pointer-event(event) => {
+                if event.kind != PointerEventKind.down {
+                    return;
+                }
+                if event.button == PointerEventButton.left {
+                    root.ctrl = event.modifiers.control;
+                    root.shift = event.modifiers.shift;
+                    root.pressed(root.ctrl, root.shift);
+                } else if event.button == PointerEventButton.right {
+                    root.menu-opened({
+                        x: self.absolute-position.x + self.mouse-x,
+                        y: self.absolute-position.y + self.mouse-y,
+                    });
+                }
+            }
+        }
+    }
+
+    // On top of the row's touch area: a click rates the track, and leaves
+    // the selection as it is.
+    stars := Stars {
+        x: parent.width - self.width - root.right-margin;
+        y: parent.height / 2 + 2px;
+        visible: !root.header && !root.entry.missing;
+        star-size: 13px;
+        rating: root.entry.rating;
+        editable: root.can-rate && self.visible;
+        outlined: root.hovered;
+        rated(rating) => {
+            root.rated(rating);
+        }
+        menu(position) => {
+            root.menu-opened({
+                x: self.absolute-position.x + position.x,
+                y: self.absolute-position.y + position.y,
+            });
+        }
+    }
+
+    // On top of it too, before the length: shows the recording's versions.
+    versions := TouchArea {
+        x: parent.width - root.right-margin - length.width - 6px - self.width;
+        y: 0px;
+        width: 20px;
+        height: parent.height / 2;
+        visible: root.entry.versions > 0;
+        enabled: self.visible;
+        clicked => {
+            root.toggled();
+        }
+
+        Icon {
+            y: first-line.y + (first-line.height - self.height) / 2;
+            size: 16px;
+            shape: root.entry.expanded ? Icons.expanded : Icons.collapsed;
+            opacity: versions.has-hover ? 1 : Theme.dim;
+        }
+    }
+}
+
+// The entries of a playlist, the live one's or a saved one's, grouped by
+// release: rows of one height from a lazy model. The selection and the keys
+// are handled in Python (roquette/ui/entry_view.py), which is behind the
+// global that what uses this binds it to; the callbacks are described at
+// the live playlist's (playlist_pane.slint).
+export component EntryList inherits FocusScope {
+    in property <[PlaylistRow]> rows;
+    in property <int> current: -1;
+    in property <int> current-top: -1;
+    in property <int> current-last: -1;
+    in property <int> reveal;
+    in property <int> centre;
+    in-out property <length> content-y <=> list.content-y;
+    in property <bool> can-rate;
+    // The live playlist's menu, and moving rows by dragging them, are
+    // different; whether rows can be removed, moved and dropped.
+    in property <bool> live;
+    in property <bool> editable: root.live;
+    in property <bool> menu-on-row;
+    in property <bool> can-play;
+    in property <bool> can-unpin;
+    in property <bool> can-show;
+    // Shown without rows.
+    in property <string> empty-text;
+
+    // For the autoscroll measurement; whether all the rows fit, known
+    // once the list has its height.
+    out property <length> scroll-range: max(0px, list.content-height - list.visible-height);
+    out property <bool> fits: list.visible-height > 0 && root.rows.length * Theme.playlist-row-height <= list.visible-height;
+
+    callback press(row: int, ctrl: bool, shift: bool);
+    callback release(row: int, ctrl: bool, shift: bool);
+    callback menu-opened(row: int);
+    callback rate-row(row: int, rating: int);
+    callback toggle(row: int);
+    callback pick(row: int);
+    callback activate(row: int);
+    callback navigate(key: string, page: int, shift: bool);
+    callback act(action: string);
+    pure callback drag-data(row: int, key: int, title: string) -> data-transfer;
+    pure callback drop-row(position: float) -> int;
+    callback dropped(data: data-transfer, position: float, copy: bool);
+
+    // Where something dragged over the list would be dropped, in rows
+    // from the top, and the row it would go before.
+    property <float> drop-position;
+    property <int> target-row: root.drop-row(root.drop-position);
+
+    function show-current() {
+        if root.current < 0 {
+            return;
+        }
+        let top = root.current-top * Theme.playlist-row-height;
+        let bottom = (root.current-last + 1) * Theme.playlist-row-height;
+        if top < -list.content-y {
+            list.content-y = -top;
+        } else if bottom > -list.content-y + list.visible-height {
+            list.content-y = -(bottom - list.visible-height);
+        }
+    }
+
+    // On a row, or below the last one (-1).
+    function open-menu(row: int, position: Point) {
+        root.focus();
+        root.menu-opened(row);
+        AddToPlaylist.opened();
+        menu-area.show({
+            x: position.x - menu-area.absolute-position.x,
+            y: position.y - menu-area.absolute-position.y,
+        });
+    }
+
+    function centre-current() {
+        if root.current < 0 {
+            return;
+        }
+        let row = (root.current + 0.5) * Theme.playlist-row-height;
+        let range = max(0px, root.rows.length * Theme.playlist-row-height - list.visible-height);
+        list.content-y = -max(0px, min(range, row - list.visible-height / 2));
+    }
+
+    // Only when asked: the row with the focus moves with the rows
+    // inserted or removed before it, and the view stays where it is.
+    changed reveal => {
+        self.show-current();
+    }
+    changed centre => {
+        self.centre-current();
+    }
+
+    key-pressed(event) => {
+        let page = floor(list.visible-height / Theme.playlist-row-height);
+        let shift = event.modifiers.shift;
+        if event.modifiers.alt && event.text == Key.UpArrow {
+            root.act("move-up");
+        } else if event.modifiers.alt && event.text == Key.DownArrow {
+            root.act("move-down");
+        } else if event.text == Key.UpArrow {
+            root.navigate("up", page, shift);
+        } else if event.text == Key.DownArrow {
+            root.navigate("down", page, shift);
+        } else if event.text == Key.PageUp {
+            root.navigate("page-up", page, shift);
+        } else if event.text == Key.PageDown {
+            root.navigate("page-down", page, shift);
+        } else if event.text == Key.Home {
+            root.navigate("home", page, shift);
+        } else if event.text == Key.End {
+            root.navigate("end", page, shift);
+        } else if event.text == Key.RightArrow {
+            root.navigate("right", page, false);
+        } else if event.text == Key.LeftArrow {
+            root.navigate("left", page, false);
+        } else if event.modifiers.control && (event.text == "a" || event.text == "A") {
+            root.navigate("select-all", page, false);
+        } else if event.text == Key.Delete || event.text == Key.Backspace {
+            root.act("remove");
+        } else if event.text == Key.Return {
+            root.activate(root.current);
+        } else {
+            return reject;
+        }
+        accept
+    }
+
+    Rectangle {
+        background: drop.has-drag && root.rows.length == 0 ? Theme.hover : transparent;
+
+        list := ListView {
+            for row[i] in root.rows: Rectangle {
+                height: Theme.playlist-row-height;
+
+                if row.kind == 3: PlaylistVersion {
+                    entry: row;
+                    picked => {
+                        root.focus();
+                        root.pick(i);
+                    }
+                    menu-opened(position) => {
+                        root.open-menu(i, position);
+                    }
+                }
+
+                if row.kind != 3: PlaylistEntry {
+                    entry: row;
+                    active: root.has-focus;
+                    focused: root.has-focus && i == root.current;
+                    drag-data: root.drag-data(i, row.key, row.title);
+                    movable: root.editable;
+                    can-rate: root.can-rate;
+                    pressed(ctrl, shift) => {
+                        root.focus();
+                        root.press(i, ctrl, shift);
+                    }
+                    released(ctrl, shift) => {
+                        root.release(i, ctrl, shift);
+                    }
+                    double-clicked => {
+                        root.activate(i);
+                    }
+                    menu-opened(position) => {
+                        root.open-menu(i, position);
+                    }
+                    rated(rating) => {
+                        root.rate-row(i, rating);
+                    }
+                    toggled => {
+                        root.focus();
+                        root.toggle(i);
+                    }
+                }
+            }
+        }
+
+        if root.rows.length == 0: Text {
+            x: 16px;
+            width: parent.width - 32px;
+            text: root.empty-text;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Palette.foreground;
+            opacity: Theme.dim;
+        }
+
+        // The room below the last row, for a right click.
+        TouchArea {
+            y: min(parent.height, root.rows.length * Theme.playlist-row-height);
+            height: parent.height - self.y;
+            visible: self.height > 0px;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                    root.open-menu(-1, {
+                        x: self.absolute-position.x + self.mouse-x,
+                        y: self.absolute-position.y + self.mouse-y,
+                    });
+                }
+            }
+        }
+
+        // Opened by the right clicks above (`show`), which select the
+        // row first: enabled, the menu area would take the click
+        // itself, and the menu would act on the selection before it
+        // (slint 1.19). Disabled, it still opens with `show`, which
+        // Slint doesn't promise: `enabled` only stops its own right
+        // click and Menu key (1.18's source, 1.19.0b1 tried). Check
+        // this menu when Slint is updated.
+        menu-area := ContextMenuArea {
+            enabled: false;
+
+            Menu {
+                if root.menu-on-row: MenuItem {
+                    title: "Play";
+                    enabled: root.can-play;
+                    activated => {
+                        root.act("play");
+                    }
+                }
+                if root.menu-on-row && !root.live: MenuItem {
+                    title: "Play Next";
+                    activated => {
+                        root.act("play-next");
+                    }
+                }
+                if root.menu-on-row && !root.live: MenuItem {
+                    title: "Add to Active Playlist";
+                    activated => {
+                        root.act("append");
+                    }
+                }
+                if root.menu-on-row && root.editable: MenuItem {
+                    title: "Remove from Playlist";
+                    activated => {
+                        root.act("remove");
+                    }
+                }
+                if root.menu-on-row: Menu {
+                    title: "Add to Playlist";
+                    enabled: AddToPlaylist.possible;
+
+                    for title[index] in AddToPlaylist.recent: MenuItem {
+                        title: title;
+                        activated => {
+                            AddToPlaylist.target = index;
+                            root.act("add-to-playlist");
+                        }
+                    }
+                    if AddToPlaylist.recent.length > 0: MenuSeparator { }
+                    MenuItem {
+                        title: "New Playlist…";
+                        activated => {
+                            AddToPlaylist.target = AddToPlaylist.new;
+                            root.act("add-to-playlist");
+                        }
+                    }
+                    MenuItem {
+                        title: "Other Playlist…";
+                        activated => {
+                            AddToPlaylist.target = AddToPlaylist.other;
+                            root.act("add-to-playlist");
+                        }
+                    }
+                }
+                if root.menu-on-row && root.editable: MenuItem {
+                    title: "Use Best Version";
+                    enabled: root.can-unpin;
+                    activated => {
+                        root.act("use-best");
+                    }
+                }
+                if root.menu-on-row && root.live: MenuSeparator { }
+                if root.live: MenuItem {
+                    title: "Show Current Track";
+                    enabled: root.can-show;
+                    activated => {
+                        root.act("show-playing");
+                    }
+                }
+                if root.live: MenuItem {
+                    title: "Save Playlist…";
+                    enabled: root.rows.length > 0;
+                    activated => {
+                        root.act("save");
+                    }
+                }
+                if root.live: MenuItem {
+                    title: "Clear Playlist";
+                    enabled: root.rows.length > 0;
+                    activated => {
+                        root.act("clear");
+                    }
+                }
+            }
+        }
+
+        // Where the rows dragged would go.
+        if drop.has-drag && root.rows.length > 0: Rectangle {
+            x: 4px;
+            y: root.target-row * Theme.playlist-row-height + list.content-y - 1px;
+            width: parent.width - 8px;
+            height: 2px;
+            background: Palette.accent-background;
+        }
+
+        drop := DropArea {
+            enabled: root.editable;
+            can-drop(event) => {
+                root.drop-position = (event.position.y - list.content-y) / Theme.playlist-row-height;
+                return event.proposed-action;
+            }
+            dropped(event) => {
+                root.dropped(event.data, (event.position.y - list.content-y) / Theme.playlist-row-height, event.proposed-action != DragAction.move);
+                return event.proposed-action;
+            }
+        }
+    }
+}
