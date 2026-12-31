@@ -21,8 +21,8 @@ export global PlaylistsModule {
     in property <int> current: -1;
     in property <string> message;
     in-out property <length> list-width: 220px;
-    // The tree's, while a playlist is edited.
-    in-out property <length> tree-width: 360px;
+    // The tree's share of the width, while a playlist is edited.
+    in-out property <float> tree-share: 0.5;
     callback select(index: int);
     callback activate(index: int);
     // "up", "down", "page-up", "page-down", "home", "end".
@@ -322,6 +322,9 @@ export component PlaylistsView inherits FocusScope {
         }
     }
 
+    // Without the splitter between them.
+    property <length> panes-width: self.width - 6px;
+
     property <bool> editing: PlaylistsModule.editing;
     changed editing => {
         // The tree takes it itself.
@@ -408,7 +411,7 @@ export component PlaylistsView inherits FocusScope {
             vertical-stretch: 1;
 
             Rectangle {
-                width: PlaylistsModule.editing ? PlaylistsModule.tree-width : PlaylistsModule.list-width;
+                width: PlaylistsModule.editing ? root.panes-width * PlaylistsModule.tree-share : PlaylistsModule.list-width;
                 clip: true;
 
                 list := PlaylistList {
@@ -426,9 +429,10 @@ export component PlaylistsView inherits FocusScope {
 
             if PlaylistsModule.editing: Splitter {
                 width: 6px;
-                size <=> PlaylistsModule.tree-width;
+                span: root.panes-width;
+                share <=> PlaylistsModule.tree-share;
                 min-size: 200px;
-                max-size: 600px;
+                max-size: max(200px, self.span - 200px);
             }
 
             VerticalLayout {

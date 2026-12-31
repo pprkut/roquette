@@ -17,6 +17,10 @@ export component Splitter inherits Rectangle {
     in-out property <length> size;
     in property <length> min-size: 100px;
     in property <length> max-size: 10000px;
+    // Where both panes grow with the window: what they have together, of
+    // which the pane has a share. It's changed then, not the size.
+    in property <length> span;
+    in-out property <float> share;
 
     // Only the line is visible; the bar around it is the drag handle.
     Rectangle {
@@ -34,7 +38,13 @@ export component Splitter inherits Rectangle {
         moved => {
             if self.pressed {
                 let delta = root.vertical ? self.mouse-x - self.pressed-x : self.mouse-y - self.pressed-y;
-                root.size = clamp(root.size + (root.resizes-next ? -delta : delta), root.min-size, root.max-size);
+                let before = root.span > 0px ? root.span * root.share : root.size;
+                let after = clamp(before + (root.resizes-next ? -delta : delta), root.min-size, root.max-size);
+                if root.span > 0px {
+                    root.share = after / root.span;
+                } else {
+                    root.size = after;
+                }
             }
         }
     }
