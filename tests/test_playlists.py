@@ -175,7 +175,18 @@ def test_the_files_beets_makes(library: Library, beets_dir: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "replacement", ["'(': ''", "1: a", "a: 1", "a: '\\1'", "a: '\\g<b>'", "a: [b]"]
+    "replacement",
+    [
+        "'(': ''",
+        "1: a",
+        "a: 1",
+        "a: '\\1'",
+        "a: '\\g<b>'",
+        "a: [b]",
+        "'a{99999999999}': ''",
+        "a: !!binary YQ==",
+        "!!binary YQ==: a",
+    ],
 )
 def test_a_replacement_that_cannot_be_used(beets_dir: Path, replacement: str) -> None:
     add_config(
