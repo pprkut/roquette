@@ -25,7 +25,7 @@ class Library(Protocol):
     async def playlist_items(self, ids: Sequence[int]) -> list[PlaylistItem]: ...
 
 
-async def _look_up(
+async def look_up(
     library: Library, chosen: Chosen, versions: Versions
 ) -> dict[int, PlaylistItem]:
     """The items of the tracks chosen, by their places; without those that
@@ -174,7 +174,7 @@ class PlaylistActions:
             live = self._live()
             versions = live.versions if live is not None else {}
             chosen = choose(wanted, pinned, versions, every=every)
-            found = await _look_up(library, chosen, versions)
+            found = await look_up(library, chosen, versions)
             live = self._live()
             if live is None or not found or request != self._replaces:
                 return

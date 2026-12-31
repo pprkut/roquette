@@ -15,7 +15,7 @@ versions, within it, are pinned too (docs/PLAN.md, "Recording
 versions").
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -151,6 +151,8 @@ class TreeRows:
         # Given to Slint empty, then filled (see LazyModel).
         view.rows = self.model
         self.tree: Tree | None = None
+        # What a double-click does, instead of adding to the live playlist.
+        self.on_activate: Callable[[DraggedTracks], None] | None = None
         # The context of the row selected the modules were told last.
         self._context: Context | None = None
         # The view's rows are the model's, the methods' the tree's.
@@ -273,8 +275,12 @@ class TreeRows:
     def _activate(self, row: int) -> None:
         """Add the row's tracks and play them if nothing plays."""
         tracks = self._tracks(row)
-        if tracks is not None:
-            ids, pinned = tracks
+        if tracks is None:
+            return
+        ids, pinned = tracks
+        if self.on_activate is not None:
+            self.on_activate(DraggedTracks(tuple(ids), pinned))
+        else:
             self.services.actions.append(ids, pinned=pinned, play=0, if_stopped=True)
 
     def _menu(self, row: int, action: str) -> None:

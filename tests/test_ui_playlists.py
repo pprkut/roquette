@@ -5,17 +5,21 @@
 service, with a stand-in for the Slint window."""
 
 import asyncio
+import dataclasses
 import sqlite3
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+import slint
 
+from roquette.library.service import ReadOnlyError
 from roquette.modules.host import Context
 from roquette.playlists.files import SavedPlaylist
 from roquette.queue.layout import Kind
 from roquette.ui import reading
+from roquette.ui.modules import DraggedTracks
 from roquette.ui.modules.playlists import PlaylistsModule, create
 from tests.conftest import Library
 from tests.test_playlists import WRITABLE, add_config, enable
@@ -492,3 +496,276 @@ def test_closed_while_reading(library: Library, lists: Path) -> None:
         assert " of 0," in module.measurements()
 
     run_setup(main)
+
+
+def lines(path: Path) -> list[str]:
+    """The tracks in the file, with a star if they're pinned."""
+    text = path.read_text().replace("#ROQUETTE:pinned\n", "*")
+    names = [n for n in text.splitlines() if not n.startswith("#")]
+    return [name.removesuffix(".flac") for name in names]
+
+
+async def saved(module: PlaylistsModule) -> None:
+    """What's being edited is saved, and read again if need be."""
+    await until(lambda: not any(e.busy for e in module._edited))
+    await settled(module)
+
+
+def test_editing_a_playlist(library: Library, lists: Path) -> None:
+    items = library.items
+    evening = lists / "Evening.m3u"
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view = module.view, module.tracks.view
+        text = evening.read_bytes()
+        v.edit()
+        v.undo()
+        assert setup.beside is None
+        v.select(0)
+        assert not v.can_edit
+        await settled(module)
+        assert v.can_edit
+        v.edit()
+        tree = setup.beside
+        assert tree is not None and v.editing
+        assert (v.can_undo, v.can_redo) == (False, False)
+        # From the menu and with the keys.
+        view.menu_opened(0)
+        assert not view.can_unpin
+        view.act("remove")
+        assert tracks(module) == ["Hey You", "Xtal", "gone.flac"]
+        assert v.status == "2 tracks · 3:41 · 1 file not in the library"
+        assert (v.can_undo, view.current) == (True, 0)
+        view.act("move-down")
+        assert tracks(module) == ["Xtal", "Hey You", "gone.flac"]
+        await saved(module)
+        assert lines(evening) == ["Xtal", "*Hey You", "gone"]
+        # Dragged within, and as a copy.
+        view.dropped(view.drag_data(2, 0, ""), 0.0, False)
+        view.dropped(view.drag_data(1, 0, ""), 0.0, True)
+        assert tracks(module) == ["Xtal", "gone.flac", "Xtal", "Hey You"]
+        # From the tree: dragged where it's dropped, or at the end.
+        data = slint.DataTransfer()
+        data.user_data = DraggedTracks((items["Something"], items["Xtal"]), False)
+        view.dropped(data, 1.0, False)
+        await saved(module)
+        assert tracks(module)[:3] == ["Xtal", "Something", "Xtal"]
+        assert tree.on_activate is not None
+        tree.on_activate(DraggedTracks((items["Hey You"],), True))
+        await saved(module)
+        assert tracks(module)[-1] == "Hey You"
+        assert lines(evening) == [
+            *("Xtal", "Something", "Xtal", "gone", "Xtal"),
+            *("*Hey You", "*Hey You"),
+        ]
+        # The live playlist isn't touched; it's still played from there.
+        assert setup.actions.calls == []
+        view.activate(1)
+        assert setup.actions.calls[-1][3] == 1
+        # All undone, and again the last one.
+        for _ in range(6):
+            v.undo()
+        assert (v.can_undo, v.can_redo) == (False, True)
+        await saved(module)
+        assert evening.read_bytes() == text
+        v.redo()
+        assert v.can_undo
+        await saved(module)
+        # Hidden, the tree is the live playlist's again.
+        module.hidden()
+        assert tree.on_activate is None and v.editing
+        module.shown()
+        assert tree.on_activate is not None
+        await saved(module)
+        assert v.can_undo
+        v.done()
+        assert (v.editing, setup.beside, tree.on_activate) == (False, None, None)
+        view.act("remove")
+        view.dropped(data, 1.0, False)
+        await saved(module)
+        assert tracks(module) == ["Hey You", "Xtal", "gone.flac"]
+        # A smart one can't be.
+        v.show_tab("smart")
+        v.select(0)
+        await settled(module)
+        v.edit()
+        assert not v.can_edit and not v.editing
+
+    run(test)
+
+
+def test_editing_from_the_playlist_s_menu(library: Library, lists: Path) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v = module.view
+        # It isn't read yet; another one is selected before it is.
+        v.menu(0, "edit")
+        v.select(1)
+        await settled(module)
+        assert (v.title, v.editing) == ("Morning", False)
+        v.menu(0, "edit")
+        await settled(module)
+        assert (v.title, v.editing) == ("Evening", True)
+        v.done()
+        v.menu(0, "edit")
+        assert v.editing
+        # The live one is to be saved: to the lists.
+        module.save_live()
+        assert not v.editing and v.naming
+        v.menu(0, "edit")
+        # What's done last is saved even if it's left right away.
+        module.tracks.view.press(0, False, False)
+        module.tracks.view.act("remove")
+        module.tracks._insert(DraggedTracks((library.items["Something"],), True), None)
+        v.done()
+        await saved(module)
+        await saved(module)
+        assert lines(lists / "Evening.m3u")[-1] == "*Something"
+        v.edit()
+        (lists / "Evening.m3u").unlink()
+        await until(lambda: not v.editing)
+        assert setup.beside is None
+
+    run(test)
+
+
+def test_versions_while_editing(library: Library, lists: Path) -> None:
+    items = library.items
+    best, other = items["Hey You"], items["Something"]
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view, pane = module.view, module.tracks.view, module.tracks.pane
+        assert pane is not None
+        versions: dict[int, tuple[int, ...]] = dict.fromkeys(
+            (best, other), (best, other)
+        )
+        setup.collection = dataclasses.replace(setup.collection, versions=versions)
+        module.collection_changed(setup.collection)
+        v.select(1)
+        await settled(module)
+        # The best one plays.
+        assert tracks(module) == ["Hey You"]
+        view.toggle(0)
+        view.pick(2)
+        assert pane.row(2).locked
+        v.edit()
+        assert not pane.row(2).locked
+        view.pick(2)
+        await saved(module)
+        assert lines(lists / "Morning.m3u") == ["*Something"]
+        assert pane.row(2).chosen and tracks(module)[0] == "Something"
+        view.menu_opened(0)
+        assert view.can_unpin
+        view.act("use-best")
+        await saved(module)
+        assert lines(lists / "Morning.m3u") == ["Something"]
+        assert pane.row(1).chosen and tracks(module)[0] == "Hey You"
+        view.act("use-best")
+        assert not module._editing or not module._editing.busy
+
+    run(test)
+
+
+def test_another_program_writes_the_playlist_edited(
+    library: Library, lists: Path
+) -> None:
+    evening = lists / "Evening.m3u"
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view = module.view, module.tracks.view
+        v.select(0)
+        await settled(module)
+        v.edit()
+        view.press(0, False, False)
+        # Before roquette hears of it.
+        write(lists, "Evening.m3u", "Something", "Xtal")
+        text = evening.read_bytes()
+        view.act("remove")
+        view.act("remove")
+        await saved(module)
+        assert "changed by another program" in v.notice and v.notice_failed
+        assert evening.read_bytes() == text
+        assert tracks(module) == ["Something", "Xtal"]
+        assert v.editing and not v.can_undo
+        # From there on it's saved again.
+        view.press(1, False, False)
+        view.act("remove")
+        await saved(module)
+        assert lines(evening) == ["Something"]
+        # It does.
+        write(lists, "Evening.m3u", "Xtal", "Something")
+        await until(lambda: tracks(module) == ["Xtal", "Something"])
+        assert not v.can_undo and v.editing
+
+    run(test)
+
+
+def test_a_read_from_before_an_edit(
+    library: Library, lists: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view, service = module.view, module.tracks.view, cast(Any, setup.service)
+        v.select(0)
+        await settled(module)
+        v.edit()
+        saved_playlist = service.saved_playlist
+        first, go_on = asyncio.Event(), asyncio.Event()
+
+        async def slow(*args: Any) -> Any:
+            contents = await saved_playlist(*args)
+            first.set()
+            await go_on.wait()
+            return contents
+
+        monkeypatch.setattr(service, "saved_playlist", slow)
+        for before in (True, False):
+            # The edit is saved before the read is through, or isn't yet.
+            first.clear()
+            go_on.clear()
+            module.collection_changed(setup.collection)
+            await first.wait()
+            view.press(0, False, False)
+            view.act("remove")
+            there = tracks(module)
+            if before:
+                await until(lambda: not any(e.busy for e in module._edited))
+            go_on.set()
+            await saved(module)
+            assert tracks(module) == there and v.can_undo
+        assert tracks(module) == ["Xtal", "gone.flac"]
+
+    run(test)
+
+
+def test_an_edit_that_can_t_be_made(library: Library, lists: Path) -> None:
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view = module.view, module.tracks.view
+        v.select(0)
+        await settled(module)
+        v.edit()
+        editing = module._editing
+        assert editing is not None
+        found = await setup.service.playlist_items([library.items["Something"]])
+
+        async def broken(ids: Any) -> Any:
+            return [item._replace(path=b"/a\nb.flac") for item in found]
+
+        service = cast(Any, setup.service)
+        playlist_items, service.playlist_items = service.playlist_items, broken
+        editing.insert(DraggedTracks((library.items["Something"],), True), None)
+        editing.pick(editing.editor.entries[0], library.items["Something"])
+        await saved(module)
+        assert v.notice.startswith("1 track can't be in an M3U file")
+        assert len(tracks(module)) == 4 and not v.can_undo
+        service.playlist_items = playlist_items
+
+        def refused(*args: Any) -> Any:
+            raise ReadOnlyError("not writable")
+
+        service.overwrite_playlist = refused
+        view.press(0, False, False)
+        view.act("remove")
+        await saved(module)
+        assert v.notice == "not writable"
+        assert len(tracks(module)) == 4 and not v.can_undo
+
+    run(test)
