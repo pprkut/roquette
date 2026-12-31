@@ -100,7 +100,8 @@ def test_who_can_read_a_file_written(tmp_path: Path) -> None:
     def mode(path: Path) -> int:
         return stat.S_IMODE(path.stat().st_mode)
 
-    path = tmp_path / "file"
+    # As long as a name can be.
+    path = tmp_path / ("é" * 127)
     before = os.umask(0o027)
     try:
         write_atomically(path, "one")
