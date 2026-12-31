@@ -4,9 +4,11 @@
 """Adding tracks to a saved playlist from a menu, on the test library, with
 a stand-in for the Slint window."""
 
+import asyncio
 import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -40,6 +42,8 @@ def run(test: Test) -> None:
         adder.view.opened()
         adder.add_files([(b"/a", False)])
         adder.set_library(setup.service)
+        await settled(adder)
+        adder.view.opened()
         await settled(adder)
         await test(setup, adder)
         adder.close()
@@ -76,7 +80,9 @@ def test_adding_to_one_changed_last(library: Library, lists: Path) -> None:
             ("Something", False),
         ]
         assert (v.notice, v.failed) == ("Added 2 tracks to “Night”", False)
-        # It's the first one now.
+        # It's the first one now, in the next menu.
+        assert list(v.recent) == ["Morning", "Évening", "Night"]
+        v.opened()
         assert list(v.recent) == ["Night", "Morning", "Évening"]
         # Of the live playlist: its files; one of them can't be in a list.
         v.target = 0
@@ -97,7 +103,31 @@ def test_adding_to_one_changed_last(library: Library, lists: Path) -> None:
         adder.add_tracks([items["Xtal"]])
         await settled(adder)
         assert v.failed and "Morning.m3u can't be read" in v.notice
+        v.opened()
         assert list(v.recent) == ["Night", "Évening"]
+
+    run(test)
+
+
+def test_the_playlists_change_while_a_menu_is_open(
+    library: Library, lists: Path
+) -> None:
+    async def test(setup: Setup, adder: AddToPlaylist) -> None:
+        v = adder.view
+        os.utime(lists / "Night.m3u", (9, 9))
+        v.opened()
+        await settled(adder)
+        # It still shows these, and the first is still the first.
+        assert list(v.recent) == ["Morning", "Évening", "Night"]
+        v.target = 0
+        adder.add_tracks([library.items["Hey You"]])
+        await settled(adder)
+        assert v.notice == "Added 1 track to “Morning”"
+        # One saved in the Playlists module is in the next one.
+        await setup.service.save_playlist("New", [(b"/a.flac", False)])
+        await settled(adder)
+        v.opened()
+        assert next(iter(v.recent)) == "New"
 
     run(test)
 
@@ -108,6 +138,8 @@ def test_the_menu_stays_short(library: Library, lists: Path) -> None:
             write(lists, f"{number}.m3u")
         adder.view.opened()
         # Only the read asked for last counts.
+        adder.view.opened()
+        await settled(adder)
         adder.view.opened()
         await settled(adder)
         assert len(list(adder.view.recent)) == RECENT
@@ -141,6 +173,7 @@ def test_adding_to_a_new_one(library: Library, lists: Path) -> None:
         await settled(adder)
         assert (v.dialog, v.notice) == ("", "Added 1 track to “Morning 2”")
         assert entries(setup, lists / "Morning 2.m3u") == [("Xtal", False)]
+        v.opened()
         assert next(iter(v.recent)) == "Morning 2"
         # Closed: nothing to add any more.
         v.accept("Morning 3")
@@ -150,6 +183,42 @@ def test_adding_to_a_new_one(library: Library, lists: Path) -> None:
         v.accept("Morning 3")
         await settled(adder)
         assert v.dialog == "" and not (lists / "Morning 3.m3u").exists()
+
+    run(test)
+
+
+def test_a_new_one_that_takes_a_while(
+    library: Library, lists: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another dialog opened meanwhile stays, and can be used."""
+    items = library.items
+
+    async def test(setup: Setup, adder: AddToPlaylist) -> None:
+        v, service = adder.view, cast(Any, setup.service)
+        save_playlist = service.save_playlist
+        go_on = asyncio.Event()
+
+        async def slow(*args: Any) -> Any:
+            await go_on.wait()
+            return await save_playlist(*args)
+
+        for name, notice in (
+            ("First", "Added 1 track to “First”"),
+            ("Morning", "There is a playlist “Morning”"),
+        ):
+            go_on.clear()
+            monkeypatch.setattr(service, "save_playlist", slow)
+            v.target = v.new
+            adder.add_tracks([items["Xtal"]])
+            v.accept(name)
+            v.cancel()
+            await asyncio.sleep(0.01)
+            v.target = v.other
+            adder.add_tracks([items["Hey You"]])
+            go_on.set()
+            await settled(adder)
+            assert (v.dialog, v.error, v.notice) == ("other", "", notice)
+            v.cancel()
 
     run(test)
 
@@ -210,6 +279,7 @@ def test_the_playlists_cannot_be_listed(library: Library, lists: Path) -> None:
         lists.touch()
         adder.view.opened()
         await settled(adder)
+        adder.view.opened()
         assert list(adder.view.recent) == []
 
     run(test)

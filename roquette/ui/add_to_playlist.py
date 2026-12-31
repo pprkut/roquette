@@ -22,7 +22,7 @@ from roquette.library import LibraryError
 from roquette.library.grouping import fold
 from roquette.library.service import LibraryService
 from roquette.modules.rows import counted
-from roquette.playlists.files import SavedPlaylist, Written
+from roquette.playlists.files import SavedPlaylist, Written, title_of
 from roquette.queue.versions import Versions, choose
 
 log = logging.getLogger(__name__)
@@ -44,19 +44,19 @@ class AddToPlaylist:
         self.view: Any = window.AddToPlaylist
         self._versions = versions
         self.library: LibraryService | None = None
-        # As read last, the one changed last first; and those in the menus,
-        # and the dialog's.
+        # As read last, the one changed last first; and those in the menus
+        # (since one was last opened), and the dialog's.
         self._playlists: list[SavedPlaylist] = []
         self._recent: list[SavedPlaylist] = []
         self._found: list[SavedPlaylist] = []
         self._filter = ""
         self._added: _Added | None = None
-        # The dialog's is on its way.
-        self._busy = False
+        # What's on its way to a new playlist.
+        self._saving: set[_Added] = set()
         self._reads = 0
         self._tasks: set[asyncio.Task[None]] = set()
         v = self.view
-        v.opened = self._refresh
+        v.opened = self._opened
         v.edited = self._edited
         v.navigate = self._navigate
         v.select = self._select
@@ -67,6 +67,7 @@ class AddToPlaylist:
         self.library = library
         directory = library.settings.playlists.directory
         self.view.possible = library.writable and directory is not None
+        library.on_playlist_written.append(self._refresh)
         self._refresh()
 
     def close(self) -> None:
@@ -127,7 +128,6 @@ class AddToPlaylist:
             self._notice(str(error), failed=True)
         else:
             self._added_to(playlist.title, len(files), written)
-        self._refresh()
 
     def _added_to(self, title: str, count: int, written: Written) -> None:
         left_out = written.left_out
@@ -145,6 +145,18 @@ class AddToPlaylist:
 
     # The playlists
 
+    def _opened(self) -> None:
+        """A menu is about to be shown, with the playlists read last.
+
+        They only change here: an open menu shows the titles from when it
+        was opened, but a click on one does what the entry in its place
+        would do now. What's read meanwhile is for the next menu."""
+        recent = self._playlists[:RECENT]
+        if recent != self._recent:
+            self._recent = recent
+            self.view.recent = slint.ListModel([p.title for p in recent])
+        self._refresh()
+
     def _refresh(self) -> None:
         if self.library is not None and self.view.possible:
             self._spawn(self._read())
@@ -161,11 +173,6 @@ class AddToPlaylist:
         if read != self._reads:
             return
         self._playlists = playlists
-        recent = playlists[:RECENT]
-        # Mostly as it was: a menu may be open.
-        if recent != self._recent:
-            self._recent = recent
-            self.view.recent = slint.ListModel([p.title for p in recent])
         if self.view.dialog == "other":
             self._find()
 
@@ -218,10 +225,12 @@ class AddToPlaylist:
 
     def _accept(self, text: str) -> None:
         v, added = self.view, self._added
-        if added is None or self._busy:
+        if added is None or added in self._saving:
             return
         if v.dialog == "new":
             if text.strip():
+                # It may take a while: another dialog may be open by then.
+                self._saving.add(added)
                 self._spawn(self._add_to_new(text, added))
         elif 0 <= v.current < len(self._found):
             playlist = self._found[v.current]
@@ -229,21 +238,23 @@ class AddToPlaylist:
             self._spawn(self._add_to(playlist, added))
 
     async def _add_to_new(self, name: str, added: _Added) -> None:
-        self._busy = True
         try:
             files = await added.files()
             library = self.library
             assert library is not None
             written = await library.save_playlist(name, files)
         except (LibraryError, OSError) as error:
-            message = str(error)
-            self.view.error = message[:1].upper() + message[1:]
+            if self._added is added:
+                message = str(error)
+                self.view.error = message[:1].upper() + message[1:]
+            else:
+                self._notice(str(error), failed=True)
         else:
-            self._close_dialog()
-            self._added_to(written.path.stem, len(files), written)
+            if self._added is added:
+                self._close_dialog()
+            self._added_to(title_of(written.path), len(files), written)
         finally:
-            self._busy = False
-        self._refresh()
+            self._saving.discard(added)
 
     def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> None:
         task = asyncio.get_running_loop().create_task(coroutine)

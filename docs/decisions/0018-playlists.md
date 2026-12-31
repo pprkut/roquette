@@ -114,6 +114,11 @@ own.
 - **"Used last" is changed last**, by the time of the file. Nothing is kept
   for it: a list of what was used would be another thing to store. A
   playlist that was only played doesn't count.
+- **The submenu only changes when a menu is opened**, to the playlists read
+  last; they're read again then, and after Roquette wrote one. An open menu
+  shows the titles from when it was opened, but Slint does what the entry
+  in that place would do now: the tracks would go to another playlist. One
+  that another program made is in the second menu opened after it.
 - **The tracks are added at the end, and the rest of the file is kept** as
   it is, with the comments of other programs.
 
