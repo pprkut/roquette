@@ -995,3 +995,41 @@ def test_an_edit_that_can_t_be_made(library: Library, lists: Path) -> None:
         assert len(tracks(module)) == 4 and not v.can_undo
 
     run(test)
+
+
+def test_an_edit_after_a_missing_track_was_imported(
+    library: Library, lists: Path
+) -> None:
+    """Its pin is new, which isn't another program's change."""
+    evening = lists / "Evening.m3u"
+    # Its pin isn't said.
+    text = evening.read_text().replace("#ROQUETTE:unpinned\ngone", "gone")
+    evening.write_text(text)
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view, service = module.view, module.tracks.view, cast(Any, setup.service)
+        v.select(0)
+        await settled(module)
+        v.edit()
+        view.press(0, False, False)
+        view.act("remove")
+        await saved(module)
+        saved_playlist = service.saved_playlist
+
+        async def imported(*args: Any) -> Any:
+            contents = await saved_playlist(*args)
+            gone = contents.entries[-1]
+            gone.item = gone.item._replace(id=library.items["Something"])
+            return contents
+
+        service.saved_playlist = imported
+        module.collection_changed(setup.collection)
+        await saved(module)
+        there = lines(evening)
+        view.press(0, False, False)
+        view.act("remove")
+        await saved(module)
+        assert len(lines(evening)) == len(there) - 1
+        assert not v.notice_failed and v.can_undo
+
+    run(test)
