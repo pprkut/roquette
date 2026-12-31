@@ -49,6 +49,18 @@ class Recorder(Module):
 
 
 class NoActions:
+    stopped = True
+
+    def jump(
+        self,
+        ids: Sequence[int],
+        play: int,
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
+    ) -> bool:
+        return False
+
     def append(
         self,
         ids: Sequence[int],

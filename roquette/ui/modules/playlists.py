@@ -6,11 +6,12 @@ selected (`roquette.modules.playlists`), in `playlists_module.slint`.
 
 A playlist is read when it's selected: a saved one's file, a smart
 one's queries; and again when the library changes, or the file does
-while the module is shown. A double click (or Return) on a playlist adds
-its tracks and plays them if nothing plays; the context menu and the
-buttons above its tracks append, play next or replace, and it can be
-dragged to the live playlist, as the rows of its tracks
-(`roquette.ui.tracklist_rows`, in the global `PlaylistTracks`).
+while the module is shown. A double click (or Return) on a playlist, or
+on a track of it, plays it from there in the live playlist's place, which
+is asked about first while something plays; unless it's what the live
+playlist has already. The context menu and the buttons above its tracks
+add it to the live playlist, and it can be dragged there, as the rows of
+its tracks (`roquette.ui.tracklist_rows`, in the global `PlaylistTracks`).
 
 The live playlist is saved under a name, or over one of the saved ones,
 which is asked about first.
@@ -54,7 +55,11 @@ class PlaylistsModule(Module):
         self.ui = ui
         self.view: Any = ui.window.PlaylistsModule
         self.playlists = Playlists(services.library.settings.playlists)
-        self.rows = TracklistRows(services, ui, ui.window.PlaylistTracks)
+        tracks = ui.window.PlaylistTracks
+        self.rows = TracklistRows(services, ui, tracks)
+        tracks.activate = lambda row: self._activate_track(
+            self.rows.model.tree_row(row)
+        )
         self.collection: Collection | None = None
         # The playlist whose tracks are shown, once they're read.
         self._shown: Playlist | None = None
@@ -66,8 +71,8 @@ class PlaylistsModule(Module):
         self._error = ""
         self._watch: PlaylistsWatch | None = None
         self._hidden = False
-        # The name to save over, once that's confirmed.
-        self._replacing = ""
+        # What the question asked is about, done once it's confirmed.
+        self._confirmed: Callable[[], None] | None = None
         self._titles: list[str] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -83,7 +88,7 @@ class PlaylistsModule(Module):
         v.drag_data = self._drag_data
         v.add = lambda action: self._add(self.playlists.selected, action)
         v.save = self._save
-        v.replace = self._replace
+        v.answer = self._answer
         self._show_list()
 
     # The host's
@@ -200,7 +205,7 @@ class PlaylistsModule(Module):
         if tab is self.playlists.tab:
             return
         self.playlists.tab = tab
-        self._replace(False)
+        self._answer(False)
         self._show_list()
         self._read_selected()
 
@@ -217,7 +222,7 @@ class PlaylistsModule(Module):
     def _selection_changed(self, before: Playlist | None) -> None:
         self.view.current = self.playlists.current
         if not self.playlists.is_selected(before):
-            self._replace(False)
+            self._answer(False)
             self._notice("")
             self._read_selected()
 
@@ -293,9 +298,44 @@ class PlaylistsModule(Module):
     # To the live playlist
 
     def _activate(self, place: int) -> None:
-        """Add the playlist's tracks and play them if nothing plays."""
+        """Play the playlist from its first track."""
         self._select(place)
-        self._add(self.playlists.selected, "activate")
+        self._add(self.playlists.selected, "play")
+
+    def _activate_track(self, row: int) -> None:
+        """Play the playlist from the row's track."""
+        playlist, tracks = self._shown, self.rows.tree
+        if (
+            playlist is not None
+            and isinstance(tracks, PlaylistTracks)
+            and 0 <= row < len(tracks)
+        ):
+            ids, pinned = tracks.playlist()
+            self._play(playlist, ids, pinned, tracks.place(row))
+
+    def _play(
+        self, playlist: Playlist, ids: Sequence[int], pinned: Sequence[bool], start: int
+    ) -> None:
+        """The playlist takes the place of the live one, which plays from
+        the track at `start`. If that's what's in it already, it only goes
+        to the track; else it asks first while something plays (or is
+        paused)."""
+        self._answer(False)
+        self._notice("")
+        actions = self.services.actions
+        # A saved one as it was.
+        every = isinstance(playlist, SavedPlaylist)
+        if actions.jump(ids, start, pinned=pinned, every=every):
+            return
+
+        def play() -> None:
+            actions.replace(ids, pinned=pinned, play=start, every=every)
+
+        if actions.stopped:
+            play()
+        else:
+            question = f"Replace the active playlist with “{playlist.title}”?"
+            self._ask(question, "Play", play)
 
     def _menu(self, place: int, action: str) -> None:
         self._select(place)
@@ -304,7 +344,7 @@ class PlaylistsModule(Module):
             self._add(selected, action)
         elif isinstance(selected, SavedPlaylist):
             # With its suffix: there may be another one with its name.
-            self._ask(selected.path.name)
+            self._ask_to_save(selected.path.name)
 
     def _add(self, playlist: Playlist | None, action: str) -> None:
         if playlist is None or self.collection is None:
@@ -333,14 +373,12 @@ class PlaylistsModule(Module):
         actions = self.services.actions
         # A saved one as it was.
         every = isinstance(playlist, SavedPlaylist)
-        if action == "play-next":
+        if action == "play":
+            self._play(playlist, ids, pinned, 0)
+        elif action == "play-next":
             actions.play_next(ids, pinned=pinned, every=every)
-        elif action == "replace":
-            actions.replace(ids, pinned=pinned, every=every)
-        elif action == "append":
-            actions.append(ids, pinned=pinned, every=every)
         else:
-            actions.append(ids, pinned=pinned, play=0, if_stopped=True, every=every)
+            actions.append(ids, pinned=pinned, every=every)
 
     def _drag_data(self, place: int, title: str) -> slint.DataTransfer:
         """What dragging the playlist carries, made for every one shown;
@@ -365,22 +403,34 @@ class PlaylistsModule(Module):
     def _save(self, name: str) -> None:
         self._write(name, replace=False)
 
-    def _ask(self, name: str) -> None:
+    def _ask_to_save(self, name: str) -> None:
         """Whether to save over the playlist there is."""
-        self._notice("")
-        self._replacing = name
-        self.view.replacing = without_suffix(name)
+        self._ask(
+            f"Save the active playlist over “{without_suffix(name)}”?",
+            "Replace",
+            lambda: self._write(name, replace=True),
+        )
 
-    def _replace(self, confirmed: bool) -> None:
-        name, self._replacing = self._replacing, ""
-        self.view.replacing = ""
-        if confirmed and name:
-            self._write(name, replace=True)
+    def _ask(self, question: str, confirm: str, confirmed: Callable[[], None]) -> None:
+        """Ask below the lists before `confirmed` is done; `confirm` is
+        the button's."""
+        self._notice("")
+        self._confirmed = confirmed
+        self.view.confirm = confirm
+        self.view.question = question
+
+    def _answer(self, confirmed: bool) -> None:
+        """The question's; False too when it's no longer about what's
+        shown."""
+        action, self._confirmed = self._confirmed, None
+        self.view.question = ""
+        if confirmed and action is not None:
+            action()
 
     def _write(self, name: str, *, replace: bool) -> None:
         files = self.services.actions.files()
         if not files:
-            self._notice("The live playlist is empty", failed=True)
+            self._notice("The active playlist is empty", failed=True)
             return
         try:
             # On its way from here on: closing waits for it.
@@ -396,7 +446,7 @@ class PlaylistsModule(Module):
         try:
             path, left_out = await written
         except PlaylistExists:
-            self._ask(name)
+            self._ask_to_save(name)
             return
         except LibraryError as error:
             self._notice(str(error), failed=True)

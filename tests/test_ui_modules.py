@@ -36,6 +36,9 @@ class Actions:
         self.every: list[bool] = []
         # What's in the live playlist.
         self.live: list[tuple[bytes, bool]] = []
+        # Its tracks, for `jump`; and whether nothing plays.
+        self.there: list[int] = []
+        self.stopped = True
 
     def append(
         self,
@@ -71,6 +74,20 @@ class Actions:
     ) -> None:
         self.calls.append(("replace", list(ids), pinned, play))
         self.every.append(every)
+
+    def jump(
+        self,
+        ids: Sequence[int],
+        play: int,
+        *,
+        pinned: bool | Sequence[bool] = False,
+        every: bool = False,
+    ) -> bool:
+        if self.there != list(ids):
+            return False
+        self.calls.append(("jump", list(ids), pinned, play))
+        self.every.append(every)
+        return True
 
     def files(self) -> list[tuple[bytes, bool]]:
         return self.live

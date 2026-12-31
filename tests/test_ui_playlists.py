@@ -138,23 +138,21 @@ def test_what_a_playlist_adds(library: Library, lists: Path) -> None:
 
     async def test(setup: Setup, module: PlaylistsModule) -> None:
         v, calls = module.view, setup.actions.calls
-        # Before it's read, too.
-        v.activate(0)
-        await settled(module)
         ids = [items["Xtal"], items["Hey You"], items["Xtal"]]
         pinned = [False, True, False]
-        assert calls == [("append-if-stopped", ids, pinned, 0)]
-        for action in ("append", "play-next", "replace"):
+        # Before it's read, too.
+        v.menu(0, "append")
+        await settled(module)
+        for action in ("append", "play-next"):
             v.add(action)
             v.menu(0, action)
-        assert [name for name, *_ in calls[1:]] == [
-            *["append"] * 2,
+        assert [name for name, *_ in calls] == [
+            *["append"] * 3,
             *["play_next"] * 2,
-            *["replace"] * 2,
         ]
         assert all(call[1:3] == (ids, pinned) for call in calls)
         # All of a saved one's, what a search would add of a smart one's.
-        assert setup.actions.every == [True] * 7
+        assert setup.actions.every == [True] * 5
         found, text = dragged(v.drag_data(0, "Evening"))
         assert found == (tuple(ids), tuple(pinned), True)
         assert text == "Evening"
@@ -173,7 +171,56 @@ def test_what_a_playlist_adds(library: Library, lists: Path) -> None:
         assert not setup.actions.every[-1]
         # None of these is there to save over.
         v.menu(0, "save")
-        assert v.replacing == ""
+        assert v.question == ""
+
+    run(test)
+
+
+def test_playing_a_playlist(library: Library, lists: Path) -> None:
+    items = library.items
+    ids = [items["Xtal"], items["Hey You"], items["Xtal"]]
+    pinned = [False, True, False]
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, actions, tracks = module.view, setup.actions, module.rows.view
+        # Before it's read, too.
+        v.activate(0)
+        await settled(module)
+        assert actions.calls == [("replace", ids, pinned, 0)]
+        tracks.activate(2)
+        assert actions.calls[-1] == ("replace", ids, pinned, 2)
+        assert actions.every == [True, True]
+        assert v.question == ""
+        # It's what is there already: nothing to ask.
+        actions.stopped = False
+        actions.there = ids
+        tracks.activate(1)
+        assert actions.calls[-1] == ("jump", ids, pinned, 1)
+        # Something else is.
+        actions.there = []
+        actions.calls.clear()
+        v.add("play")
+        assert v.question == "Replace the active playlist with “Evening”?"
+        assert v.confirm == "Play"
+        v.answer(False)
+        assert (v.question, actions.calls) == ("", [])
+        tracks.activate(2)
+        assert v.question != ""
+        v.answer(True)
+        assert (v.question, actions.calls) == ("", [("replace", ids, pinned, 2)])
+        v.answer(True)
+        assert len(actions.calls) == 1
+        # Nor once another playlist is shown.
+        tracks.activate(2)
+        v.show_tab("smart")
+        assert v.question == ""
+        tracks.activate(2)
+        v.activate(0)
+        await settled(module)
+        assert v.question == "Replace the active playlist with “Floyd”?"
+        v.answer(True)
+        assert actions.calls[-1][0] == "replace"
+        assert not actions.every[-1]
 
     run(test)
 
@@ -189,13 +236,6 @@ def test_the_tracks_rows(library: Library, lists: Path) -> None:
         view.select(2)
         assert view.current == 2
         assert setup.selected[-1] == Context(track=items["Xtal"], artist="Aphex Twin")
-        view.activate(1)
-        assert setup.actions.calls[-1] == (
-            "append-if-stopped",
-            [items["Hey You"]],
-            True,
-            0,
-        )
         view.rate(1, 9)
         module.rated([items["Hey You"]])
         assert module.rows.tree is not None
@@ -251,7 +291,7 @@ def test_saving_the_live_playlist(library: Library, lists: Path) -> None:
     async def test(setup: Setup, module: PlaylistsModule) -> None:
         v, live = module.view, setup.actions.live
         v.save("Mine")
-        assert (v.notice, v.notice_failed) == ("The live playlist is empty", True)
+        assert (v.notice, v.notice_failed) == ("The active playlist is empty", True)
         live.extend([(paths[0], True), (paths[1], False)])
         v.show_tab("smart")
         module.save_live()
@@ -271,20 +311,21 @@ def test_saving_the_live_playlist(library: Library, lists: Path) -> None:
         before = (lists / "Evening.m3u").read_bytes()
         v.save("Evening")
         await settled(module)
-        assert (v.replacing, v.notice) == ("Evening", "")
-        v.replace(False)
-        assert v.replacing == ""
-        v.replace(True)
+        question = "Save the active playlist over “Evening”?"
+        assert (v.question, v.confirm, v.notice) == (question, "Replace", "")
+        v.answer(False)
+        assert v.question == ""
+        v.answer(True)
         await settled(module)
         assert (lists / "Evening.m3u").read_bytes() == before
         v.menu(0, "save")
-        assert v.replacing == "Evening"
+        assert v.question == question
         # Not if another playlist is selected meanwhile.
         v.select(1)
-        assert v.replacing == ""
+        assert v.question == ""
         v.menu(0, "save")
         live.append((b"/one\ntwo.flac", False))
-        v.replace(True)
+        v.answer(True)
         await settled(module)
         assert v.notice_failed and "without 1 of its 3 files" in v.notice
         assert (v.title, tracks(module)) == ("Evening", ["Hey You", "Something"])

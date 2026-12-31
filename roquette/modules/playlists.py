@@ -193,6 +193,16 @@ class PlaylistTracks(Tracklist):
             pinned = self._pinned[self._refs[row] % self.outline.size]
         return ids, pinned
 
+    def place(self, row: int) -> int:
+        """The place in the playlist of the row's track, a version's too."""
+        track = self.parent(row) if self.kind(row) is Kind.VERSION else row
+        return self._refs[track] % self.outline.size
+
+    def playlist(self) -> tuple[list[int], list[bool]]:
+        """All the tracks, and whether each is pinned."""
+        ids = self.outline.collection.index.tracks.ids
+        return [ids[place] for place in self.outline.positions], list(self._pinned)
+
     def context(self, row: int) -> Context:
         """A track's, or a version's, own release and album artist."""
         track = super().context(row).track

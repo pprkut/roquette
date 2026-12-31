@@ -106,6 +106,54 @@ def test_append_plays_only_if_stopped() -> None:
     asyncio.run(main())
 
 
+def test_jumping_to_a_track_of_what_is_there() -> None:
+    """A playlist the live one is a copy of isn't loaded again."""
+
+    async def main() -> None:
+        library = FakeLibrary()
+        live = LivePlaylist(library)
+        player = FakePlayer()
+        live.attach(player)
+        # 3 is the best version of 2's recording, 8 of 7's.
+        live.versions = {2: (3, 2), 3: (3, 2), 7: (8, 7), 8: (8, 7)}
+        actions = PlaylistActions(lambda: library, lambda: live)
+        assert actions.stopped
+        assert not actions.jump([], 0)
+        saved, pins = [1, 2, 3, 1, 7], [False, False, True, True, True]
+        assert not actions.jump(saved, 0, pinned=pins, every=True)
+        actions.replace(saved, pinned=pins, every=True)
+        await settle(actions, live)
+        assert not actions.stopped
+        entries = list(live.playlist)
+        for play in (3, 1, 4):
+            assert actions.jump(saved, play, pinned=pins, every=True)
+            await settle(actions, live)
+            assert live.current is entries[play]
+        assert list(live.playlist) == entries
+        assert not actions.jump(saved, 5, pinned=pins, every=True)
+        # Other tracks, another order, other pins.
+        assert not actions.jump(saved[:-1], 0, pinned=pins[:-1], every=True)
+        assert not actions.jump(saved[::-1], 0, pinned=pins[::-1], every=True)
+        assert not actions.jump(saved, 0, every=True)
+        # What a search finds: one version of each recording.
+        actions.replace([1, 2, 3, 4])
+        await settle(actions, live)
+        assert [e.item.id for e in live.playlist] == [1, 3, 4]
+        assert actions.jump([1, 2, 3, 4], 2)
+        await settle(actions, live)
+        assert live.current is live.playlist[1]
+        # A better version there is meanwhile isn't a change: what plays
+        # keeps its own.
+        live.versions = {3: (9, 3), 9: (9, 3)}
+        assert actions.jump([1, 3, 4], 2)
+        # Nor is a playlist without its last entry the same.
+        live.remove([2])
+        assert not actions.jump([1, 3, 4], 0)
+        live.close()
+
+    asyncio.run(main())
+
+
 def test_the_latest_replace_wins() -> None:
     """A look-up that finishes after a later one's doesn't replace it."""
 

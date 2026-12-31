@@ -56,15 +56,24 @@ export component Tab inherits FocusScope {
 
 // What's done with all the tracks shown below.
 export component AddButtons inherits HorizontalLayout {
-    // "append", "play-next" or "replace".
+    // They have an order of their own to play, a playlist's.
+    in property <bool> plays;
+    // "play", "append", "play-next" or "replace".
     callback add(action: string);
 
     alignment: start;
     padding-top: 6px;
     spacing: 6px;
 
+    if root.plays: Button {
+        text: "Play";
+        clicked => {
+            root.add("play");
+        }
+    }
+
     Button {
-        text: "Append to Playlist";
+        text: "Add to Active Playlist";
         clicked => {
             root.add("append");
         }
@@ -77,8 +86,8 @@ export component AddButtons inherits HorizontalLayout {
         }
     }
 
-    Button {
-        text: "Replace Playlist";
+    if !root.plays: Button {
+        text: "Replace Active Playlist";
         clicked => {
             root.add("replace");
         }
