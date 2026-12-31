@@ -101,7 +101,7 @@ def list_playlists(config: PlaylistsConfig) -> list[SavedPlaylist]:
             paths = [
                 Path(entry.path)
                 for entry in entries
-                if entry.name.lower().endswith(SUFFIXES) and entry.is_file()
+                if entry.name.lower().endswith(SUFFIXES) and _is_file(entry)
             ]
     except FileNotFoundError:
         return []
@@ -116,6 +116,14 @@ def list_playlists(config: PlaylistsConfig) -> list[SavedPlaylist]:
         for path, stem in zip(paths, stems, strict=True)
     ]
     return sorted(found, key=lambda playlist: (playlist.title.casefold(), playlist))
+
+
+def _is_file(entry: os.DirEntry[str]) -> bool:
+    try:
+        return entry.is_file()
+    except OSError:
+        # A link to itself, say: that one can't be read, the others can.
+        return False
 
 
 def last_changed(config: PlaylistsConfig) -> list[SavedPlaylist]:
