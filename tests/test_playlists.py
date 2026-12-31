@@ -270,6 +270,14 @@ def test_the_playlists_changed_last(tmp_path: Path) -> None:
     assert [playlist.title for playlist in found] == ["b", "a", "c", "d"]
 
 
+def test_one_that_cannot_be_read_hides_no_other(tmp_path: Path) -> None:
+    config = config_in(tmp_path)
+    path, _ = files.write(config, "Mine", [])
+    path.with_name("Loop.m3u").symlink_to("Loop.m3u")
+    path.with_name("Gone.m3u").symlink_to("nothing")
+    assert files.list_playlists(config) == [("Mine", path)]
+
+
 def test_the_file_of_a_name(tmp_path: Path) -> None:
     directory = tmp_path / "lists"
     directory.mkdir()
