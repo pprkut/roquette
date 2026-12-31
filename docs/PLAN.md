@@ -107,7 +107,8 @@ Initial picks, validated by the spikes in phase 1; pivots are recorded in
   the `smartplaylist` plugin's `playlists`.
 - **Files outside beets**, all regenerable or small:
   - `$XDG_STATE_HOME/roquette/`: the UI state (`state.json`: the
-    volume, repeat and shuffle, the window layout), the live playlist (an
+    volume, repeat and shuffle, the window layout, the dynamic playlist's
+    settings), the live playlist (an
     M3U8 file), the scrobble outbox (listens not yet submitted, one JSON
     line each).
   - `$XDG_CACHE_HOME/roquette/`: responses from MusicBrainz, Wikidata,
@@ -243,7 +244,9 @@ Planned modules:
 - **Tree**: the 2017 collection browser, done properly.
 - **Playlists**: the M3U playlists in beets' `playlist_dir` and the
   `smartplaylist` queries (evaluated live, not from generated files), in
-  tabs; the live playlist can be saved to one and loaded from one.
+  tabs; the live playlist can be saved to one and loaded from one. Saved
+  playlists are edited in place, next to the library's tree (M13). What's
+  from the library looks like the tree, playlists look like the live one.
 - **Related**: same artist, same album artist, other releases in the same
   release group, other recordings of the same work (covers, found locally
   through `mb_workid`), and MusicBrainz relationships (covers, samples,
@@ -659,19 +662,60 @@ ReplayGain, within the budgets, including the 8-hour run.
   browsing" budget is the done-criterion), `albumtypes` sections, sorting
   and filtering, a release page with tracklist, disc titles and details,
   a track's versions within it as in the tree (M11).
-- **M13 — Playlists module.** *(done: beets' M3U and smart playlists in two
+- **M13 — Playlists module.** *(first version done, the changes below are
+  open: beets' M3U and smart playlists in two
   tabs, their tracks as the tree's rows, the live playlist saved from its
   own menu or the module; idle and the start are probably just over their
   budgets, see `docs/decisions/0018-playlists.md`)* M3U playlists in beets' `playlist_dir`
   (paths relative to the library, as the `playlist` plugin expects, so
   `beet ls playlist:name` works and beets keeps them current when files
   move), `smartplaylist` queries evaluated live, tabs, saving and loading
-  the live playlist.
+  the live playlist. After trying it on the desktop, to be done in this
+  order, and measured with `just measure` only once they are:
+  1. **A double-click on a playlist's track plays it there**: the playlist
+     replaces the live one and starts at that track; on a playlist in the
+     list, at its first. It asks first if the live playlist is playing,
+     unless that's an unchanged copy of the same playlist: then it only
+     jumps to the track. "Add to active playlist" is in the menu, next to
+     dragging. The tree and Browse go on adding: the library has no order
+     of its own to play.
+  2. **"Add to playlist" in the menus** of tracks and releases, the live
+     playlist's too: about 8 playlists used last, "New playlist…", and
+     "Other playlist…", which opens a picker with a filter, so that the
+     menu stays short.
+  3. **Playlists look like the live playlist**, not like the tree. Its pane
+     becomes a component that's used for both; only the live one marks the
+     track playing.
+  4. **Editing a saved playlist** without touching the live one: Edit puts
+     the library's tree in the place of the list of playlists. Tracks are
+     dragged in, moved and removed. Each change is saved right away, and
+     can be undone. Entries that aren't in the library stay in the file.
+     The live playlist loaded from a saved one stays a copy.
 - **M14 — Scrobbling.** ListenBrainz (the token from the `listenbrainz`
   plugin's config; now-playing and listens, with MusicBrainz IDs) and
   Last.fm (desktop auth, session key in the Secret Service), both through
   the outbox so offline listens are submitted later. Tests against fakes
   only; the development config never has real credentials.
+- **M15 — Dynamic playlists.** As Amarok's: the live playlist is filled
+  with random recordings that match a rule, and gets a new one at its end
+  whenever one was played, the oldest played one leaving at its start.
+  - The rule is a smart playlist of the beets config ("Play dynamically"),
+    for example everything rated above 2.5 stars. Editing rules in Roquette
+    may come later.
+  - It's about recordings, not tracks: one matches if any of its versions
+    does, is added unpinned, and is in the playlist only once.
+  - "Not played in the last …" is a time set in the UI, or off. It's not
+    part of the query, which looks at each track by itself: a play of any
+    version counts for the recording, and the setting says so. It's kept
+    in the UI state.
+  - No hidden rules: when nothing matches any more, nothing is added and
+    the playlist says why.
+  - Shuffle and repeat are off meanwhile.
+  - Two numbers set in the UI, as in Amarok: how many played tracks stay
+    in the playlist (0: they go as soon as they're played), and how many
+    are kept coming up. Also in the UI state.
+  - Not now: weighted rules (Amarok's biases), and keeping live versions
+    and similar songs apart, which needs a measure of similarity.
 
 **Milestone: main player** — roquette replaces whatever you use today.
 
