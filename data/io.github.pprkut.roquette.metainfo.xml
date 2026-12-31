@@ -22,7 +22,7 @@ SPDX-License-Identifier: CC0-1.0
     <ul>
       <li>The collection by artist, release, disc and track, searched with beets queries</li>
       <li>Artists and releases as grids of covers, with a page for each</li>
-      <li>The playlists and smart playlists of beets, and the live playlist saved as one</li>
+      <li>The playlists and smart playlists of beets: play them, edit them, and save the live playlist as one</li>
       <li>Gapless playback with ReplayGain from the beets database, by track or by album</li>
       <li>A live playlist that is kept from one start to the next</li>
       <li>Media keys and the desktop's media controls through MPRIS</li>

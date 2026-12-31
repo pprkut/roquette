@@ -34,9 +34,13 @@ grids of covers, filtered with a beets query of releases and sorted by name, dat
 or when they were added; a click (or Return) opens an artist's page (as does one on
 the name below a release's cover), with the releases in sections by type or all
 of the artist's recordings, or a release's, with its details and its tracks, and Alt+Left (or Backspace) goes back. Playlists has beets' playlists: those saved, and the
-smart ones, whose queries run when they're shown. A double click (or Return) adds a
-playlist's tracks as it does in the Tree, and "Save Playlist…" in the playlist's
-context menu saves it as one of them. The playlist is grouped by release, each
+smart ones, whose queries run when they're shown. A double click (or Return) on one,
+or on a track of it, plays it from there in the playlist's place, after asking if
+something plays. "Edit" shows the Tree beside a saved one: tracks are dragged in (or
+added with a double click), moved and removed, each change is saved right away, and
+Ctrl+Z undoes it. "Add to Playlist" in the menus of tracks and releases adds them to
+a saved playlist, and "Save Playlist…" in the playlist's context menu saves it as one.
+The playlist is grouped by release, each
 with its cover, and shows the tracks' ratings and how often they were played: a
 double click (or Return) plays a track, Delete removes the tracks selected (click,
 Ctrl+click, Shift+click, Shift and the arrow keys, Ctrl+A), dragging moves them
