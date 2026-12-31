@@ -302,7 +302,7 @@ def test_a_playlist_is_not_replaced_unasked(tmp_path: Path) -> None:
     # Into the file a link is to.
     link = path.with_name("Link.m3u")
     link.symlink_to(path)
-    files.write(config, "Link", [(b"/two.flac", True)], replace=True)
+    files.replace(config, link, [(b"/two.flac", True)])
     assert link.is_symlink()
     assert entries(config, path) == [Row(b"/two.flac", True)]
     with pytest.raises(PlaylistError, match="can't be saved: File name too long"):
@@ -358,7 +358,7 @@ def test_saved_playlists(library: Library, beets_dir: Path) -> None:
         assert found == (sorted(set(ids)) if PLAYLIST_QUERY else [])
         with pytest.raises(PlaylistExists):
             await service.save_playlist("Mine", saved)
-        await service.save_playlist("Mine", saved[:1], replace=True)
+        await service.replace_playlist(path, saved[:1])
         contents = await service.saved_playlist(path, collection)
         assert there(contents) == (ids[:1], [True], 0)
         # Without the pins: a whole medium has them.

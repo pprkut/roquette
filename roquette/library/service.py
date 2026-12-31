@@ -492,15 +492,21 @@ class LibraryService:
         )
 
     def save_playlist(
-        self, name: str, files: Sequence[tuple[bytes, bool]], *, replace: bool = False
+        self, name: str, files: Sequence[tuple[bytes, bool]]
     ) -> asyncio.Future[playlist_files.Written]:
         """Save an M3U playlist of the files, each pinned to its version or
-        not; raises `PlaylistExists` rather than write over one, unless
-        it's to `replace` it. The write is queued when this returns, as
-        `store`'s."""
+        not; raises `PlaylistExists` rather than write over one. The write
+        is queued when this returns, as `store`'s."""
+        settings, saved = self.settings.playlists, list(files)
+        return self._write_playlist(lambda: playlist_files.write(settings, name, saved))
+
+    def replace_playlist(
+        self, path: Path, files: Sequence[tuple[bytes, bool]]
+    ) -> asyncio.Future[playlist_files.Written]:
+        """Save one over the playlist at `path`; as `save_playlist`."""
         settings, saved = self.settings.playlists, list(files)
         return self._write_playlist(
-            lambda: playlist_files.write(settings, name, saved, replace=replace)
+            lambda: playlist_files.replace(settings, path, saved)
         )
 
     def add_to_playlist(
