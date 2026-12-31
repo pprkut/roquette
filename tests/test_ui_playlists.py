@@ -19,6 +19,7 @@ from roquette.modules.host import Context
 from roquette.playlists.files import SavedPlaylist
 from roquette.queue.layout import Kind
 from roquette.ui import reading
+from roquette.ui.entry_view import DraggedEntries
 from roquette.ui.modules import DraggedTracks
 from roquette.ui.modules.playlists import PlaylistsModule, create
 from tests.conftest import Library
@@ -624,6 +625,22 @@ def test_editing_from_the_playlist_s_menu(library: Library, lists: Path) -> None
         (lists / "Evening.m3u").unlink()
         await until(lambda: not v.editing)
         assert setup.beside is None
+
+    run(test)
+
+
+def test_dragging_tracks_of_a_smart_playlist(library: Library, lists: Path) -> None:
+    """Each recording is added once, as from the menu; a saved one's all."""
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        v, view = module.view, module.tracks.view
+        for tab, every in (("smart", False), ("saved", True)):
+            v.show_tab(tab)
+            v.select(0)
+            await settled(module)
+            drag = view.drag_data(1, 0, "").user_data
+            assert isinstance(drag, DraggedEntries)
+            assert drag.tracks().every is every
 
     run(test)
 
