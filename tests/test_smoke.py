@@ -511,6 +511,13 @@ def test_saving_the_playlist(tmp_path: Path) -> None:
         wait_until(lambda: saved.read_text() == text)
         xdotool("key", "ctrl+z")
         wait_until(lambda: saved.read_text() == added)
+        # Caps Lock doesn't turn undoing and redoing around.
+        xdotool("key", "Caps_Lock")
+        for redo in ("ctrl+shift+z", "ctrl+y"):
+            xdotool("key", redo)
+            wait_until(lambda: saved.read_text() == text)
+            xdotool("key", "ctrl+z")
+            wait_until(lambda: saved.read_text() == added)
     finally:
         process.terminate()
         process.wait(timeout=20)

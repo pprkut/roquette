@@ -330,9 +330,11 @@ export component PlaylistsView inherits FocusScope {
         if !PlaylistsModule.editing || !event.modifiers.control || event.modifiers.alt {
             return reject;
         }
-        if event.text == "z" && !event.modifiers.shift {
+        // With Caps Lock it's "Z" without Shift, and "z" with it.
+        let z = event.text == "z" || event.text == "Z";
+        if z && !event.modifiers.shift {
             PlaylistsModule.undo();
-        } else if event.text == "y" || event.text == "Z" || event.text == "z" {
+        } else if z || event.text == "y" || event.text == "Y" {
             PlaylistsModule.redo();
         } else {
             return reject;
