@@ -150,7 +150,7 @@ def stub_window() -> SimpleNamespace:
         ),
         ReleaseTracks=SimpleNamespace(reveal=0),
         PlaylistsModule=SimpleNamespace(naming=False, save_name="", notice=""),
-        PlaylistTracks=SimpleNamespace(reveal=0, content_y=0.0),
+        PlaylistTracks=SimpleNamespace(reveal=0, content_y=0.0, current=-1),
         Transport=SimpleNamespace(),
         Playlist=SimpleNamespace(reveal=0, centre=0),
         Autoscroll=SimpleNamespace(),

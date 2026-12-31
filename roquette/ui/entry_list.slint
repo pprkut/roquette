@@ -432,6 +432,10 @@ export component EntryList inherits FocusScope {
     function open-menu(row: int, position: Point) {
         root.focus();
         root.menu-opened(row);
+        // There's nothing to do with another playlist there.
+        if row < 0 && !root.live {
+            return;
+        }
         AddToPlaylist.opened();
         menu-area.show({
             x: position.x - menu-area.absolute-position.x,

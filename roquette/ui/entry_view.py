@@ -121,6 +121,13 @@ class EntryView:
         if self.model.covers is not None:
             self.model.covers.close()
 
+    def drop_rows(self) -> None:
+        """Let go of the rows' text and covers."""
+        if self.pane is not None:
+            self.pane.drop_text()
+        if self.model.covers is not None:
+            self.model.covers.drop()
+
     def measurements(self) -> str:
         pane, covers = self.pane, self.model.covers
         if pane is None or covers is None:

@@ -19,6 +19,7 @@ from roquette.library.service import Collection, LibraryService
 from roquette.measure import Stopwatch
 from roquette.modules.host import Context
 from roquette.threads import Inbox
+from roquette.ui.entry_view import DraggedEntries
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
 from tests.conftest import Library
 from tests.test_ui import stub_window
@@ -108,7 +109,9 @@ class Setup:
         self.services: Any = SimpleNamespace(
             library=service,
             actions=self.actions,
-            add_to_playlist=lambda ids, pinned: self.added.append((ids, pinned)),
+            add_to_playlist=lambda ids, pinned, every=False: self.added.append(
+                (ids, pinned)
+            ),
             select=self.selected.append,
         )
 
@@ -141,7 +144,7 @@ def dragged(data: slint.DataTransfer) -> tuple[DraggedTracks | None, str | None]
     """What a drag carries: its tracks, looked up as when it's dropped,
     and its text."""
     tracks = data.user_data
-    if isinstance(tracks, DraggedLater):
+    if isinstance(tracks, DraggedLater | DraggedEntries):
         tracks = tracks.tracks()
     return cast(DraggedTracks | None, tracks), data.plain_text
 
