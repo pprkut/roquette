@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 # 0018 — The Playlists module (M13)
 
 Status: accepted (2026-12-30); changed after it was tried on the desktop
-(2026-12-31), those changes still to be looked at there.
+(2026-12-31), and accepted there with those changes (2026-12-31).
 
 ## Context
 
