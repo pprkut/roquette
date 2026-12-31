@@ -171,6 +171,7 @@ def test_a_listen_as_a_line() -> None:
         '{"listened_at": 1, "title": "a"}',
         '{"listened_at": true, "title": "a", "artist": "b"}',
         '{"listened_at": 1, "title": "a", "artist": "b", "track": "1"}',
+        '{"listened_at": 1, "title": "a", "artist": "b", "length": "1"}',
         '{"listened_at": 1, "title": "a", "artist": "b", "artists": "c"}',
         '{"listened_at": 1, "title": "a", "artist": "b", "artists": [1]}',
     ],
@@ -309,6 +310,55 @@ def test_not_before_the_service_says(path: Path) -> None:
         assert setup.waiting == [7]
         await setup.ring()
         assert setup.service.taken == ["Track 1", "Track 2"]
+
+    with_setup(path, scenario)
+
+
+def test_what_plays_can_be_too_often_too(path: Path) -> None:
+    """A listen that waits for that request isn't sent before the time the
+    service names either."""
+
+    async def scenario(setup: Setup) -> None:
+        setup.service.errors = [Unavailable("too often", 7.0)]
+        setup.submitter.now_playing(track(1))
+        setup.submitter.add(Listen(track(1), 1))
+        await setup.settle()
+        assert setup.service.asked == []
+        assert setup.waiting == [7]
+        await setup.ring()
+        assert setup.service.taken == ["Track 1"]
+
+    with_setup(path, scenario)
+
+
+def test_closing_while_a_request_is_on_its_way(path: Path) -> None:
+    """Nothing is waited for, and the listen is there at the next start."""
+
+    async def scenario(setup: Setup) -> None:
+        answered = asyncio.Event()
+
+        async def run[T](function: Callable[[], T], /) -> T:
+            await answered.wait()
+            return function()
+
+        async def read(item_id: int) -> ListenedTrack | None:
+            if item_id == 2:
+                await answered.wait()
+            return track(item_id)
+
+        submitter = Submitter(setup.service, setup.outbox, run, setup.call_later)
+        scrobbler = Scrobbler(read, [submitter])
+        scrobbler.played(1, 1.0)
+        await setup.settle()
+        # Another track is still being read.
+        scrobbler.playing(2)
+        await setup.settle()
+        scrobbler.close()
+        answered.set()
+        await setup.settle()
+        assert (setup.service.asked, setup.service.playing) == ([], [])
+        assert await setup.on_disk() == ["Track 1"]
+        assert setup.waiting == []
 
     with_setup(path, scenario)
 

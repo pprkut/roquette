@@ -11,6 +11,7 @@ import hashlib
 import json
 from collections.abc import Iterator, Mapping
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from threading import Thread
 from typing import Any
 from urllib.parse import parse_qsl
@@ -18,8 +19,9 @@ from urllib.parse import parse_qsl
 import pytest
 
 from roquette import __version__
+from roquette.__main__ import main
 from roquette.library.listens import ListenedTrack
-from roquette.scrobble import lastfm, login
+from roquette.scrobble import lastfm, login, setup
 from roquette.scrobble.http import Http, Response
 from roquette.scrobble.lastfm import Account, ApiError, Client, LastFm
 from roquette.scrobble.listenbrainz import ListenBrainz
@@ -31,6 +33,7 @@ from roquette.scrobble.service import (
     ScrobbleError,
     Unavailable,
 )
+from roquette.settings import ScrobblingSettings
 from roquette.settings.secrets import SecretError
 
 TRACK = ListenedTrack(
@@ -119,6 +122,9 @@ def test_listenbrainz_listen() -> None:
     bare = sent["payload"][1]["track_metadata"]
     assert "release_name" not in bare
     assert all(name.startswith(("media", "sub")) for name in bare["additional_info"])
+    # Short ones too, and it needs no connecting.
+    assert service.wants(Listen(TRACK._replace(length=5.0), 1000))
+    asyncio.run(service.connect())
     # What plays has no time.
     service.now_playing(TRACK)
     sent = json.loads(site.requests[2][1])
@@ -209,6 +215,8 @@ class FakeSecrets:
         self.attributes, self.secret = attributes, secret
 
     async def delete(self, attributes: Mapping[str, str]) -> bool:
+        if self.error is not None:
+            raise self.error
         found, self.secret = self.secret is not None, None
         return found
 
@@ -306,6 +314,8 @@ def test_lastfm_takes_no_short_tracks() -> None:
         (200, b"<html>", Unavailable),
         (200, {}, Unavailable),
         (200, {"scrobbles": []}, Unavailable),
+        (404, {}, Unavailable),
+        (403, {"error": "what"}, Unavailable),
     ],
 )
 def test_lastfm_errors(status: int, answer: Any, error: type[ScrobbleError]) -> None:
@@ -313,6 +323,12 @@ def test_lastfm_errors(status: int, answer: Any, error: type[ScrobbleError]) -> 
     with pytest.raises(error) as raised:
         service.submit([Listen(TRACK, 1000)])
     assert "the-se" not in str(raised.value)
+
+
+def test_lastfm_took_them_but_doesnt_say_which() -> None:
+    """They were taken: sending them again would be wrong."""
+    service = connected(FakeSite([(200, scrobbled(1))]))
+    assert service.submit([Listen(TRACK, 1), Listen(BARE, 2)]) == Answer()
 
 
 def test_lastfm_asked_too_often() -> None:
@@ -394,6 +410,109 @@ def test_login_given_up(
     assert login.login(client, secrets) == 1
     assert "has expired" in capsys.readouterr().err
     assert secrets.secret is None
+
+
+def test_login_without_a_token_or_a_session() -> None:
+    client = Client(ACCOUNT, FakeSite([(200, {}), (200, {"session": {}})]))
+    with pytest.raises(Unavailable, match="no token"):
+        client.token()
+    with pytest.raises(Unavailable, match="no session"):
+        client.session("t")
+
+
+class CommandLine:
+    """`roquette` with `site` for Last.fm and `secrets` for the wallet."""
+
+    def __init__(self, config: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.config = config
+        self.secrets = FakeSecrets(None)
+        self.site = FakeSite([])
+        monkeypatch.setattr(login, "Http", lambda: self.site)
+        monkeypatch.setattr(login, "SecretService", lambda: self.secrets)
+        monkeypatch.setattr("builtins.input", lambda prompt: "")
+
+    def configure(self, text: str) -> None:
+        with self.config.open("a", encoding="utf-8") as config:
+            config.write(text)
+
+    def login(self) -> int:
+        session = {"session": {"name": "someone", "key": "new"}}
+        self.site.answers = [(200, {"token": "t"}), (200, session)]
+        return main(["--lastfm-login"])
+
+
+@pytest.fixture
+def command_line(
+    beets_dir: Path, browser: list[str], monkeypatch: pytest.MonkeyPatch
+) -> CommandLine:
+    return CommandLine(beets_dir / "config.yaml", monkeypatch)
+
+
+def test_login_from_the_command_line(
+    command_line: CommandLine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No library is needed, only the config.
+    assert command_line.login() == 1
+    assert "lastfm.api_key and lastfm.api_secret aren't" in capsys.readouterr().err
+    command_line.configure("lastfm: {api_key: the-key, api_secret: the-secret}\n")
+    assert command_line.login() == 0
+    out = capsys.readouterr().out
+    assert "Connected to Last.fm as someone." in out
+    # Connected, but it's still off.
+    assert "Set roquette.scrobbling.lastfm" in out
+    assert command_line.secrets.secret == "new"
+    assert command_line.secrets.attributes == ACCOUNT.attributes
+    command_line.configure("roquette: {scrobbling: {lastfm: yes}}\n")
+    assert command_line.login() == 0
+    assert "Set roquette" not in capsys.readouterr().out
+
+    assert main(["--lastfm-logout"]) == 0
+    assert command_line.secrets.secret is None
+    assert "Removed" in capsys.readouterr().out
+    assert main(["--lastfm-logout"]) == 0
+    assert "isn't connected" in capsys.readouterr().out
+
+
+def test_login_without_a_wallet(
+    command_line: CommandLine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command_line.configure("lastfm: {api_key: the-key, api_secret: the-secret}\n")
+    command_line.secrets.error = SecretError("no wallet")
+    assert command_line.login() == 1
+    printed = capsys.readouterr()
+    assert "can't be kept: no wallet" in printed.err
+    assert "Connected" not in printed.out
+    assert main(["--lastfm-logout"]) == 1
+    assert "can't be removed: no wallet" in capsys.readouterr().err
+
+
+def test_login_with_a_wrong_setting(
+    command_line: CommandLine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command_line.configure("roquette: {scrobbling: {lastfm: yes}}\n")
+    assert command_line.login() == 1
+    assert "needs lastfm.api_key" in capsys.readouterr().err
+    assert command_line.site.requests == []
+
+
+# The services the settings turn on
+
+
+def test_services() -> None:
+    def names(settings: ScrobblingSettings) -> list[tuple[str, str]]:
+        return [(service.name, file) for service, file in setup.services(settings)]
+
+    known = {
+        "listenbrainz_token": "t",
+        "lastfm_api_key": "k",
+        "lastfm_api_secret": "s",
+    }
+    listenbrainz = ("ListenBrainz", "listens-listenbrainz")
+    last_fm = ("Last.fm", "listens-lastfm")
+    assert names(ScrobblingSettings(False, False, **known)) == []
+    assert names(ScrobblingSettings(True, False, **known)) == [listenbrainz]
+    assert names(ScrobblingSettings(False, True, **known)) == [last_fm]
+    assert names(ScrobblingSettings(True, True, **known)) == [listenbrainz, last_fm]
 
 
 def test_an_api_error_has_its_number() -> None:

@@ -104,3 +104,8 @@ def test_daemon_thread() -> None:
     assert not dropped.done()
     with pytest.raises(RuntimeError):
         thread.submit(fail)
+    # Waiting is possible, as with any executor.
+    other = DaemonThread("another")
+    other.submit(threading.current_thread)
+    other.shutdown(wait=True)
+    assert "another" not in [t.name for t in threading.enumerate()]

@@ -4,15 +4,18 @@
 """The Secret Service's client, on a bus and a service of the tests' own."""
 
 import asyncio
+import os
+import signal
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 import pytest
-from dbus_fast import DBusError
+from dbus_fast import DBusError, Message
 from dbus_fast.aio import MessageBus
 from dbus_fast.annotations import DBusSignature
 from dbus_fast.service import ServiceInterface, dbus_method, dbus_signal
 
+from roquette.settings import secrets as module
 from roquette.settings.secrets import (
     BUS_NAME,
     COLLECTION,
@@ -46,6 +49,8 @@ class Keyring:
         # Whether the user unlocks it when asked.
         self.dismisses = False
         self.prompts = 0
+        # Prompts and calls it leaves without an answer.
+        self.ignores = False
 
     def prompt(self) -> str:
         """The path of a prompt that unlocks it."""
@@ -63,6 +68,8 @@ class Prompt(ServiceInterface):
     @dbus_method()
     def Prompt(self, window: Str) -> None:
         keyring = self.keyring
+        if keyring.ignores:
+            return
         if not keyring.dismisses:
             keyring.locked = False
         asyncio.get_running_loop().call_later(0.01, self.Completed, keyring.dismisses)
@@ -150,7 +157,9 @@ class Service(ServiceInterface):
         return [[], self.keyring.prompt()]
 
     @dbus_method()
-    def ReadAlias(self, name: Str) -> Path:
+    async def ReadAlias(self, name: Str) -> Path:
+        if self.keyring.ignores:
+            await asyncio.sleep(60)
         return WALLET if self.keyring.has_default else "/"
 
 
@@ -213,6 +222,46 @@ def test_no_default_keyring(bus_address: str) -> None:
         keyring.has_default = False
         with pytest.raises(SecretError, match="no default"):
             await secrets.set(MINE, "Roquette", "secret")
+
+    with_keyring(bus_address, scenario)
+
+
+def test_no_answer(bus_address: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "TIMEOUT", 0.2)
+
+    async def scenario(keyring: Keyring, secrets: SecretService) -> None:
+        keyring.ignores = True
+        with pytest.raises(SecretError, match="doesn't answer"):
+            await secrets.set(MINE, "Roquette", "secret")
+
+    with_keyring(bus_address, scenario)
+
+
+def test_the_bus_ends_during_a_prompt(bus_address: str) -> None:
+    """At the end of the session: it isn't waited for forever."""
+
+    async def scenario(keyring: Keyring, secrets: SecretService) -> None:
+        reply = await keyring.bus.call(
+            Message(
+                destination="org.freedesktop.DBus",
+                path="/org/freedesktop/DBus",
+                interface="org.freedesktop.DBus",
+                member="GetConnectionUnixProcessID",
+                signature="s",
+                body=["org.freedesktop.DBus"],
+            )
+        )
+        daemon = reply.body[0]
+        await secrets.set(MINE, "Roquette", "secret")
+        keyring.locked = keyring.ignores = True
+        waiting = asyncio.ensure_future(secrets.get(MINE))
+        while not keyring.prompts:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.1)
+        assert not waiting.done()
+        os.kill(daemon, signal.SIGTERM)
+        with pytest.raises(SecretError, match="session bus is gone"):
+            await waiting
 
     with_keyring(bus_address, scenario)
 
