@@ -132,6 +132,58 @@ def test_settings_that_cannot_be_used(
     assert smart in config.smart_error and bool(smart) == bool(config.smart_error)
 
 
+def test_the_files_beets_makes(library: Library, beets_dir: Path) -> None:
+    """In the directory of the saved ones: those it does make aren't
+    listed, nor saved over; those that only could be its are."""
+    enable(beets_dir, "playlist, smartplaylist")
+    directory = beets_dir / "lists"
+    # `beet splupdate` takes a relative one as relative to where it runs.
+    add_config(
+        beets_dir,
+        f"playlist:\n  playlist_dir: {directory}\n"
+        "smartplaylist:\n"
+        f"  playlist_dir: {directory}\n"
+        "  output: extm3u\n"
+        "  playlists:\n"
+        "    - {name: 'New?.m3u', query: ''}\n"
+        "    - {name: '.a%upper{b}: c.m3u', query: ''}\n"
+        "    - {name: 'By $artist.m3u', query: ''}\n"
+        "    - {name: '$title.m3u8', query: ''}\n"
+        "replace:\n"
+        "  '[\\?:]': '-'\n"
+        "  '^\\.': _\n",
+    )
+    beet(beets_dir, "splupdate")
+    made = {path.name for path in directory.iterdir()}
+    assert {"New-.m3u", "_aB- c.m3u", "By Pink Floyd.m3u", "Xtal.m3u8"} <= made
+    config = read_config().playlists
+    assert config.smart_error == ""
+    assert files.list_playlists(config) == []
+    for name in ("New-", "By Pink Floyd"):
+        with pytest.raises(PlaylistError, match="is a smart playlist's file"):
+            files.write(config, name, [])
+    with pytest.raises(PlaylistError, match="is a smart playlist's file"):
+        files.replace(config, directory / "By Pink Floyd.m3u", [])
+    # Saved here, also once they're empty; not like one of them.
+    path, _ = files.write(config, "By Me", [(b"/a.flac", True)])
+    files.write(config, "By Nobody", [])
+    (directory / "Other.m3u").write_text("a.flac\n")
+    found = [playlist.title for playlist in files.list_playlists(config)]
+    assert found == ["By Me", "By Nobody", "Other"]
+    files.replace(config, path, [(b"/b.flac", False)])
+    assert entries(config, path) == [Row(b"/b.flac", False)]
+
+
+def test_a_replacement_that_cannot_be_used(beets_dir: Path) -> None:
+    add_config(
+        beets_dir,
+        "smartplaylist:\n  playlist_dir: .\n  playlists: [{name: a}]\n"
+        "replace: {'(': ''}\n",
+    )
+    config = read_config().playlists
+    assert "replace" in config.smart_error and len(config.smart) == 1
+
+
 # The files
 
 

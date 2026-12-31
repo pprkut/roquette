@@ -109,7 +109,7 @@ def list_playlists(config: PlaylistsConfig) -> list[SavedPlaylist]:
         raise PlaylistError(
             f"the playlists can't be read: {error.strerror} ({config.directory})"
         ) from error
-    paths = [path for path in paths if path not in config.generated]
+    paths = [path for path in paths if not _is_generated(config, path)]
     stems = [without_suffix(path.name) for path in paths]
     found = [
         SavedPlaylist(_shown(path.name if stems.count(stem) > 1 else stem), path)
@@ -124,6 +124,23 @@ def _is_file(entry: os.DirEntry[str]) -> bool:
     except OSError:
         # A link to itself, say: that one can't be read, the others can.
         return False
+
+
+def _is_generated(config: PlaylistsConfig, path: Path) -> bool:
+    """Whether beets makes the file, of a smart playlist, and will replace
+    it. If the smart one's name has fields, the user's own may look the
+    same: beets' has entries, and none has a `TAG`."""
+    if path in config.generated:
+        return True
+    if not any(like.fullmatch(str(path)) for like in config.generated_like):
+        return False
+    try:
+        lines = path.read_bytes().removeprefix(BOM).splitlines()
+    except OSError:
+        return False
+    if any(line.startswith(TAG.encode()) for line in lines):
+        return False
+    return any(line.strip() and not line.startswith(b"#") for line in lines)
 
 
 def last_changed(config: PlaylistsConfig) -> list[SavedPlaylist]:
@@ -248,7 +265,7 @@ def file_of(config: PlaylistsConfig, name: str) -> Path:
     names = dict.fromkeys([name.strip(), *(stem + suffix for suffix in SUFFIXES)])
     paths = [config.directory / n for n in names if n != stem]
     path = next((p for p in paths if p.exists()), config.directory / f"{stem}.m3u")
-    if path in config.generated:
+    if _is_generated(config, path):
         raise PlaylistError(f"“{stem}” is a smart playlist's file")
     return path
 
@@ -276,7 +293,7 @@ def replace(
 ) -> Written:
     """As `write`, over the playlist at `path`: a name may be another
     one's too (`file_of`)."""
-    if path in config.generated:
+    if _is_generated(config, path):
         raise PlaylistError(f"“{title_of(path)}” is a smart playlist's file")
     rows, left_out = _new_rows(config, files)
     _save(path, data_of(rows, (), ()))
