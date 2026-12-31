@@ -18,7 +18,9 @@ Modules are lazy: one is created (and its code imported, by its
 `create`) when it's first shown. Only the module shown gets updates; a
 hidden one gets what changed meanwhile (the collection, its context)
 when it's shown again, and drops its caches once it has been hidden for
-`DROP_AFTER` seconds. There's no Slint here.
+`DROP_AFTER` seconds. A module may show another one beside it
+(`Services.show_beside`), which then counts as shown too. There's no
+Slint here.
 """
 
 import asyncio
@@ -171,6 +173,11 @@ class Services:
         """Keep the module's context at `context` (None: follow again)."""
         self._host.pin(self._module, context)
 
+    def show_beside(self, other: str | None) -> "Module | None":
+        """Show the module `other`, made if need be, in the view of this
+        one, whenever this one is shown; None: no longer."""
+        return self._host.show_beside(self._module, other)
+
 
 class Module:
     """A module of the main view; the UI's subclasses bind a view model
@@ -241,6 +248,8 @@ class ModuleHost:
         self._follows: dict[str, Follow] = {}
         self._pinned: dict[str, Context] = {}
         self._drops: dict[str, asyncio.TimerHandle] = {}
+        # The module each one shows beside it.
+        self._beside: dict[str, str] = {}
 
     @property
     def ids(self) -> list[str]:
@@ -288,15 +297,20 @@ class ModuleHost:
             raise ValueError(f"no module {module!r}")
         if module == self._current:
             return
-        previous = self._modules.get(self._current)
+        before = self._visible
         self._current = module
-        if previous is not None:
-            previous.hidden()
-            self._schedule_drop(previous)
-        drop = self._drops.pop(module, None)
-        if drop is not None:
-            drop.cancel()
-        self._update_shown(shown=True)
+        self._visible_changed(before)
+
+    def show_beside(self, module: str, other: str | None) -> Module | None:
+        if other is not None and (other not in self.ids or other == module):
+            raise ValueError(f"no module {other!r} to show beside {module!r}")
+        before = self._visible
+        if other is None:
+            self._beside.pop(module, None)
+        else:
+            self._beside[module] = other
+        self._visible_changed(before)
+        return self._modules.get(other) if other is not None else None
 
     def close(self) -> None:
         for drop in self._drops.values():
@@ -354,13 +368,36 @@ class ModuleHost:
             return follow
         return next(i.follows for i in self.infos if i.id == module)
 
-    def _update_shown(self, shown: bool = False) -> None:
-        """Make the module shown if it isn't yet, and tell it what
-        changed since it was last told."""
+    @property
+    def _visible(self) -> list[str]:
+        """The module shown, and the one beside it."""
+        beside = self._beside.get(self._current)
+        return [self._current] if beside is None else [self._current, beside]
+
+    def _visible_changed(self, before: list[str]) -> None:
+        now = self._visible
+        for name in before:
+            module = self._modules.get(name)
+            if name not in now and module is not None:
+                module.hidden()
+                self._schedule_drop(name, module)
+        for name in now:
+            if name not in before:
+                drop = self._drops.pop(name, None)
+                if drop is not None:
+                    drop.cancel()
+                self._update(name, shown=True)
+
+    def _update_shown(self) -> None:
+        for name in self._visible:
+            self._update(name)
+
+    def _update(self, name: str, *, shown: bool = False) -> None:
+        """Make the module if it isn't yet, and tell it what changed since
+        it was last told."""
         collection = self._collection
         if collection is None or self._library is None:
             return
-        name = self._current
         module = self._modules.get(name)
         if module is None:
             info = next(i for i in self.infos if i.id == name)
@@ -370,12 +407,15 @@ class ModuleHost:
         if self._seen_collection.get(name) is not collection:
             self._seen_collection[name] = collection
             module.collection_changed(collection)
-        self._update_context()
+        self._update_context_of(name)
         if shown:
             module.shown()
 
     def _update_context(self) -> None:
-        name = self._current
+        for name in self._visible:
+            self._update_context_of(name)
+
+    def _update_context_of(self, name: str) -> None:
         module = self._modules.get(name)
         if module is None:
             return
@@ -385,8 +425,7 @@ class ModuleHost:
         self._seen_context[name] = context
         module.context_changed(context)
 
-    def _schedule_drop(self, module: Module) -> None:
-        name = next(n for n, m in self._modules.items() if m is module)
+    def _schedule_drop(self, name: str, module: Module) -> None:
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -394,7 +433,7 @@ class ModuleHost:
 
         def drop() -> None:
             self._drops.pop(name, None)
-            if name != self._current:
+            if name not in self._visible:
                 module.drop_caches()
                 trim()
 

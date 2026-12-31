@@ -113,7 +113,21 @@ class Setup:
                 (ids, pinned)
             ),
             select=self.selected.append,
+            show_beside=self._show_beside,
         )
+        # The module shown beside another one: the tree, made once.
+        self.beside: TreeModule | None = None
+        self.tree: TreeModule | None = None
+
+    def _show_beside(self, other: str | None) -> "TreeModule | None":
+        if other is not None and self.tree is None:
+            from roquette.ui.modules.tree import create
+
+            assert other == "tree"
+            self.tree = create(self.services, self.ui)
+            self.tree.collection_changed(self.collection)
+        self.beside = self.tree if other is not None else None
+        return self.beside
 
 
 def run(main: Callable[[Setup], Awaitable[None]]) -> None:

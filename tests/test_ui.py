@@ -149,7 +149,9 @@ def stub_window() -> SimpleNamespace:
             query="", columns=1, visible_height=0.0, content_y=0.0
         ),
         ReleaseTracks=SimpleNamespace(reveal=0),
-        PlaylistsModule=SimpleNamespace(naming=False, save_name="", notice=""),
+        PlaylistsModule=SimpleNamespace(
+            naming=False, save_name="", notice="", can_edit=False, editing=False
+        ),
         PlaylistTracks=SimpleNamespace(reveal=0, content_y=0.0, current=-1),
         Transport=SimpleNamespace(),
         Playlist=SimpleNamespace(reveal=0, centre=0),

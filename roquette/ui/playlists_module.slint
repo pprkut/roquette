@@ -7,6 +7,7 @@ import { AutoscrollTimer } from "autoscroll.slint";
 import { AddButtons, Tab } from "controls.slint";
 import { Splitter } from "splitter.slint";
 import { EntryList, PlaylistRow } from "entry_list.slint";
+import { TreeView } from "tree_module.slint";
 
 // The Playlists module's interface to roquette/ui/modules/playlists.py.
 export global PlaylistsModule {
@@ -20,12 +21,14 @@ export global PlaylistsModule {
     in property <int> current: -1;
     in property <string> message;
     in-out property <length> list-width: 220px;
+    // The tree's, while a playlist is edited.
+    in-out property <length> tree-width: 360px;
     callback select(index: int);
     callback activate(index: int);
     // "up", "down", "page-up", "page-down", "home", "end".
     callback navigate(key: string, page: int);
     // "play" in the live playlist's place, "append" to it, "play-next",
-    // or "save": the live playlist over the saved one.
+    // "edit", or "save": the live playlist over the saved one.
     callback menu(index: int, action: string);
     pure callback drag-data(index: int, title: string) -> data-transfer;
 
@@ -36,6 +39,17 @@ export global PlaylistsModule {
     in property <bool> failed;
     // "play", "append" or "play-next": all of its tracks.
     callback add(action: string);
+
+    // Editing it: whether it can be, and is; what can be undone, and done
+    // again.
+    in property <bool> can-edit;
+    in property <bool> editing;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    callback edit();
+    callback undo();
+    callback redo();
+    callback done();
 
     // Saving the live playlist: whether it can be, the name typed, whether
     // the field for it is to have the focus.
@@ -63,6 +77,7 @@ export global PlaylistTracks {
     in property <bool> can-rate;
     in property <bool> menu-on-row;
     in property <bool> can-play;
+    in property <bool> can-unpin;
     // Kept while another module is shown.
     in-out property <length> content-y;
     callback press(row: int, ctrl: bool, shift: bool);
@@ -74,7 +89,8 @@ export global PlaylistTracks {
     callback activate(row: int);
     callback navigate(key: string, page: int, shift: bool);
     // "play", "play-next", "append" to the live playlist, or
-    // "add-to-playlist".
+    // "add-to-playlist"; while it's edited "remove", "use-best", "move-up"
+    // and "move-down" too.
     callback act(action: string);
     pure callback drag-data(row: int, key: int, title: string) -> data-transfer;
     pure callback drop-row(position: float) -> int;
@@ -136,6 +152,13 @@ component PlaylistItem inherits Rectangle {
                 }
             }
             if root.saved: MenuSeparator { }
+            if root.saved: MenuItem {
+                title: "Edit";
+                enabled: PlaylistsModule.can-save;
+                activated => {
+                    root.menu("edit");
+                }
+            }
             if root.saved: MenuItem {
                 title: "Save the Active Playlist Here…";
                 enabled: PlaylistsModule.can-save;
@@ -242,32 +265,90 @@ component PlaylistList inherits FocusScope {
     }
 }
 
-// Beets' playlists, and the tracks of the one selected.
-export component PlaylistsView inherits Rectangle {
-    function take-name() {
-        if PlaylistsModule.naming && PlaylistsModule.can-save {
+// The name to save the live playlist under. Escape leaves the field, and
+// what was typed in it.
+component SaveField inherits FocusScope {
+    callback left();
+
+    function take-focus() {
+        if PlaylistsModule.naming {
             name.focus();
+            PlaylistsModule.naming = false;
         }
-        PlaylistsModule.naming = false;
     }
 
     property <bool> naming: PlaylistsModule.naming;
     changed naming => {
-        if self.naming {
-            self.take-name();
-        }
+        self.take-focus();
     }
     init => {
-        if PlaylistsModule.naming && PlaylistsModule.can-save {
-            name.focus();
+        self.take-focus();
+    }
+
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            PlaylistsModule.save-name = "";
+            root.left();
+            return accept;
+        }
+        reject
+    }
+
+    name := LineEdit {
+        width: 100%;
+        enabled: PlaylistsModule.tab == "saved";
+        placeholder-text: "Save the active playlist as…";
+        text <=> PlaylistsModule.save-name;
+        accepted(text) => {
+            PlaylistsModule.save(text);
+        }
+    }
+}
+
+// Beets' playlists, and the tracks of the one selected; while it's edited,
+// the library's tree in the place of the playlists.
+export component PlaylistsView inherits FocusScope {
+    // The playlists aren't there while one is edited.
+    function focus-list() {
+        if PlaylistsModule.editing {
+            tracks.focus();
         } else {
             list.focus();
         }
-        PlaylistsModule.naming = false;
+    }
+
+    property <bool> editing: PlaylistsModule.editing;
+    changed editing => {
+        // The tree takes it itself.
+        if !self.editing {
+            self.focus-list();
+        }
+    }
+
+    // What neither the tree nor the tracks have a use for.
+    key-pressed(event) => {
+        if !PlaylistsModule.editing || !event.modifiers.control || event.modifiers.alt {
+            return reject;
+        }
+        if event.text == "z" && !event.modifiers.shift {
+            PlaylistsModule.undo();
+        } else if event.text == "y" || event.text == "Z" || event.text == "z" {
+            PlaylistsModule.redo();
+        } else {
+            return reject;
+        }
+        accept
+    }
+
+    init => {
+        // The field for a name takes it itself, as does the tree.
+        if !PlaylistsModule.naming && !PlaylistsModule.editing {
+            list.focus();
+        }
     }
 
     VerticalLayout {
-        HorizontalLayout {
+        if !PlaylistsModule.editing: HorizontalLayout {
             padding: 6px;
             spacing: 6px;
 
@@ -276,7 +357,7 @@ export component PlaylistsView inherits Rectangle {
                 selected: PlaylistsModule.tab == "saved";
                 clicked => {
                     PlaylistsModule.show-tab("saved");
-                    list.focus();
+                    root.focus-list();
                 }
             }
 
@@ -285,7 +366,7 @@ export component PlaylistsView inherits Rectangle {
                 selected: PlaylistsModule.tab == "smart";
                 clicked => {
                     PlaylistsModule.show-tab("smart");
-                    list.focus();
+                    root.focus-list();
                 }
             }
 
@@ -293,28 +374,11 @@ export component PlaylistsView inherits Rectangle {
                 horizontal-stretch: 1;
             }
 
-            // Escape leaves the field, and what was typed in it.
-            FocusScope {
+            SaveField {
                 visible: PlaylistsModule.tab == "saved" && PlaylistsModule.can-save;
                 width: 260px;
-
-                capture-key-pressed(event) => {
-                    if event.text == Key.Escape {
-                        PlaylistsModule.save-name = "";
-                        list.focus();
-                        return accept;
-                    }
-                    reject
-                }
-
-                name := LineEdit {
-                    width: 100%;
-                    enabled: PlaylistsModule.tab == "saved";
-                    placeholder-text: "Save the active playlist as…";
-                    text <=> PlaylistsModule.save-name;
-                    accepted(text) => {
-                        PlaylistsModule.save(text);
-                    }
+                left => {
+                    root.focus-list();
                 }
             }
 
@@ -328,7 +392,7 @@ export component PlaylistsView inherits Rectangle {
             }
         }
 
-        Rectangle {
+        if !PlaylistsModule.editing: Rectangle {
             height: 1px;
             background: Theme.separator;
         }
@@ -336,14 +400,28 @@ export component PlaylistsView inherits Rectangle {
         HorizontalLayout {
             vertical-stretch: 1;
 
-            list := PlaylistList {
-                width: PlaylistsModule.list-width;
+            Rectangle {
+                width: PlaylistsModule.editing ? PlaylistsModule.tree-width : PlaylistsModule.list-width;
+                clip: true;
+
+                list := PlaylistList {
+                    visible: !PlaylistsModule.editing;
+                }
+
+                if PlaylistsModule.editing: TreeView { }
             }
 
-            Splitter {
+            if !PlaylistsModule.editing: Splitter {
                 width: 6px;
                 size <=> PlaylistsModule.list-width;
                 max-size: 400px;
+            }
+
+            if PlaylistsModule.editing: Splitter {
+                width: 6px;
+                size <=> PlaylistsModule.tree-width;
+                min-size: 200px;
+                max-size: 600px;
             }
 
             VerticalLayout {
@@ -371,10 +449,49 @@ export component PlaylistsView inherits Rectangle {
                         opacity: PlaylistsModule.failed ? 1 : Theme.dim;
                     }
 
-                    AddButtons {
+                    if !PlaylistsModule.editing: AddButtons {
                         plays: true;
                         add(action) => {
                             PlaylistsModule.add(action);
+                        }
+
+                        Button {
+                            visible: PlaylistsModule.can-edit;
+                            text: "Edit";
+                            enabled: self.visible;
+                            clicked => {
+                                PlaylistsModule.edit();
+                            }
+                        }
+                    }
+
+                    if PlaylistsModule.editing: HorizontalLayout {
+                        alignment: start;
+                        padding-top: 6px;
+                        spacing: 6px;
+
+                        Button {
+                            text: "Done";
+                            primary: true;
+                            clicked => {
+                                PlaylistsModule.done();
+                            }
+                        }
+
+                        Button {
+                            text: "Undo";
+                            enabled: PlaylistsModule.can-undo;
+                            clicked => {
+                                PlaylistsModule.undo();
+                            }
+                        }
+
+                        Button {
+                            text: "Redo";
+                            enabled: PlaylistsModule.can-redo;
+                            clicked => {
+                                PlaylistsModule.redo();
+                            }
                         }
                     }
                 }
@@ -395,6 +512,9 @@ export component PlaylistsView inherits Rectangle {
                     can-rate: PlaylistTracks.can-rate;
                     menu-on-row: PlaylistTracks.menu-on-row;
                     can-play: PlaylistTracks.can-play;
+                    can-unpin: PlaylistTracks.can-unpin;
+                    editable: PlaylistsModule.editing;
+                    empty-text: PlaylistsModule.editing ? "Drag tracks here, or double-click them in the tree" : "";
                     press(row, ctrl, shift) => {
                         PlaylistTracks.press(row, ctrl, shift);
                     }
@@ -459,7 +579,7 @@ export component PlaylistsView inherits Rectangle {
                 text: PlaylistsModule.confirm;
                 clicked => {
                     PlaylistsModule.answer(true);
-                    list.focus();
+                    root.focus-list();
                 }
             }
 
@@ -467,7 +587,7 @@ export component PlaylistsView inherits Rectangle {
                 text: "Cancel";
                 clicked => {
                     PlaylistsModule.answer(false);
-                    list.focus();
+                    root.focus-list();
                 }
             }
         }

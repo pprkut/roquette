@@ -234,8 +234,51 @@ def test_a_hidden_module_drops_its_caches_after_a_while(
     asyncio.run(main())
 
 
+def test_a_module_beside_another(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        host, logs, made = make_host(drop_after=0.05)
+        monkeypatch.setattr("roquette.modules.host.trim", lambda: None)
+
+        def last(name: str) -> tuple[str, Any]:
+            return logs[name][-1]
+
+        host.open(LIBRARY, cast(Any, "first"))
+        module = host.module("a")
+        assert isinstance(module, Recorder)
+        assert module.services.show_beside("b") is host.module("b")
+        assert host.current == "a" and host.shown is module
+        assert logs["b"] == [
+            ("collection", "first"),
+            ("context", None),
+            ("shown", None),
+        ]
+        # It gets the updates, too, and keeps its caches.
+        host.set_collection(cast(Any, "second"))
+        assert last("a") == last("b") == ("collection", "second")
+        host.select(Context(track=1))
+        assert last("a") == last("b") == ("context", Context(track=1))
+        # Shown on its own, it was there all along.
+        host.show("b")
+        assert last("a")[0] == "hidden"
+        assert last("b") == ("context", Context(track=1))
+        host.show("a")
+        assert last("a")[0] == "shown"
+        assert module.services.show_beside(None) is None
+        assert last("b")[0] == "hidden"
+        await asyncio.sleep(0.1)
+        assert last("b")[0] == "dropped"
+        assert ("dropped", None) not in logs["a"]
+        assert made == ["a", "b"]
+        host.close()
+
+    asyncio.run(main())
+
+
 def test_unknown_modules() -> None:
     host, _, _ = make_host()
+    for other in ("a", "c"):
+        with pytest.raises(ValueError, match="no module"):
+            host.show_beside("a", other)
     with pytest.raises(ValueError, match="no module"):
         host.show("c")
     with pytest.raises(RuntimeError, match="isn't open"):

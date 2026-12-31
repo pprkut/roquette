@@ -13,6 +13,10 @@ playlist has already. The context menu and the buttons above its tracks
 add it to the live playlist, and it can be dragged there, as the rows of
 its tracks (`roquette.ui.saved_playlist`).
 
+A saved playlist can be edited (`roquette.ui.playlist_editing`): the
+library's tree, the Tree module's, takes the place of the lists then.
+Tracks are dragged from it, or added at the end with a double-click.
+
 The live playlist is saved under a name, or over one of the saved ones,
 which is asked about first.
 """
@@ -20,7 +24,7 @@ which is asked about first.
 import asyncio
 import contextlib
 from collections.abc import Callable, Coroutine, Sequence
-from typing import Any
+from typing import Any, cast
 
 import slint
 
@@ -40,9 +44,12 @@ from roquette.playlists.contents import Contents
 from roquette.playlists.files import PlaylistExists, SavedPlaylist, Written
 from roquette.playlists.watch import PlaylistsWatch
 from roquette.queue.playlist import Entry
+from roquette.queue.versions import Versions
 from roquette.ui.modules import DraggedLater, DraggedTracks, ModuleUi
+from roquette.ui.playlist_editing import PlaylistEditing
 from roquette.ui.reading import read_until
 from roquette.ui.saved_playlist import SavedPlaylistView
+from roquette.ui.tree_rows import TreeRows
 
 
 def create(services: Services, ui: ModuleUi) -> "PlaylistsModule":
@@ -76,6 +83,13 @@ class PlaylistsModule(Module):
         self._error = ""
         self._watch: PlaylistsWatch | None = None
         self._hidden = False
+        # The playlist edited is the one shown; the one to be edited once
+        # it's read. And all that were edited since roquette was started:
+        # what's done last may still be on its way.
+        self._editing: PlaylistEditing | None = None
+        self._to_edit: Playlist | None = None
+        self._edited: list[PlaylistEditing] = []
+        self._tree: TreeRows | None = None
         # What the question asked is about, done once it's confirmed.
         self._confirmed: Callable[[], None] | None = None
         self._titles: list[str] | None = None
@@ -94,6 +108,10 @@ class PlaylistsModule(Module):
         v.add = lambda action: self._add(self.playlists.selected, action)
         v.save = self._save
         v.answer = self._answer
+        v.edit = self._edit
+        v.undo = lambda: self._editing and self._editing.undo()
+        v.redo = lambda: self._editing and self._editing.redo()
+        v.done = self._stop_editing
         self._show_list()
 
     # The host's
@@ -109,9 +127,12 @@ class PlaylistsModule(Module):
             # The files may have changed meanwhile.
             self._hidden = False
             self._reload()
+            self._tree_adds(self._editing is not None)
 
     def hidden(self) -> None:
         self._hidden = True
+        # On its own, it's the live playlist's again.
+        self._tree_adds(False)
         self._stop_watching()
 
     def drop_caches(self) -> None:
@@ -127,6 +148,8 @@ class PlaylistsModule(Module):
         self._stop_watching()
         for task in self._tasks:
             task.cancel()
+        for editing in self._edited:
+            editing.close()
         self.tracks.close()
 
     def prepare_autoscroll(self) -> None:
@@ -144,6 +167,7 @@ class PlaylistsModule(Module):
 
     def save_live(self) -> None:
         """Ask for the name to save the live playlist under."""
+        self._stop_editing()
         self._show_tab(Tab.SAVED)
         if self.view.can_save:
             self.view.naming = True
@@ -224,6 +248,7 @@ class PlaylistsModule(Module):
 
     def _selection_changed(self, before: Playlist | None) -> None:
         self.view.current = self.playlists.current
+        self._to_edit = None
         if not self.playlists.is_selected(before):
             self._answer(False)
             self._notice("")
@@ -242,7 +267,9 @@ class PlaylistsModule(Module):
             self._spawn(self._show(playlist, self._reads))
 
     def _show_nothing(self, playlist: Playlist | None, error: str = "") -> None:
+        self._stop_editing()
         self._shown = None
+        self.view.can_edit = False
         self.tracks.show(Contents([]), {})
         self.view.title = playlist.title if playlist is not None else ""
         self.view.status = error
@@ -252,6 +279,8 @@ class PlaylistsModule(Module):
         def wanted() -> bool:
             return number == self._reads
 
+        editing = self._editing
+        writes = editing.writes if editing is not None else 0
         try:
             contents = await self._read(playlist, wanted)
         except (LibraryError, QueryError) as error:
@@ -262,14 +291,26 @@ class PlaylistsModule(Module):
         if contents is None or collection is None or not wanted():
             return
         self.view.title = playlist.title
-        self.view.status = summary(collection, contents)
         self.view.failed = False
+        if self._editing is not None:
+            if self._editing is not editing:
+                # From before it was edited.
+                self._read_selected(again=True)
+            elif self._editing.read_again(contents, writes):
+                self._show_edited()
+            return
+        self.view.status = summary(collection, contents)
         if self._shown is not None:
             # The same playlist, or it would have been cleared.
             self.tracks.show_again(contents, collection.versions)
         else:
             self.tracks.show(contents, collection.versions)
         self._shown = playlist
+        self.view.can_edit = (
+            contents.file is not None and self.services.library.writable
+        )
+        if self._to_edit == playlist:
+            self._edit()
 
     async def _read(
         self, playlist: Playlist, wanted: Callable[[], bool]
@@ -291,6 +332,68 @@ class PlaylistsModule(Module):
             return await read_until(read, wanted)
         except Stopped:
             return None
+
+    # Editing
+
+    def _edit(self) -> None:
+        """Edit the saved playlist shown."""
+        playlist, contents = self._shown, self.tracks.contents
+        self._to_edit = None
+        if self._editing is not None or not self.view.can_edit:
+            return
+        assert isinstance(playlist, SavedPlaylist)
+        self._answer(False)
+        self._notice("")
+        editing = PlaylistEditing(
+            self.services.library, playlist, contents, self._versions
+        )
+        editing.changed = self._show_edited
+        editing.failed = lambda message: self._notice(message, failed=True)
+        editing.outdated = lambda: self._read_selected(again=True)
+        self._edited = [e for e in self._edited if e.busy] + [editing]
+        self._editing = editing
+        self.tracks.edit(editing)
+        self._show_steps()
+        self._tree = cast(TreeRows, self.services.show_beside("tree"))
+        self._tree_adds(True)
+        self.view.editing = True
+
+    def _versions(self) -> Versions:
+        return self.collection.versions if self.collection is not None else {}
+
+    def _show_edited(self) -> None:
+        editing, collection = self._editing, self.collection
+        assert editing is not None and collection is not None
+        contents = editing.editor.contents
+        self.tracks.changed(contents, collection.versions)
+        self.view.status = summary(collection, contents)
+        self._show_steps()
+
+    def _show_steps(self) -> None:
+        assert self._editing is not None
+        self.view.can_undo = self._editing.editor.can_undo
+        self.view.can_redo = self._editing.editor.can_redo
+
+    def _stop_editing(self) -> None:
+        editing, self._editing = self._editing, None
+        if editing is None:
+            return
+        editing.leave()
+        self.tracks.edit(None)
+        self.view.editing = False
+        self._tree_adds(False)
+        self.services.show_beside(None)
+
+    def _tree_adds(self, adds: bool) -> None:
+        """Whether a double-click in the tree adds to the playlist
+        edited."""
+        if self._tree is not None:
+            self._tree.on_activate = self._add_from_tree if adds else None
+
+    def _add_from_tree(self, tracks: DraggedTracks) -> None:
+        if self._editing is not None:
+            self._notice("")
+            self._editing.insert(tracks, None)
 
     # To the live playlist
 
@@ -341,7 +444,12 @@ class PlaylistsModule(Module):
     def _menu(self, place: int, action: str) -> None:
         self._select(place)
         selected = self.playlists.selected
-        if action != "save":
+        if action == "edit":
+            # Once it's read, if it isn't yet.
+            self._to_edit = selected
+            if selected == self._shown:
+                self._edit()
+        elif action != "save":
             self._add(selected, action)
         elif isinstance(selected, SavedPlaylist):
             # With its suffix: there may be another one with its name.

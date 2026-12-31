@@ -46,6 +46,11 @@ class PlaylistExists(PlaylistError):
     """There is a playlist with the name, not to be replaced unasked."""
 
 
+class PlaylistChanged(PlaylistError):
+    """The file isn't what it was when it was read: another program wrote
+    it, and what's to be saved is from before."""
+
+
 class SavedPlaylist(NamedTuple):
     # The file's name without its suffix; with it if another one has the
     # same without.
@@ -183,21 +188,25 @@ def _line(config: PlaylistsConfig, path: bytes) -> str | None:
     return os.fsdecode(line)
 
 
+def new_row(config: PlaylistsConfig, path: bytes, pinned: bool) -> Row | None:
+    """The row for a file (absolute); None if it can't be written in an
+    M3U file."""
+    line = _line(config, path)
+    return Row(path, pinned, (os.fsencode(line),)) if line is not None else None
+
+
 def _new_rows(
     config: PlaylistsConfig, files: Iterable[tuple[bytes, bool]]
 ) -> tuple[list[Row], int]:
     """The rows for the files (absolute), each pinned or not, and how many
     had to be left out."""
-    found = [(path, pinned, _line(config, path)) for path, pinned in files]
-    rows = [
-        Row(path, pinned, (os.fsencode(line),))
-        for path, pinned, line in found
-        if line is not None
-    ]
+    found = [new_row(config, path, pinned) for path, pinned in files]
+    rows = [row for row in found if row is not None]
     return rows, len(found) - len(rows)
 
 
-def _data(rows: Iterable[Row], head: Sequence[bytes], tail: Sequence[bytes]) -> bytes:
+def data_of(rows: Iterable[Row], head: Sequence[bytes], tail: Sequence[bytes]) -> bytes:
+    """What a file with the rows has."""
     lines = [*(head or [HEADER.encode()])]
     for _, pinned, (*above, line) in rows:
         lines += above
@@ -244,7 +253,7 @@ def write(
         raise _not_saved(name.strip(), error) from error
     if exists and not replace:
         raise PlaylistExists(f"there is a playlist “{without_suffix(path.name)}”")
-    _save(path, _data(rows, (), ()))
+    _save(path, data_of(rows, (), ()))
     return Written(path, left_out)
 
 
@@ -256,8 +265,17 @@ def add(
     there = read(config, path)
     rows, left_out = _new_rows(config, files)
     if rows:
-        _save(path, _data([*there.rows, *rows], there.head, there.tail))
+        _save(path, data_of([*there.rows, *rows], there.head, there.tail))
     return Written(path, left_out)
+
+
+def overwrite(path: Path, data: bytes, before: bytes) -> None:
+    """Save a playlist that was edited, if its file still is what it was
+    `before`; raises `PlaylistChanged`."""
+    if _bytes(path) != before:
+        name = _shown(without_suffix(path.name))
+        raise PlaylistChanged(f"“{name}” was changed by another program")
+    _save(path, data)
 
 
 def _save(path: Path, data: bytes) -> None:

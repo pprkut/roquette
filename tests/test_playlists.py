@@ -25,7 +25,13 @@ from roquette.library.service import Collection, LibraryService, ReadOnlyError
 from roquette.playlists import files
 from roquette.playlists.config import PlaylistsConfig, SmartPlaylist
 from roquette.playlists.contents import Contents, keep_entries
-from roquette.playlists.files import PlaylistError, PlaylistExists, Row, SavedPlaylist
+from roquette.playlists.files import (
+    PlaylistChanged,
+    PlaylistError,
+    PlaylistExists,
+    Row,
+    SavedPlaylist,
+)
 from roquette.queue.playlist import Entry
 from roquette.threads import Inbox
 from tests.conftest import PLAYLIST_QUERY, Library
@@ -238,6 +244,20 @@ def test_adding_to_a_playlist(tmp_path: Path) -> None:
     path.unlink()
     with pytest.raises(PlaylistError, match="can't be read"):
         files.add(config, path, added)
+
+
+def test_saving_over_what_was_read(tmp_path: Path) -> None:
+    config = config_in(tmp_path)
+    path, _ = files.write(config, "Mine", [(b"/one.flac", True)])
+    before = path.read_bytes()
+    files.overwrite(path, b"new", before)
+    assert path.read_bytes() == b"new"
+    with pytest.raises(PlaylistChanged, match="“Mine” was changed"):
+        files.overwrite(path, b"newer", before)
+    assert path.read_bytes() == b"new"
+    path.unlink()
+    with pytest.raises(PlaylistError, match="can't be read"):
+        files.overwrite(path, b"newer", b"new")
 
 
 def test_the_playlists_changed_last(tmp_path: Path) -> None:

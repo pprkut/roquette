@@ -503,6 +503,15 @@ class LibraryService:
             lambda library: playlist_files.add(settings, path, added)
         )
 
+    def overwrite_playlist(
+        self, path: Path, data: bytes, before: bytes
+    ) -> asyncio.Future[None]:
+        """Save an M3U playlist that was edited; raises `PlaylistChanged`
+        if its file isn't what it was `before`. As `save_playlist`."""
+        return self._written_by().submit(
+            lambda library: playlist_files.overwrite(path, data, before)
+        )
+
     # Writing
 
     def _written_by(self) -> Worker[WriteLibrary]:
