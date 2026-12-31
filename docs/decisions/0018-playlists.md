@@ -42,6 +42,10 @@ own.
   fields (`$artist.m3u`) any file it could be is taken for beets', unless
   it has Roquette's `#ROQUETTE:` lines, or no entries: beets writes
   neither. Playlists of other programs that look the same aren't listed.
+- **If those names can't be known**, because a setting they come from
+  can't be used, and both plugins use one directory, all its files are
+  listed but none can be saved or edited: beets may replace any of them.
+  The Saved tab says so.
 
 ### The files
 

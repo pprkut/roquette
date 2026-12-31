@@ -196,6 +196,32 @@ def test_a_replacement_that_cannot_be_used(beets_dir: Path, replacement: str) ->
     )
     config = read_config().playlists
     assert "replace" in config.smart_error and len(config.smart) == 1
+    assert config.locked == ""
+
+
+@pytest.mark.parametrize(
+    ("made_in", "smart", "locked"),
+    [
+        ("lists", "[{name: a}]", True),
+        # A smart one's name may have a directory.
+        (".", "[{name: lists/a}]", True),
+        ("smart", "[{name: a}]", False),
+        # beets makes none.
+        ("lists", "[]", False),
+        ("lists", "[{query: a}]", True),
+    ],
+)
+def test_when_the_files_beets_makes_are_not_known(
+    beets_dir: Path, made_in: str, smart: str, locked: bool
+) -> None:
+    add_config(
+        beets_dir,
+        "playlist:\n  playlist_dir: lists\n"
+        f"smartplaylist:\n  playlist_dir: {made_in}\n  playlists: {smart}\n"
+        "replace: {a: '\\1'}\n",
+    )
+    config = read_config().playlists
+    assert bool(config.locked) is locked
 
 
 # The files

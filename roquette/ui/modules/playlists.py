@@ -101,9 +101,7 @@ class PlaylistsModule(Module):
         self._tasks: set[asyncio.Task[None]] = set()
 
         v = self.view
-        v.can_save = (
-            services.library.writable and self.playlists.config.directory is not None
-        )
+        v.can_save = services.library.playlists_writable
         v.show_tab = lambda tab: self._show_tab(Tab(tab))
         v.select = self._select
         v.navigate = self._navigate
@@ -184,7 +182,7 @@ class PlaylistsModule(Module):
             self.view.naming = True
         elif not self.services.library.writable:
             self._notice(READ_ONLY, failed=True)
-        # Else the list says that there's no directory for playlists.
+        # Else the list says why.
 
     # The lists
 
@@ -327,7 +325,7 @@ class PlaylistsModule(Module):
             self.tracks.show(contents, collection.versions)
         self._shown = playlist
         self.view.can_edit = (
-            contents.file is not None and self.services.library.writable
+            contents.file is not None and self.services.library.playlists_writable
         )
         if self._to_edit is not None and same(self._to_edit, playlist):
             self._edit()
