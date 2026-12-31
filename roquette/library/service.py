@@ -197,6 +197,8 @@ class LibraryService:
         self.on_rated: Callable[[Sequence[int]], None] | None = None
         # The same for the plays counted, once they're in the database.
         self.on_played: Callable[[Sequence[int]], None] | None = None
+        # Called when a playlist's file was written, or couldn't be.
+        self.on_playlist_written: list[Callable[[], None]] = []
         # The ratings on their way to the database.
         self._rating: dict[int, _NewRating] = {}
         # The versions of recordings (`Collection.versions`), which are
@@ -529,7 +531,15 @@ class LibraryService:
     def _write_playlist[T](self, write: Callable[[], T]) -> asyncio.Future[T]:
         if self._writer is None:
             raise ReadOnlyError(READ_ONLY)
-        return self._files.queue(write)
+        written = self._files.queue(write)
+
+        def done(future: asyncio.Future[T]) -> None:
+            if not future.cancelled():
+                for call in list(self.on_playlist_written):
+                    call()
+
+        written.add_done_callback(done)
+        return written
 
     # Writing
 

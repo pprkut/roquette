@@ -742,6 +742,23 @@ def test_saving_over_one_with_a_similar_name(library: Library, lists: Path) -> N
     run(test)
 
 
+def test_the_directory_is_made_later(library: Library, beets_dir: Path) -> None:
+    enable(beets_dir, "playlist")
+    add_config(beets_dir, WRITABLE + "playlist:\n  playlist_dir: later\n")
+
+    async def test(setup: Setup, module: PlaylistsModule) -> None:
+        assert titles(module) == []
+        # From a menu, not from the module.
+        await setup.service.save_playlist("New", [(b"/a.flac", False)])
+        await settled(module)
+        assert titles(module) == ["New"]
+        # It's watched now.
+        write(beets_dir / "later", "Other.m3u", "Xtal")
+        await until(lambda: titles(module) == ["New", "Other"])
+
+    run(test)
+
+
 def test_versions_while_editing(library: Library, lists: Path) -> None:
     items = library.items
     best, other = items["Hey You"], items["Something"]

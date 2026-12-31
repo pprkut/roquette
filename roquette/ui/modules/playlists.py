@@ -117,6 +117,7 @@ class PlaylistsModule(Module):
         v.undo = lambda: self._editing and self._editing.undo()
         v.redo = lambda: self._editing and self._editing.redo()
         v.done = self._stop_editing
+        services.library.on_playlist_written.append(self._written)
         self._show_list()
 
     # The host's
@@ -154,6 +155,7 @@ class PlaylistsModule(Module):
 
     def close(self) -> None:
         self._stop_watching()
+        self.services.library.on_playlist_written.remove(self._written)
         for task in self._tasks:
             task.cancel()
         for editing in self._edited:
@@ -219,6 +221,12 @@ class PlaylistsModule(Module):
             # There may be no directory yet.
             with contextlib.suppress(OSError):
                 self._watch = PlaylistsWatch(directory, self._reload)
+
+    def _written(self) -> None:
+        """Roquette wrote a playlist: the watch tells of it, unless there
+        was no directory to watch before."""
+        if self._watch is None and not self._hidden:
+            self._reload()
 
     def _stop_watching(self) -> None:
         if self._watch is not None:

@@ -11,7 +11,8 @@ export global AddToPlaylist {
     in property <[string]> recent;
     // Whether playlists can be saved.
     in property <bool> possible;
-    // A menu is opened: `recent` is read again.
+    // A menu is about to be shown: `recent` only changes in here, and is
+    // read again for the next one.
     callback opened();
     // The one chosen in a menu, one of `recent`, or these; what's added
     // follows with the menu's own callback, "add-to-playlist".
